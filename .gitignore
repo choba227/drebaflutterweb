@@ -1,0 +1,31 @@
+# Flutter / Dart
+**/.dart_tool/
+**/.packages
+**/build/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Secrets
+**/.env.local
+**/google-services.json
+**/GoogleService-Info.plist
+
+# Flutter SDK cache (build Vercel)
+**/.flutter-sdk/
+
+# Mobile binaires
+**/*.apk
+**/*.aab
+**/*.ipa
+
+# Node (Cloud Functions)
+**/functions/node_modules/
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,16 +1,17 @@
 # Déployer Dréba VTC (Flutter Web) sur Vercel
 
-Ce dépôt contient **deux sites** :
+Repo dédié : **`drebaflutterweb`** (app Flutter uniquement).  
+Le site vitrine reste dans le repo **`testvtc`**.
 
-| Site | Dossier Vercel | Hébergement |
-|------|----------------|---------------|
-| Site vitrine + admin HTML | Racine du repo (`testvtc`) | Vercel existant ou Firebase |
-| **App Flutter** (client + chauffeur) | `drebaflutter/Dreba Taxi VTC` | **Ce guide** |
+| Repo | Contenu | Vercel Root Directory |
+|------|---------|------------------------|
+| `drebaflutterweb` | App Flutter | `drebaflutter/Dreba Taxi VTC` |
+| `testvtc` | Site HTML + admin | racine (autre projet Vercel) |
 
 ## 1. Créer le projet Vercel
 
 1. [vercel.com](https://vercel.com) → **Add New Project**
-2. Importer le repo GitHub `testvtc`
+2. Importer le repo GitHub **`drebaflutterweb`**
 3. **Root Directory** : cliquer *Edit* → choisir  
    `drebaflutter/Dreba Taxi VTC`
 4. Framework Preset : **Other** (détecté via `vercel.json`)

@@ -1,0 +1,4 @@
+{
+    "gradle.javaDebug.cleanOutput": true,
+    "java.configuration.updateBuildConfiguration": "interactive"
+}

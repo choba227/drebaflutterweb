@@ -1,0 +1,524 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../constants/app_animations.dart';
+import '../providers/session_provider.dart';
+import 'route_observer.dart';
+import '../services/session_service.dart';
+import '../../features/welcome/presentation/pages/welcome_page.dart';
+import '../../features/onboarding/presentation/pages/onboarding_page.dart';
+import '../../features/auth/presentation/pages/login_page.dart';
+import '../../features/auth/presentation/pages/welcome_choice_page.dart';
+import '../../features/auth/presentation/pages/client_login_page.dart';
+import '../../features/auth/presentation/pages/client_register_page.dart';
+import '../../features/auth/presentation/pages/driver_login_page.dart';
+import '../../features/auth/presentation/pages/forgot_pin_page.dart';
+import '../../features/auth/presentation/pages/auth_lock_page.dart';
+import '../../features/auth/presentation/pages/email_login_page.dart';
+import '../../features/auth/presentation/pages/email_register_page.dart';
+import '../../features/auth/presentation/pages/hello_page.dart';
+import '../../features/reservation/presentation/pages/reservation_uber_flow_page.dart';
+import '../../features/reservation/presentation/pages/booking_publication_page.dart';
+import '../../features/client/presentation/pages/client_dashboard_page.dart';
+import '../../features/client/presentation/pages/favorites_page.dart';
+import '../../features/client/presentation/pages/active_ride_page.dart';
+import '../../features/client/presentation/pages/client_driver_waiting_page.dart';
+import '../../features/driver/presentation/pages/driver_dashboard_page.dart';
+import '../../features/driver/presentation/pages/driver_register_page.dart';
+import '../../features/contact/presentation/pages/contact_page.dart';
+import '../../features/services/presentation/pages/services_page.dart';
+import '../widgets/deferred_page_loader.dart';
+import 'deferred/legal_lib.dart' deferred as legal_lib;
+import 'deferred/support_bus_lib.dart' deferred as support_bus_lib;
+import '../../features/settings/presentation/pages/settings_page.dart';
+import '../../features/client/presentation/pages/client_profile_edit_page.dart';
+import '../../features/driver/presentation/pages/driver_profile_edit_page.dart';
+import '../../features/client/presentation/pages/client_recharge_page.dart';
+import '../../features/client/presentation/pages/client_wallet_flux_page.dart';
+import '../../features/client/presentation/pages/client_referral_page.dart';
+import '../../features/driver/presentation/pages/driver_settings_page.dart';
+import '../../features/driver/presentation/pages/driver_wallet_details_page.dart';
+import '../../features/driver/presentation/pages/driver_recharge_page.dart';
+import '../../features/driver/presentation/pages/driver_penalties_page.dart';
+import '../../features/driver/presentation/pages/driver_active_ride_page.dart';
+import '../../features/transport/presentation/pages/bus_company_booking_page.dart';
+import '../../core/models/transport_company_model.dart';
+import '../../core/models/booking_model.dart';
+import '../../core/models/client_model.dart';
+import '../../core/services/saved_places_service.dart';
+import '../../core/services/firestore_service.dart';
+import '../../core/config/transport_companies_config.dart';
+import '../../core/utils/profile_completion_helper.dart';
+
+class AppRouter {
+  /// Transition par glissement (slide) : la nouvelle page glisse depuis la droite
+  /// et recouvre l’ancienne, sans crossfade ni flash de fond.
+  static Page<void> _pageWithTransition(GoRouterState state, Widget child) {
+    return CustomTransitionPage<void>(
+      key: state.pageKey,
+      child: child,
+      transitionDuration: AppAnimations.navigationForward,
+      reverseTransitionDuration: AppAnimations.navigationBack,
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        final offset = Tween<Offset>(
+          begin: const Offset(1.0, 0.0),
+          end: Offset.zero,
+        ).animate(CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        ));
+        return SlideTransition(position: offset, child: child);
+      },
+    );
+  }
+
+  /// Transition par fondu : pour les pages modales (paramètres, contact, profil).
+  static Page<void> _pageWithFadeTransition(GoRouterState state, Widget child) {
+    return CustomTransitionPage<void>(
+      key: state.pageKey,
+      child: child,
+      transitionDuration: AppAnimations.modalForward,
+      reverseTransitionDuration: AppAnimations.modalBack,
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        return FadeTransition(
+          opacity: CurvedAnimation(
+            parent: animation,
+            curve: AppAnimations.exitCurve,
+          ),
+          child: child,
+        );
+      },
+    );
+  }
+
+  static TransportCompany? getTransportCompanyById(String id) =>
+      TransportCompaniesConfig.getById(id);
+
+  static final GoRouter router = GoRouter(
+    initialLocation: '/welcome',
+    refreshListenable: sessionRefreshNotifier,
+    redirect: (context, state) async {
+      if (state.matchedLocation == '/') {
+        return '/welcome';
+      }
+      // /auth-lock : route dédiée (accès manuel uniquement, plus utilisé au démarrage)
+      if (state.matchedLocation == '/auth-lock') {
+        final clientPhone = await SessionService.getClientPhoneE164();
+        final driverId = await SessionService.getDriverId();
+        if (clientPhone == null && driverId == null) return '/welcome';
+      }
+      // Si on demande /welcome et qu'une session existe → dashboard direct
+      // (pas de verrou biométrique au démarrage : uniquement après déconnexion manuelle)
+      if (state.matchedLocation == '/welcome') {
+        final clientPhone = await SessionService.getClientPhoneE164();
+        final driverId = await SessionService.getDriverId();
+        if (clientPhone != null || driverId != null) {
+          if (clientPhone != null) return '/client-dashboard';
+          return '/driver-dashboard';
+        }
+      }
+      // Garde-fou : profil incomplet → compléter avant d'accéder au dashboard
+      if (state.matchedLocation == '/client-dashboard') {
+        final clientPhone = await SessionService.getClientPhoneE164();
+        if (clientPhone != null) {
+          final clientId = await SessionService.getClientId();
+          final phone8 =
+              clientPhone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
+          Client? client;
+          try {
+            if (clientId != null && clientId.isNotEmpty) {
+              client = await FirestoreService().getClient(clientId);
+            }
+            if (client == null && phone8.length >= 8) {
+              client = await FirestoreService().getClient(phone8);
+            }
+            if (client != null &&
+                !ProfileCompletionHelper.isClientProfileComplete(client)) {
+              return '/client-profile-edit?required=1';
+            }
+          } catch (_) {}
+        }
+      }
+      if (state.matchedLocation == '/driver-dashboard') {
+        final driverId = await SessionService.getDriverId();
+        if (driverId != null) {
+          try {
+            final driver = await FirestoreService().getDriver(driverId);
+            if (driver != null &&
+                !ProfileCompletionHelper.isDriverProfileComplete(driver)) {
+              return '/driver-profile-edit?required=1';
+            }
+          } catch (_) {}
+        }
+      }
+      return null;
+    },
+    observers: [routeObserver],
+    routes: [
+      GoRoute(
+        path: '/welcome',
+        name: 'welcome',
+        pageBuilder: (context, state) => MaterialPage<void>(
+          key: state.pageKey,
+          child: const WelcomePage(),
+        ),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        name: 'onboarding',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const OnboardingPage()),
+      ),
+      GoRoute(
+        path: '/welcome-choice',
+        name: 'welcome-choice',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const WelcomeChoicePage()),
+      ),
+      GoRoute(
+        path: '/login',
+        name: 'login',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const LoginPage()),
+      ),
+      GoRoute(
+        path: '/client-login',
+        name: 'client-login',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const ClientLoginPage()),
+      ),
+      GoRoute(
+        path: '/client-register',
+        name: 'client-register',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const ClientRegisterPage()),
+      ),
+      GoRoute(
+        path: '/driver-login',
+        name: 'driver-login',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const DriverLoginPage()),
+      ),
+      GoRoute(
+        path: '/auth-lock',
+        name: 'auth-lock',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const AuthLockPage()),
+      ),
+      GoRoute(
+        path: '/forgot-pin',
+        name: 'forgot-pin',
+        pageBuilder: (context, state) {
+          final type = state.uri.queryParameters['type'] ?? 'client';
+          final phone = state.uri.queryParameters['phone'] ?? '';
+          return AppRouter._pageWithTransition(
+            state,
+            ForgotPinPage(
+                accountType: type,
+                initialPhone: phone.isNotEmpty ? phone : null),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/email-login',
+        name: 'email-login',
+        pageBuilder: (context, state) {
+          final isClient = state.uri.queryParameters['client'] != 'false';
+          return AppRouter._pageWithTransition(
+            state,
+            EmailLoginPage(isClient: isClient),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/email-register',
+        name: 'email-register',
+        pageBuilder: (context, state) {
+          final isClient = state.uri.queryParameters['client'] != 'false';
+          return AppRouter._pageWithTransition(
+            state,
+            EmailRegisterPage(isClient: isClient),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/reservation',
+        name: 'reservation',
+        pageBuilder: (context, state) {
+          dynamic place;
+          bool asPickup = true;
+          Map<String, dynamic>? initialPickup;
+          final extra = state.extra;
+          if (extra is Map<String, dynamic>) {
+            place = extra['place'];
+            asPickup = extra['asPickup'] as bool? ?? true;
+            initialPickup = extra['initialPickup'] as Map<String, dynamic>?;
+          }
+          final savedPlace = place is SavedPlace ? place : null;
+          return AppRouter._pageWithTransition(
+            state,
+            ReservationUberFlowPage(
+              initialPlace: savedPlace,
+              asPickup: asPickup,
+              initialPickup: initialPickup,
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/client-dashboard',
+        name: 'client-dashboard',
+        pageBuilder: (context, state) {
+          final tab =
+              int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
+          return AppRouter._pageWithTransition(
+            state,
+            ClientDashboardPage(initialTabIndex: tab.clamp(0, 5)),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/driver-dashboard',
+        name: 'driver-dashboard',
+        pageBuilder: (context, state) {
+          final tab =
+              int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
+          return AppRouter._pageWithTransition(
+            state,
+            DriverDashboardPage(initialTabIndex: tab.clamp(0, 5)),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/driver-register',
+        name: 'driver-register',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const DriverRegisterPage()),
+      ),
+      GoRoute(
+        path: '/hello/:accountType',
+        name: 'hello',
+        pageBuilder: (context, state) {
+          final accountType = state.pathParameters['accountType']!;
+          return AppRouter._pageWithTransition(
+              state, HelloPage(accountType: accountType));
+        },
+      ),
+      GoRoute(
+        path: '/driver-selection/:bookingId',
+        name: 'driver-selection',
+        pageBuilder: (context, state) {
+          final bookingId = state.pathParameters['bookingId']!;
+          final autoNav = state.uri.queryParameters['autoNav'] == 'true';
+          return AppRouter._pageWithTransition(
+            state,
+            BookingPublicationPage(
+              existingBookingId: bookingId,
+              autoNav: autoNav,
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/driver-selection',
+        name: 'driver-selection-draft',
+        pageBuilder: (context, state) {
+          final booking = state.extra as Booking;
+          return AppRouter._pageWithTransition(
+              state, BookingPublicationPage(draftBooking: booking));
+        },
+      ),
+      GoRoute(
+        path: '/favorites',
+        name: 'favorites',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const FavoritesPage()),
+      ),
+      GoRoute(
+        path: '/active-ride/:bookingId',
+        name: 'active-ride',
+        pageBuilder: (context, state) {
+          final bookingId = state.pathParameters['bookingId']!;
+          return AppRouter._pageWithTransition(
+            state,
+            ClientDriverWaitingPage(bookingId: bookingId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/active-ride-legacy/:bookingId',
+        name: 'active-ride-legacy',
+        pageBuilder: (context, state) {
+          final bookingId = state.pathParameters['bookingId']!;
+          return AppRouter._pageWithTransition(
+            state,
+            ActiveRidePage(bookingId: bookingId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/driver-active-ride/:bookingId',
+        name: 'driver-active-ride',
+        pageBuilder: (context, state) {
+          final bookingId = state.pathParameters['bookingId']!;
+          return AppRouter._pageWithTransition(
+            state,
+            DriverActiveRidePage(bookingId: bookingId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/privacy-policy',
+        name: 'privacy-policy',
+        pageBuilder: (context, state) => AppRouter._pageWithFadeTransition(
+          state,
+          DeferredPageLoader(
+            loadLibrary: legal_lib.loadLibrary,
+            builder: () => legal_lib.PrivacyPolicyPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/terms',
+        name: 'terms',
+        pageBuilder: (context, state) => AppRouter._pageWithFadeTransition(
+          state,
+          DeferredPageLoader(
+            loadLibrary: legal_lib.loadLibrary,
+            builder: () => legal_lib.TermsPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/legal-notice',
+        name: 'legal-notice',
+        pageBuilder: (context, state) => AppRouter._pageWithFadeTransition(
+          state,
+          DeferredPageLoader(
+            loadLibrary: legal_lib.loadLibrary,
+            builder: () => legal_lib.LegalNoticePage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/contact',
+        name: 'contact',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithFadeTransition(state, const ContactPage()),
+      ),
+      GoRoute(
+        path: '/support',
+        name: 'support',
+        pageBuilder: (context, state) => AppRouter._pageWithFadeTransition(
+          state,
+          DeferredPageLoader(
+            loadLibrary: support_bus_lib.loadLibrary,
+            builder: () => support_bus_lib.SupportChatPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/services',
+        name: 'services',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const ServicesPage()),
+      ),
+      GoRoute(
+        path: '/settings',
+        name: 'settings',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithFadeTransition(state, const SettingsPage()),
+      ),
+      GoRoute(
+        path: '/client-profile-edit',
+        name: 'client-profile-edit',
+        pageBuilder: (context, state) => AppRouter._pageWithFadeTransition(
+            state,
+            ClientProfileEditPage(
+              requiredCompletion: state.uri.queryParameters['required'] == '1',
+            )),
+      ),
+      GoRoute(
+        path: '/driver-profile-edit',
+        name: 'driver-profile-edit',
+        pageBuilder: (context, state) => AppRouter._pageWithTransition(
+            state,
+            DriverProfileEditPage(
+              requiredCompletion: state.uri.queryParameters['required'] == '1',
+            )),
+      ),
+      GoRoute(
+        path: '/driver-wallet-details',
+        name: 'driver-wallet-details',
+        pageBuilder: (context, state) => AppRouter._pageWithTransition(
+            state, const DriverWalletDetailsPage()),
+      ),
+      GoRoute(
+        path: '/driver-recharge',
+        name: 'driver-recharge',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const DriverRechargePage()),
+      ),
+      GoRoute(
+        path: '/driver-penalties',
+        name: 'driver-penalties',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const DriverPenaltiesPage()),
+      ),
+      GoRoute(
+        path: '/client-recharge',
+        name: 'client-recharge',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const ClientRechargePage()),
+      ),
+      GoRoute(
+        path: '/client-wallet-flux',
+        name: 'client-wallet-flux',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const ClientWalletFluxPage()),
+      ),
+      GoRoute(
+        path: '/client-referral',
+        name: 'client-referral',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const ClientReferralPage()),
+      ),
+      GoRoute(
+        path: '/driver-settings',
+        name: 'driver-settings',
+        pageBuilder: (context, state) => AppRouter._pageWithFadeTransition(
+            state, const DriverSettingsPage()),
+      ),
+      GoRoute(
+        path: '/bus-booking/:companyId',
+        name: 'bus-booking',
+        pageBuilder: (context, state) {
+          final companyId = state.pathParameters['companyId']!;
+          final company = getTransportCompanyById(companyId);
+          if (company == null) {
+            return AppRouter._pageWithTransition(state, const WelcomePage());
+          }
+          return AppRouter._pageWithTransition(
+            state,
+            DeferredPageLoader(
+              loadLibrary: support_bus_lib.loadLibrary,
+              builder: () => support_bus_lib.BusBookingPage(company: company),
+            ),
+          );
+        },
+      ),
+      // Formulaire in-app pour compagnies Firestore sans ticketFormUrl (profil bus admin).
+      GoRoute(
+        path: '/bus-booking-form/:companyId',
+        name: 'bus-booking-form',
+        pageBuilder: (context, state) {
+          final companyId = state.pathParameters['companyId']!;
+          return AppRouter._pageWithTransition(
+            state,
+            BusCompanyBookingPage(companyId: companyId),
+          );
+        },
+      ),
+    ],
+  );
+}

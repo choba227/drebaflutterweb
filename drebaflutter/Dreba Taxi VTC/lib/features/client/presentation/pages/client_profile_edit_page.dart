@@ -1,0 +1,520 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../../../core/models/client_model.dart';
+import '../../../../core/providers/session_provider.dart';
+import '../../../../core/services/firestore_service.dart';
+import '../../../../core/services/session_service.dart';
+import '../../../../core/services/storage_service.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/responsive_helper.dart';
+
+class ClientProfileEditPage extends StatefulWidget {
+  const ClientProfileEditPage({super.key, this.requiredCompletion = false});
+
+  final bool requiredCompletion;
+
+  @override
+  State<ClientProfileEditPage> createState() => _ClientProfileEditPageState();
+}
+
+class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _firestoreService = FirestoreService();
+  final _storageService = StorageService();
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
+
+  String? _clientId;
+  File? _profileImage;
+  String? _profilePhotoUrl;
+  bool _isLoading = false;
+  bool _isSaving = false;
+  Timer? _autoSaveDebounce;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadClientData();
+    _firstNameController.addListener(_scheduleAutoSave);
+    _lastNameController.addListener(_scheduleAutoSave);
+    _emailController.addListener(_scheduleAutoSave);
+    _phoneController.addListener(_scheduleAutoSave);
+  }
+
+  void _scheduleAutoSave() {
+    _autoSaveDebounce?.cancel();
+    _autoSaveDebounce = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted && _clientId != null) _saveProfile(silent: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoSaveDebounce?.cancel();
+    _firstNameController.removeListener(_scheduleAutoSave);
+    _lastNameController.removeListener(_scheduleAutoSave);
+    _emailController.removeListener(_scheduleAutoSave);
+    _phoneController.removeListener(_scheduleAutoSave);
+    _firstNameController.dispose();
+    _lastNameController.dispose();
+    _emailController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadClientData() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+    try {
+      final phoneE164 = await SessionService.getClientPhoneE164();
+      if (phoneE164 == null) {
+        if (mounted) {
+          context.go('/client-login');
+        }
+        return;
+      }
+
+      final phone8 =
+          phoneE164.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
+      final explicitClientId = await SessionService.getClientId();
+      _clientId = explicitClientId ?? phone8;
+      Client? client = await _firestoreService.getClient(_clientId!);
+      if (client == null && explicitClientId != null) {
+        client = await _firestoreService.getClient(phone8);
+        if (client != null) _clientId = phone8;
+      }
+
+      if (mounted) {
+        String? sessionName;
+        String? sessionEmail;
+        if (client == null) {
+          sessionName = await SessionService.getClientName();
+          sessionEmail = FirebaseAuth.instance.currentUser?.email;
+        }
+
+        setState(() {
+          if (client != null) {
+            _firstNameController.text = client.firstName;
+            _lastNameController.text = client.lastName;
+            _emailController.text = client.email ?? '';
+            _phoneController.text = client.phone;
+            _profilePhotoUrl = client.profilePhotoUrl;
+          } else {
+            if (sessionName != null) {
+              final parts = sessionName.split(' ');
+              _firstNameController.text = parts.isNotEmpty ? parts[0] : '';
+              _lastNameController.text =
+                  parts.length > 1 ? parts.sublist(1).join(' ') : '';
+            }
+            if (sessionEmail != null && sessionEmail.isNotEmpty) {
+              _emailController.text = sessionEmail;
+            }
+            _phoneController.text = phone8;
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('Erreur chargement données client: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erreur: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  ImageProvider? _getProfileImageProvider() {
+    if (_profileImage != null) {
+      return FileImage(_profileImage!);
+    } else if (_profilePhotoUrl != null) {
+      return CachedNetworkImageProvider(_profilePhotoUrl!);
+    }
+    return null;
+  }
+
+  Future<void> _pickImage() async {
+    final picker = ImagePicker();
+    final pickedFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 800,
+      maxHeight: 800,
+      imageQuality: 85,
+    );
+
+    if (pickedFile != null) {
+      setState(() {
+        _profileImage = File(pickedFile.path);
+      });
+      _scheduleAutoSave();
+    }
+  }
+
+  Future<void> _saveProfile({bool silent = false}) async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_clientId == null) return;
+
+    final firstName = _firstNameController.text.trim();
+    final lastName = _lastNameController.text.trim();
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim().replaceAll(RegExp(r'\D'), '');
+
+    if (firstName.isEmpty || lastName.isEmpty) {
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Nom et prénom sont obligatoires pour compléter votre profil.')),
+        );
+      }
+      return;
+    }
+
+    if (phone.length != 8) {
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Le numéro de téléphone doit contenir 8 chiffres')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _isSaving = true);
+
+    try {
+      String? newProfilePhotoUrl = _profilePhotoUrl;
+
+      // Upload de la photo si une nouvelle image a été sélectionnée
+      if (_profileImage != null) {
+        newProfilePhotoUrl = await _storageService.uploadClientProfilePhoto(
+          _clientId!,
+          _profileImage!,
+        );
+      }
+
+      // Mettre à jour Firestore (set+merge évite "document not found")
+      final updateData = <String, dynamic>{
+        'clientId': _clientId!,
+        'phone': phone,
+        'firstName': firstName,
+        'lastName': lastName,
+        'updatedAt': DateTime.now().toIso8601String(),
+      };
+
+      if (email.isNotEmpty && email.contains('@')) {
+        updateData['email'] = email;
+        updateData['emailLower'] = email.toLowerCase();
+      }
+
+      if (phone != _clientId) {
+        // Vérifier que le nouveau numéro n'est pas déjà utilisé
+        final existingClient = await _firestoreService.getClient(phone);
+        if (existingClient != null && existingClient.clientId != _clientId) {
+          throw Exception('Ce numéro de téléphone est déjà utilisé');
+        }
+        updateData['phone'] = phone;
+      }
+
+      if (newProfilePhotoUrl != null) {
+        updateData['profilePhotoUrl'] = newProfilePhotoUrl;
+      }
+
+      await _firestoreService.updateClient(_clientId!, updateData);
+
+      // Mettre à jour la session (préserver clientId pour lookup cohérent, notamment Google/email)
+      await SessionService.setClientSession(
+        phoneE164: '+227$phone',
+        name: '$firstName $lastName'.trim(),
+        clientId: _clientId,
+      );
+      notifySessionChanged();
+
+      if (mounted) {
+        if (!silent) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Profil mis à jour avec succès !')),
+          );
+          if (widget.requiredCompletion) {
+            context.go('/hello/client');
+          } else {
+            context.pop();
+          }
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erreur: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Modifier mon profil'),
+        ),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final theme = Theme.of(context);
+    return Scaffold(
+      resizeToAvoidBottomInset: true,
+      backgroundColor: theme.scaffoldBackgroundColor,
+      appBar: AppBar(
+        title: Text(
+          'Modifier mon profil',
+          style: GoogleFonts.poppins(
+            fontWeight: FontWeight.w600,
+            color: theme.colorScheme.onSurface,
+          ),
+        ),
+        backgroundColor: theme.appBarTheme.backgroundColor ?? theme.scaffoldBackgroundColor,
+        elevation: 0,
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back, color: theme.colorScheme.onSurface),
+          onPressed: () {
+            HapticFeedbackHelper.light();
+            context.pop();
+          },
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.all(ResponsiveHelper.horizontalPadding(context)),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (widget.requiredCompletion) ...[
+                Container(
+                  width: double.infinity,
+                  margin: EdgeInsets.only(bottom: ResponsiveHelper.spacing(context)),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.accentGold.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.accentGold.withOpacity(0.5)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.info_outline, color: AppTheme.accentGold, size: 24),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Complétez votre profil : téléphone et nom complet sont requis.',
+                          style: GoogleFonts.poppins(fontSize: 13, color: Theme.of(context).colorScheme.onSurface),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              // Photo de profil
+              Center(
+                child: Stack(
+                  children: [
+                    CircleAvatar(
+                      radius: 60,
+                      backgroundColor: AppTheme.grey200,
+                      backgroundImage: _getProfileImageProvider(),
+                      child: _profileImage == null && _profilePhotoUrl == null
+                          ? Icon(Icons.person,
+                              size: 60, color: AppTheme.grey500)
+                          : null,
+                    ),
+                    Positioned(
+                      bottom: 0,
+                      right: 0,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryGreen,
+                          shape: BoxShape.circle,
+border: Border.all(color: theme.colorScheme.surface, width: 3),
+                                        ),
+                                        child: IconButton(
+                                          icon: Icon(Icons.camera_alt,
+                                              color: theme.colorScheme.onPrimary, size: 20),
+                          onPressed: _pickImage,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 32),
+              // Prénom
+              Text(
+                'Prénom',
+                style: GoogleFonts.poppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _firstNameController,
+                decoration: InputDecoration(
+                  hintText: 'Votre prénom',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: AppTheme.grey300),
+                  ),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                ),
+                style: GoogleFonts.poppins(),
+              ),
+              const SizedBox(height: 20),
+              // Nom
+              Text(
+                'Nom',
+                style: GoogleFonts.poppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _lastNameController,
+                decoration: InputDecoration(
+                  hintText: 'Votre nom',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: AppTheme.grey300),
+                  ),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                ),
+                style: GoogleFonts.poppins(),
+              ),
+              const SizedBox(height: 20),
+              // Email
+              Text(
+                'Email',
+                style: GoogleFonts.poppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                decoration: InputDecoration(
+                  hintText: 'votre@email.com',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: AppTheme.grey300),
+                  ),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                ),
+                style: GoogleFonts.poppins(),
+                validator: (value) {
+                  if (value != null &&
+                      value.isNotEmpty &&
+                      !value.contains('@')) {
+                    return 'Email invalide';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 20),
+              // Téléphone
+              Text(
+                'Téléphone',
+                style: GoogleFonts.poppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  hintText: '8 chiffres',
+                  prefixText: '+227 ',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: AppTheme.grey300),
+                  ),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                ),
+                style: GoogleFonts.poppins(),
+                validator: (value) {
+                  final digits = value?.replaceAll(RegExp(r'\D'), '') ?? '';
+                  if (digits.length != 8) {
+                    return 'Le numéro doit contenir 8 chiffres';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 32),
+              // Bouton Enregistrer
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _isSaving ? null : _saveProfile,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: _isSaving
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : Text(
+                          'Enregistrer',
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

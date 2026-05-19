@@ -1,0 +1,88 @@
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
+import 'package:app_links/app_links.dart';
+import '../routing/app_router.dart';
+import 'session_service.dart';
+
+/// Gère les deep links : ouvrir l'app sur une course, un reçu ou la salle d'attente.
+/// - dreba://dreba.vtc/ride/{bookingId} → course active (client ou chauffeur selon session)
+/// - dreba://dreba.vtc/booking/{bookingId} → salle d'attente / matching
+/// - dreba://dreba.vtc/receipt?type=recharge|transaction&id=xxx → recharge/portefeuille (optionnel)
+class DeepLinkService {
+  static final AppLinks _appLinks = AppLinks();
+
+  static Future<void> initialize() async {
+    if (kIsWeb) return;
+    try {
+      final uri = await _appLinks.getInitialLink();
+      if (uri != null) await _handleDeepLink(uri);
+      _appLinks.uriLinkStream.listen((u) => _handleDeepLink(u));
+    } catch (e) {
+      debugPrint('DeepLinkService init error: $e');
+    }
+  }
+
+  static Future<void> _handleDeepLink(Uri uri) async {
+    try {
+      final path = uri.path;
+      final segments = path.split('/').where((s) => s.isNotEmpty).toList();
+      if (segments.isEmpty) return;
+
+      final kind = segments[0].toLowerCase();
+      final id = segments.length > 1 ? segments[1].trim() : null;
+
+      if (kind == 'receipt') {
+        final type = uri.queryParameters['type']?.toLowerCase();
+        final receiptId = uri.queryParameters['id'] ?? id ?? '';
+        if (receiptId.isEmpty) return;
+        if (type == 'recharge') {
+          final driverId = await SessionService.getDriverId();
+          final clientPhone = await SessionService.getClientPhoneE164();
+          if (driverId != null) {
+            AppRouter.router.go('/driver-recharge');
+          } else if (clientPhone != null) {
+            AppRouter.router.go('/client-recharge');
+          } else {
+            AppRouter.router.go('/welcome');
+          }
+        } else if (type == 'transaction') {
+          AppRouter.router.go('/driver-wallet-details');
+        } else {
+          AppRouter.router.go('/client-recharge');
+        }
+        return;
+      }
+
+      if (id == null || id.isEmpty) return;
+
+      if (kind == 'ride') {
+        final driverId = await SessionService.getDriverId();
+        final clientPhone = await SessionService.getClientPhoneE164();
+        if (driverId != null) {
+          AppRouter.router.go('/driver-active-ride/$id');
+        } else if (clientPhone != null) {
+          AppRouter.router.go('/active-ride/$id');
+        } else {
+          AppRouter.router.go('/welcome');
+        }
+        return;
+      }
+
+      if (kind == 'booking') {
+        AppRouter.router.go('/driver-selection/$id');
+      }
+    } catch (e) {
+      debugPrint('DeepLinkService handle error: $e');
+    }
+  }
+
+  /// Lien « Suivre ma course » (partage client)
+  static String getRideDeepLink(String bookingId) =>
+      'dreba://dreba.vtc/ride/$bookingId';
+
+  static String getBookingDeepLink(String bookingId) =>
+      'dreba://dreba.vtc/booking/$bookingId';
+
+  /// Lien vers reçu (recharge ou transaction)
+  static String getReceiptDeepLink({required String type, required String id}) =>
+      'dreba://dreba.vtc/receipt?type=$type&id=$id';
+}

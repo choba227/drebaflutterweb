@@ -1,0 +1,535 @@
+import 'dart:typed_data';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/material.dart' show Color;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
+
+import '../config/firebase_initializer.dart';
+import '../models/booking_model.dart';
+import '../theme/app_theme.dart';
+import 'firestore_service.dart';
+import 'session_service.dart';
+import '../routing/app_router.dart';
+
+const String _kNotificationChannelId =
+    'dreba_vtc_channel_v2'; // v2 : bannière + son + vibration
+
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  // Initialiser Firebase dans l'isolat background.
+  try {
+    await initializeFirebaseApp();
+  } catch (e) {
+    debugPrint('NotificationService background init error: $e');
+  }
+
+  // En arrière-plan/terminée, Android/iOS affiche déjà le "notification payload".
+  // Fallback : pour les messages data-only, afficher une notification locale.
+  if (message.notification != null) return;
+
+  const String channelId = _kNotificationChannelId;
+  const String channelName = 'Taxi DREBA';
+  const String channelDescription =
+      'Notifications Taxi DREBA – courses, réservations, portefeuille';
+  const AndroidNotificationChannel backgroundChannel =
+      AndroidNotificationChannel(
+    channelId,
+    channelName,
+    description: channelDescription,
+    importance: Importance.high,
+    playSound: true,
+    enableVibration: true,
+    showBadge: true,
+  );
+
+  final localNotifications = FlutterLocalNotificationsPlugin();
+
+  try {
+    const InitializationSettings initSettings = InitializationSettings(
+      android: AndroidInitializationSettings('@drawable/ic_notification'),
+      iOS: DarwinInitializationSettings(),
+    );
+    await localNotifications.initialize(settings: initSettings);
+
+    final androidPlatform =
+        localNotifications.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+    await androidPlatform?.createNotificationChannel(backgroundChannel);
+
+    final type = message.data['type']?.toString() ?? 'notification';
+    final bookingId = message.data['bookingId']?.toString() ?? '';
+    final titleFromData = message.data['title']?.toString().trim();
+    final bodyFromData = message.data['body']?.toString().trim();
+    final payload = bookingId.isNotEmpty ? '$type:$bookingId' : null;
+
+    await localNotifications.show(
+      id: message.messageId?.hashCode ??
+          (DateTime.now().millisecondsSinceEpoch % 100000),
+      title: (titleFromData != null && titleFromData.isNotEmpty)
+          ? titleFromData
+          : 'Taxi DREBA',
+      body: (bodyFromData != null && bodyFromData.isNotEmpty)
+          ? bodyFromData
+          : 'Nouvelle notification',
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          channelId,
+          channelName,
+          channelDescription: channelDescription,
+          importance: Importance.high,
+          priority: Priority.high,
+          visibility: NotificationVisibility.public,
+          icon: '@drawable/ic_notification',
+          color: const Color(0xFFEDAE10),
+          playSound: true,
+          enableVibration: true,
+          vibrationPattern: Int64List.fromList([0, 250, 250, 250]),
+        ),
+        iOS: const DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+          subtitle: 'Taxi DREBA',
+        ),
+      ),
+      payload: payload,
+    );
+  } catch (e) {
+    debugPrint('NotificationService background handler error: $e');
+  }
+}
+
+/// Détails de notification avec thème Dréba (titre, corps, couleurs, canal).
+NotificationDetails _drebaNotificationDetails({
+  required String title,
+  required String body,
+}) {
+  return NotificationDetails(
+    android: AndroidNotificationDetails(
+      _kNotificationChannelId,
+      'Taxi DREBA',
+      channelDescription:
+          'Notifications Taxi DREBA – courses, réservations, portefeuille',
+      importance: Importance.high,
+      priority: Priority.high,
+      visibility: NotificationVisibility.public,
+      icon: '@drawable/ic_notification',
+      color: Color(AppTheme.accentGold.toARGB32()),
+      playSound: true,
+      enableVibration: true,
+      vibrationPattern: Int64List.fromList([0, 250, 250, 250]),
+      styleInformation: BigTextStyleInformation(
+        body,
+        contentTitle: title,
+        summaryText: 'Dréba Taxi VTC',
+      ),
+    ),
+    iOS: const DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+      subtitle: 'Dréba Taxi VTC',
+    ),
+  );
+}
+
+class NotificationService {
+  static const String _channelId = _kNotificationChannelId;
+  static const String _channelName = 'Taxi DREBA';
+  static const String _channelDescription =
+      'Notifications Taxi DREBA – courses, réservations, portefeuille';
+  static const AndroidNotificationChannel _androidChannel =
+      AndroidNotificationChannel(
+    _channelId,
+    _channelName,
+    description: _channelDescription,
+    importance: Importance.high,
+    playSound: true,
+    enableVibration: true,
+    showBadge: true,
+  );
+
+  static final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
+  static final FirebaseMessaging _firebaseMessaging =
+      FirebaseMessaging.instance;
+  static bool _initialized = false;
+  static bool _messageListenersBound = false;
+  static bool _tokenRefreshListenerBound = false;
+  static bool _backgroundHandlerRegistered = false;
+  static bool _androidChannelCreated = false;
+  static String? _lastDriverId;
+  static String? _lastClientPhoneE164;
+
+  static Future<void> initialize({bool requestPermission = true}) async {
+    // Skip on web - notifications not fully supported
+    if (kIsWeb) {
+      debugPrint('NotificationService: Skipping initialization on web');
+      return;
+    }
+
+    if (_initialized) {
+      if (requestPermission) {
+        await requestNotificationPermission();
+      }
+      return;
+    }
+
+    try {
+      if (!_backgroundHandlerRegistered) {
+        FirebaseMessaging.onBackgroundMessage(
+            firebaseMessagingBackgroundHandler);
+        _backgroundHandlerRegistered = true;
+      }
+
+      // Initialize local notifications
+      const AndroidInitializationSettings androidSettings =
+          AndroidInitializationSettings('@drawable/ic_notification');
+      const DarwinInitializationSettings iosSettings =
+          DarwinInitializationSettings();
+
+      const InitializationSettings initSettings = InitializationSettings(
+        android: androidSettings,
+        iOS: iosSettings,
+      );
+
+      await _localNotifications.initialize(
+        settings: initSettings,
+        onDidReceiveNotificationResponse: _onNotificationTapped,
+      );
+
+      if (!_androidChannelCreated) {
+        final androidPlatform =
+            _localNotifications.resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        await androidPlatform?.createNotificationChannel(_androidChannel);
+        _androidChannelCreated = true;
+      }
+
+      if (!_messageListenersBound) {
+        // Listen to foreground messages
+        FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
+
+        // Handle notification tap (app was in background)
+        FirebaseMessaging.onMessageOpenedApp.listen(_handleMessageOpenedApp);
+        _messageListenersBound = true;
+      }
+
+      // Vérifier si l'app a été ouverte via une notification (app était fermée)
+      final initialMessage = await _firebaseMessaging.getInitialMessage();
+      if (initialMessage != null) {
+        Future.delayed(const Duration(milliseconds: 500), () {
+          _navigateFromNotification(initialMessage);
+        });
+      }
+
+      _initialized = true;
+      if (requestPermission) {
+        await requestNotificationPermission();
+      }
+    } catch (e) {
+      debugPrint('NotificationService initialization error: $e');
+      // Don't throw - allow app to continue
+    }
+  }
+
+  static Future<bool> requestNotificationPermission() async {
+    if (kIsWeb) return false;
+    try {
+      final settings = await _firebaseMessaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      final authorized =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional;
+      if (!authorized) return false;
+
+      // Get FCM token (ne pas logger le token en production - données sensibles)
+      await _firebaseMessaging.getToken();
+
+      if (!_tokenRefreshListenerBound) {
+        // Écouter le rafraîchissement du token
+        _firebaseMessaging.onTokenRefresh.listen((token) async {
+          try {
+            if (_lastDriverId != null && _lastDriverId!.isNotEmpty) {
+              await FirestoreService().updateDriverFcmToken(
+                _lastDriverId!,
+                token,
+              );
+            }
+            if (_lastClientPhoneE164 != null &&
+                _lastClientPhoneE164!.isNotEmpty) {
+              await FirestoreService().updateClientFcmToken(
+                _lastClientPhoneE164!,
+                token,
+              );
+            }
+          } catch (e) {
+            debugPrint('NotificationService token refresh sync error: $e');
+          }
+        });
+        _tokenRefreshListenerBound = true;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('NotificationService request permission error: $e');
+      return false;
+    }
+  }
+
+  static void _onNotificationTapped(NotificationResponse response) {
+    if (response.payload == null || response.payload!.isEmpty) return;
+    final parts = response.payload!.split(':');
+    final type = parts.length > 1 ? parts[0] : 'new_booking';
+    final bookingId = parts.length > 1 ? parts[1] : parts[0];
+    _navigateFromPayload(type, bookingId);
+  }
+
+  static void _handleMessageOpenedApp(RemoteMessage message) {
+    _navigateFromNotification(message);
+  }
+
+  static void _navigateFromNotification(RemoteMessage message) {
+    final type = (message.data['type'] as String?)?.trim().isNotEmpty == true
+        ? (message.data['type'] as String).trim()
+        : 'new_booking';
+    final bookingId = (message.data['bookingId'] ??
+            message.data['booking_id'] ??
+            message.data['booking'] ??
+            message.data['id'] ??
+            '')
+        .toString()
+        .trim();
+    final screen = (message.data['screen'] ??
+            message.data['target'] ??
+            message.data['route'] ??
+            '')
+        .toString()
+        .trim();
+    _navigateFromPayload(type, bookingId, screen: screen);
+  }
+
+  /// Types de notification supportés (backend peut envoyer) :
+  /// - new_booking / booking_update : course
+  /// - ride_reminder : rappel avant l’heure de course
+  /// - driver_arriving : « Votre chauffeur arrive »
+  /// - promo : promos / offres (ouvrir dashboard ou écran dédié)
+  /// Le champ [screen] dans data permet une redirection directe (ex. client_active_ride).
+  static Future<void> _navigateFromPayload(
+    String type,
+    String bookingId, {
+    String? screen,
+  }) async {
+    try {
+      if (bookingId.isNotEmpty) {
+        final driverId = await SessionService.getDriverId();
+        final clientPhone = await SessionService.getClientPhoneE164();
+        final isDriver = driverId != null && driverId.isNotEmpty;
+        final isClient = clientPhone != null && clientPhone.isNotEmpty;
+        final s = (screen ?? '').trim().toLowerCase();
+
+        // Mode "direct" (recommandé) : si le backend fournit `screen/target/route`,
+        // on redirige sans lire Firestore → plus rapide et plus fiable.
+        if (s.isNotEmpty) {
+          if (isDriver) {
+            switch (s) {
+              case 'driver_requests':
+              case 'driver_rides':
+              case 'requests':
+                AppRouter.router.go('/driver-dashboard?tab=1');
+                return;
+              case 'driver_active_ride':
+              case 'driver_trip':
+              case 'active_ride':
+                AppRouter.router.go('/driver-active-ride/$bookingId');
+                return;
+              case 'driver_history':
+              case 'history':
+                AppRouter.router.go('/driver-dashboard?tab=2');
+                return;
+            }
+          }
+          if (isClient) {
+            switch (s) {
+              case 'client_matching':
+              case 'matching':
+              case 'client_waiting':
+                AppRouter.router.go('/driver-selection/$bookingId');
+                return;
+              case 'client_active_ride':
+              case 'client_trip':
+              case 'active_ride':
+                AppRouter.router.go('/active-ride/$bookingId');
+                return;
+              case 'client_bookings':
+              case 'bookings':
+              case 'history':
+                AppRouter.router.go('/client-dashboard?tab=3');
+                return;
+            }
+          }
+        }
+
+        if (isDriver) {
+          Booking? booking;
+          try {
+            booking = await FirestoreService().getBooking(bookingId);
+          } catch (_) {
+            booking = null;
+          }
+
+          final status = (booking?.status ?? '').trim();
+          final bookingDriverId = (booking?.driverId ?? '').trim();
+
+          // Logique "grandes apps taxi" côté chauffeur :
+          // - Si la course est encore en attente (nouvelle demande), on ouvre l'onglet "Courses" (liste des demandes).
+          // - Si la course est acceptée/en cours et assignée au chauffeur, on ouvre la course active.
+          // - Sinon fallback dashboard.
+          if (status == 'pending' || type == 'new_booking') {
+            AppRouter.router.go('/driver-dashboard?tab=1');
+          } else if ((status == 'accepted' ||
+                  status == 'in_progress' ||
+                  status == 'arrived' ||
+                  status == 'en_route' ||
+                  status == 'departed') &&
+              (bookingDriverId.isEmpty || bookingDriverId == driverId)) {
+            AppRouter.router.go('/driver-active-ride/$bookingId');
+          } else if (status == 'completed' || status == 'cancelled') {
+            AppRouter.router.go('/driver-dashboard?tab=2'); // Historique
+          } else {
+            AppRouter.router.go('/driver-dashboard?tab=1');
+          }
+          return;
+        }
+
+        if (isClient) {
+          Booking? booking;
+          try {
+            booking = await FirestoreService().getBooking(bookingId);
+          } catch (_) {
+            booking = null;
+          }
+
+          final status = (booking?.status ?? '').trim();
+          if (status == 'pending') {
+            AppRouter.router.go('/driver-selection/$bookingId');
+          } else if (status == 'accepted' || status == 'in_progress') {
+            AppRouter.router.go('/active-ride/$bookingId');
+          } else if (status == 'completed' || status == 'cancelled') {
+            // Retour vers l'historique/réservations du client.
+            AppRouter.router.go('/client-dashboard?tab=3');
+          } else {
+            // Fallback si statut inconnu : on suit le "type" de notification.
+            if (type == 'booking_update') {
+              AppRouter.router.go('/active-ride/$bookingId');
+            } else {
+              AppRouter.router.go('/driver-selection/$bookingId');
+            }
+          }
+          return;
+        }
+
+        // Aucun session trouvée : fallback vers l'accueil.
+        AppRouter.router.go('/welcome');
+        return;
+      }
+      if (type == 'booking_update') {
+        AppRouter.router.go('/client-dashboard?tab=0');
+      } else {
+        AppRouter.router.go('/driver-dashboard?tab=1');
+      }
+    } catch (e) {
+      debugPrint('NotificationService navigate error: $e');
+    }
+  }
+
+  static Future<void> _handleForegroundMessage(RemoteMessage message) async {
+    final type = message.data['type'] as String? ?? 'new_booking';
+    final bookingId = message.data['bookingId'] as String? ?? '';
+    final payload = bookingId.isNotEmpty ? '$type:$bookingId' : null;
+    final title = message.notification?.title?.trim() ??
+        (message.data['title'] as String?)?.trim() ??
+        'Taxi DREBA';
+    final body = message.notification?.body?.trim() ??
+        (message.data['body'] as String?)?.trim() ??
+        'Nouvelle notification';
+    final id = message.messageId?.hashCode ?? message.hashCode;
+    await _localNotifications.show(
+      id: id & 0x7FFFFFFF,
+      title: title,
+      body: body,
+      notificationDetails: _drebaNotificationDetails(title: title, body: body),
+      payload: payload,
+    );
+  }
+
+  /// Récupère le token FCM (null si non disponible ou sur web).
+  static Future<String?> getToken() async {
+    if (kIsWeb) return null;
+    try {
+      return await _firebaseMessaging.getToken();
+    } catch (e) {
+      debugPrint('NotificationService getToken error: $e');
+      return null;
+    }
+  }
+
+  /// Enregistre le token FCM du chauffeur dans Firestore pour recevoir les push.
+  static Future<void> saveTokenToDriver(String driverId) async {
+    if (kIsWeb) return;
+    _lastDriverId = driverId;
+    try {
+      final token = await _ensureFcmToken();
+      if (token != null && token.isNotEmpty) {
+        await FirestoreService().updateDriverFcmToken(driverId, token);
+        debugPrint('FCM token saved for driver');
+      }
+    } catch (e) {
+      debugPrint('NotificationService saveTokenToDriver error: $e');
+    }
+  }
+
+  /// Enregistre le token FCM du client dans Firestore pour recevoir les push.
+  static Future<void> saveTokenToClient(String clientPhoneE164) async {
+    if (kIsWeb) return;
+    _lastClientPhoneE164 = clientPhoneE164;
+    try {
+      final token = await _ensureFcmToken();
+      if (token != null && token.isNotEmpty) {
+        await FirestoreService().updateClientFcmToken(clientPhoneE164, token);
+        debugPrint('FCM token saved for client');
+      }
+    } catch (e) {
+      debugPrint('NotificationService saveTokenToClient error: $e');
+    }
+  }
+
+  static Future<void> showLocalNotification({
+    required String title,
+    required String body,
+    String? payload,
+  }) async {
+    await _localNotifications.show(
+      id: DateTime.now().millisecondsSinceEpoch % 100000,
+      title: title,
+      body: body,
+      notificationDetails: _drebaNotificationDetails(title: title, body: body),
+      payload: payload,
+    );
+  }
+
+  static Future<String?> _ensureFcmToken() async {
+    var token = await getToken();
+    if (token != null && token.isNotEmpty) return token;
+
+    final granted = await requestNotificationPermission();
+    if (!granted) return null;
+
+    token = await getToken();
+    if (token == null || token.isEmpty) return null;
+    return token;
+  }
+}

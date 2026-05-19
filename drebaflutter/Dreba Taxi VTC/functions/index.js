@@ -1,0 +1,1051 @@
+/**
+ * Cloud Functions pour Dréba VTC
+ * Envoie des notifications push aux chauffeurs quand une nouvelle demande est créée à proximité.
+ */
+
+const functions = require('firebase-functions');
+const admin = require('firebase-admin');
+
+admin.initializeApp();
+
+const RADIUS_KM = 15; // Rayon par défaut pour trouver les chauffeurs
+const EARTH_RADIUS_KM = 6371;
+const DEFAULT_COUNTRY_CODE = '227';
+
+/**
+ * Normalise un numéro de téléphone au format E.164 (+227XXXXXXXX).
+ * Retourne null si le format est invalide.
+ */
+function normalizePhoneToE164(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return null;
+  if (digits.length === 8) return `+${DEFAULT_COUNTRY_CODE}${digits}`;
+  if (digits.length === 11 && digits.startsWith(DEFAULT_COUNTRY_CODE)) {
+    return `+${digits}`;
+  }
+  return null;
+}
+
+function toFiniteNumber(value) {
+  const n = typeof value === 'number' ? value : parseFloat(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function getClientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || null;
+}
+
+/**
+ * Endpoint HTTP pour publier UNE seule demande web (page tarif)
+ * par numéro client vérifié/normalisé.
+ */
+exports.createWebBookingOnce = functions.https.onRequest(async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.set('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).send('');
+    return;
+  }
+  if (req.method !== 'POST') {
+    res.status(405).json({ ok: false, error: 'method_not_allowed' });
+    return;
+  }
+
+  try {
+    const payload = req.body || {};
+    const pickupAddress = String(payload.pickupAddress || '').trim();
+    const destinationAddress = String(payload.destinationAddress || '').trim();
+    const clientName = String(payload.clientName || '').trim();
+    const rawPhone = String(payload.clientPhone || '').trim();
+    const serviceType = String(payload.serviceType || 'simple').toLowerCase();
+
+    const pickupLocationRaw = payload.pickupLocation || {};
+    const destinationLocationRaw = payload.destinationLocation || {};
+    const pickupLat = toFiniteNumber(
+      pickupLocationRaw.lat ?? pickupLocationRaw.latitude,
+    );
+    const pickupLng = toFiniteNumber(
+      pickupLocationRaw.lng ?? pickupLocationRaw.longitude ?? pickupLocationRaw.lon,
+    );
+    const destinationLat = toFiniteNumber(
+      destinationLocationRaw.lat ?? destinationLocationRaw.latitude,
+    );
+    const destinationLng = toFiniteNumber(
+      destinationLocationRaw.lng ??
+        destinationLocationRaw.longitude ??
+        destinationLocationRaw.lon,
+    );
+    const estimatedPrice = toFiniteNumber(payload.estimatedPrice);
+    const estimatedDistance = toFiniteNumber(payload.estimatedDistance);
+    const estimatedDurationRaw = toFiniteNumber(payload.estimatedDuration);
+    const estimatedDuration =
+      estimatedDurationRaw == null ? null : Math.max(1, Math.round(estimatedDurationRaw));
+
+    const clientPhone = normalizePhoneToE164(rawPhone);
+
+    if (!pickupAddress || !destinationAddress || pickupLat == null || pickupLng == null) {
+      res.status(400).json({ ok: false, error: 'invalid_route_payload' });
+      return;
+    }
+    if (!clientPhone) {
+      res.status(400).json({ ok: false, error: 'invalid_phone' });
+      return;
+    }
+
+    const db = admin.firestore();
+    const lockRef = db.collection('webBookingLocks').doc(clientPhone);
+    const bookingRef = db.collection('bookings').doc();
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const dateKey = `${yyyy}${mm}${dd}`;
+    const ddMmYy = `${dd}${mm}${String(yyyy % 100).padStart(2, '0')}`;
+    const counterRef = db.collection('bookingCounters').doc(dateKey);
+
+    let referenceCode = '';
+
+    await db.runTransaction(async (tx) => {
+      const lockSnap = await tx.get(lockRef);
+      if (lockSnap.exists && lockSnap.data()?.used === true) {
+        throw new functions.https.HttpsError(
+          'already-exists',
+          'web_booking_already_used',
+        );
+      }
+
+      const counterSnap = await tx.get(counterRef);
+      const current = (counterSnap.data()?.count || 0);
+      const nextCount = Number(current) + 1;
+      referenceCode = `N°${nextCount}-${ddMmYy}`;
+
+      tx.set(counterRef, {
+        count: nextCount,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+
+      tx.set(bookingRef, {
+        status: 'pending',
+        pickupAddress,
+        pickupLocation: {
+          lat: pickupLat,
+          lng: pickupLng,
+          latitude: pickupLat,
+          longitude: pickupLng,
+        },
+        destinationAddress,
+        destinationLocation:
+          destinationLat != null && destinationLng != null
+            ? {
+                lat: destinationLat,
+                lng: destinationLng,
+                latitude: destinationLat,
+                longitude: destinationLng,
+              }
+            : null,
+        clientId: clientPhone,
+        clientName: clientName || null,
+        clientPhone,
+        serviceType,
+        taxiCategory: serviceType,
+        paymentMethod: 'cash',
+        paymentTiming: 'after',
+        estimatedPrice: estimatedPrice ?? null,
+        estimatedDistance: estimatedDistance ?? null,
+        estimatedDuration: estimatedDuration ?? null,
+        requestSource: 'web_tarif_page',
+        isWebBooking: true,
+        referenceCode,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      tx.set(lockRef, {
+        used: true,
+        usedAt: admin.firestore.FieldValue.serverTimestamp(),
+        bookingId: bookingRef.id,
+        requestSource: 'web_tarif_page',
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 500),
+        ip: getClientIp(req),
+      }, { merge: true });
+    });
+
+    await db.collection('adminNotifications').add({
+      type: 'web_booking_created',
+      priority: 'high',
+      title: 'Nouvelle demande web',
+      message: `${pickupAddress} -> ${destinationAddress}`,
+      bookingId: bookingRef.id,
+      clientId: clientPhone,
+      source: 'web_tarif_page',
+      isRead: false,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    res.status(200).json({
+      ok: true,
+      bookingId: bookingRef.id,
+      referenceCode,
+      clientPhone,
+    });
+  } catch (error) {
+    const message = error?.message || String(error);
+    if (
+      error?.code === 'already-exists' ||
+      message === 'web_booking_already_used'
+    ) {
+      res.status(409).json({
+        ok: false,
+        error: 'web_booking_already_used',
+        message:
+          'Une demande web existe deja pour ce numero. Pour une nouvelle course, telechargez l application.',
+      });
+      return;
+    }
+    console.error('createWebBookingOnce error:', error);
+    res.status(500).json({ ok: false, error: 'internal_error' });
+  }
+});
+
+/**
+ * Calcule la distance en km entre deux points (formule Haversine).
+ */
+function haversineDistance(lat1, lon1, lat2, lon2) {
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return EARTH_RADIUS_KM * c;
+}
+
+/**
+ * Construit les clés candidates pour retrouver un token client.
+ */
+function getClientPhoneCandidates(rawClientId) {
+  const value = String(rawClientId || '').trim();
+  if (!value) return [];
+
+  const candidates = new Set([value, value.replace(/\s/g, '')]);
+  const compact = value.replace(/\s/g, '');
+  const digits = compact.replace(/\D/g, '');
+
+  if (compact.startsWith('+')) {
+    candidates.add(compact.slice(1));
+  } else if (digits.length > 0) {
+    candidates.add(digits);
+  }
+
+  if (digits.length === 8) {
+    candidates.add(`+227${digits}`);
+    candidates.add(`227${digits}`);
+  }
+
+  if (digits.length === 11 && digits.startsWith('227')) {
+    const local8 = digits.slice(3);
+    candidates.add(`+${digits}`);
+    candidates.add(digits);
+    candidates.add(local8);
+    candidates.add(`+227${local8}`);
+  }
+
+  return Array.from(candidates).filter(Boolean);
+}
+
+/**
+ * Trouve un token FCM client depuis clientFcmTokens puis clients.
+ */
+async function resolveClientFcmToken(db, rawClientId) {
+  const keys = getClientPhoneCandidates(rawClientId);
+  for (const key of keys) {
+    const tokenDoc = await db.collection('clientFcmTokens').doc(key).get();
+    if (tokenDoc.exists && tokenDoc.data().fcmToken) {
+      return tokenDoc.data().fcmToken;
+    }
+
+    const clientDoc = await db.collection('clients').doc(key).get();
+    if (clientDoc.exists && clientDoc.data().fcmToken) {
+      return clientDoc.data().fcmToken;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Trouve un token FCM chauffeur depuis la collection drivers.
+ */
+async function resolveDriverFcmToken(db, driverId) {
+  if (!driverId) return null;
+  const driverDoc = await db.collection('drivers').doc(driverId).get();
+  if (!driverDoc.exists) return null;
+  return driverDoc.data().fcmToken || null;
+}
+
+/**
+ * Déclenché à la création d'une réservation.
+ * Trouve les chauffeurs en ligne à proximité et leur envoie une notification push.
+ */
+exports.notifyDriversOnNewBooking = functions.firestore
+  .document('bookings/{bookingId}')
+  .onCreate(async (snap, context) => {
+    const booking = snap.data();
+    const bookingId = context.params.bookingId;
+
+    if (booking.status !== 'pending') return null;
+
+    const pickup = booking.pickupLocation || {};
+    const lat = pickup.lat ?? pickup.latitude;
+    const lng = pickup.lng ?? pickup.longitude ?? pickup.lon;
+    if (lat == null || lng == null) {
+      console.log('Booking sans coordonnées pickup, skip');
+      return null;
+    }
+
+    const pickupLat = typeof lat === 'number' ? lat : parseFloat(lat);
+    const pickupLng = typeof lng === 'number' ? lng : parseFloat(lng);
+
+    const pickupAddress = booking.pickupAddress || 'Nouvelle demande';
+    const serviceType = booking.serviceType || booking.taxiCategory;
+
+    const db = admin.firestore();
+    const driversSnap = await db.collection('drivers')
+      .where('isOnline', '==', true)
+      .get();
+
+    const messages = [];
+    const notificationsToWrite = [];
+
+    for (const doc of driversSnap.docs) {
+      const driver = doc.data();
+      const driverId = doc.id;
+      const fcmToken = driver.fcmToken;
+      if (!fcmToken) continue;
+
+      const loc = driver.location || {};
+      const dLat = loc.lat ?? loc.latitude;
+      const dLng = loc.lng ?? loc.longitude ?? loc.lon;
+      if (dLat == null || dLng == null) continue;
+
+      const driverLat = typeof dLat === 'number' ? dLat : parseFloat(dLat);
+      const driverLng = typeof dLng === 'number' ? dLng : parseFloat(dLng);
+
+      const distance = haversineDistance(pickupLat, pickupLng, driverLat, driverLng);
+      if (distance > RADIUS_KM) continue;
+
+      if (serviceType && driver.serviceType && driver.serviceType !== serviceType) {
+        continue;
+      }
+
+      const title = 'Nouvelle demande';
+      const body = `${pickupAddress} • ${Math.round(distance * 10) / 10} km`;
+
+      messages.push({
+        token: fcmToken,
+        notification: { title, body },
+        data: {
+          type: 'new_booking',
+          bookingId,
+          click_action: 'FLUTTER_NOTIFICATION_CLICK',
+        },
+        android: {
+          priority: 'high',
+          notification: { channelId: 'dreba_vtc_channel' },
+        },
+        apns: {
+          payload: { aps: { sound: 'default' } },
+        },
+      });
+
+      notificationsToWrite.push({
+        driverId,
+        title,
+        message: body,
+        bookingId,
+        type: 'new_booking',
+      });
+    }
+
+    if (messages.length > 0) {
+      try {
+        const response = await admin.messaging().sendEach(messages);
+        console.log(`Sent ${response.successCount}/${messages.length} FCM notifications for booking ${bookingId}`);
+      } catch (err) {
+        console.error('FCM send error:', err);
+      }
+
+      for (const n of notificationsToWrite) {
+        try {
+          await db.collection('driverNotifications')
+            .doc(n.driverId)
+            .collection('items')
+            .add({
+              title: n.title,
+              message: n.message,
+              bookingId: n.bookingId,
+              type: n.type,
+              isRead: false,
+              pushDelivered: true,
+              pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+              createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+        } catch (err) {
+          console.error('Write notification error:', err);
+        }
+      }
+    }
+
+    return null;
+  });
+
+/**
+ * Déclenché à la mise à jour d'une réservation.
+ * Notifie le client quand le statut ou rideStatus change :
+ * - rideStatus 'arrived' : chauffeur arrivé au point de prise en charge (5m)
+ * - rideStatus 'arrived_destination' : arrivée à destination
+ * - status : accepté, en cours, terminé, annulé, rejeté
+ */
+async function sendClientBookingNotification(db, clientPhone, bookingId, after, title, body, type) {
+  let normalizedPhone = String(clientPhone).replace(/\s/g, '');
+  if (!normalizedPhone.startsWith('+')) normalizedPhone = `+${normalizedPhone}`;
+
+  let token = null;
+  for (const key of [normalizedPhone, clientPhone]) {
+    const tokenDoc = await db.collection('clientFcmTokens').doc(key).get();
+    if (tokenDoc.exists && tokenDoc.data().fcmToken) {
+      token = tokenDoc.data().fcmToken;
+      break;
+    }
+    const clientDoc = await db.collection('clients').doc(key).get();
+    if (clientDoc.exists && clientDoc.data().fcmToken) {
+      token = clientDoc.data().fcmToken;
+      break;
+    }
+  }
+  if (!token) {
+    console.log(`No FCM token for client ${normalizedPhone}`);
+    return;
+  }
+
+  try {
+    await admin.messaging().send({
+      token,
+      notification: { title, body },
+      data: {
+        type: type || 'booking_update',
+        bookingId,
+        status: String(after.status || ''),
+        rideStatus: String(after.rideStatus || ''),
+      },
+      android: {
+        priority: 'high',
+        notification: { channelId: 'dreba_vtc_channel' },
+      },
+      apns: {
+        payload: { aps: { sound: 'default' } },
+      },
+    });
+    console.log(`Sent client notification for booking ${bookingId}: ${title}`);
+  } catch (err) {
+    console.error('FCM client send error:', err);
+  }
+
+  try {
+    await db.collection('clientNotifications')
+      .doc(normalizedPhone)
+      .collection('items')
+      .add({
+        title,
+        message: body,
+        bookingId,
+        type: type || 'booking_update',
+        status: after.status || '',
+        rideStatus: after.rideStatus || '',
+        isRead: false,
+        pushDelivered: true,
+        pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+  } catch (err) {
+    console.error('Write client notification error:', err);
+  }
+}
+
+exports.notifyClientOnBookingUpdate = functions.firestore
+  .document('bookings/{bookingId}')
+  .onUpdate(async (change, context) => {
+    const before = change.before.data();
+    const after = change.after.data();
+    const bookingId = context.params.bookingId;
+
+    let clientPhone = after.clientPhone || after.clientId || '';
+    if (!clientPhone) {
+      console.log('Booking sans clientPhone/clientId, skip');
+      return null;
+    }
+
+    const db = admin.firestore();
+    const driverName = after.driverName || 'Votre chauffeur';
+    const pickupAddress = after.pickupAddress || 'Votre course';
+
+    const prevRideStatus = before.rideStatus || '';
+    const newRideStatus = after.rideStatus || '';
+    const prevStatus = before.status || '';
+    const newStatus = after.status || '';
+
+    // 1. rideStatus passe à 'arrived' : chauffeur à 5m du pickup -> notification "Chauffeur arrivé"
+    if (newRideStatus === 'arrived' && prevRideStatus !== 'arrived') {
+      await sendClientBookingNotification(
+        db,
+        clientPhone,
+        bookingId,
+        after,
+        'Votre chauffeur est arrivé',
+        `${driverName} est au point de prise en charge.`,
+        'driver_arrived',
+      );
+      return null;
+    }
+
+    // 2. rideStatus passe à 'arrived_destination' : arrivée à destination (si status pas encore completed)
+    if (newRideStatus === 'arrived_destination' && prevRideStatus !== 'arrived_destination') {
+      // Si status est déjà completed, on laisse le bloc status gérer (évite doublon)
+      if (newStatus !== 'completed') {
+        await sendClientBookingNotification(
+          db,
+          clientPhone,
+          bookingId,
+          after,
+          'Vous êtes arrivé à destination',
+          'Merci d\'avoir utilisé Dréba VTC.',
+          'arrived_destination',
+        );
+        return null;
+      }
+    }
+
+    // 3. Changement de status (comportement existant)
+    if (prevStatus === newStatus) return null;
+
+    let title = '';
+    let body = '';
+
+    switch (newStatus) {
+      case 'accepted':
+        title = 'Chauffeur trouvé';
+        body = `${driverName} a accepté votre course. Départ: ${pickupAddress}`;
+        break;
+      case 'in_progress':
+        title = 'Course en cours';
+        body = 'Votre chauffeur a démarré la course.';
+        break;
+      case 'completed':
+        title = 'Course terminée';
+        body = 'Merci d\'avoir utilisé Dréba VTC.';
+        break;
+      case 'cancelled':
+        title = 'Course annulée';
+        body = after.cancelReason || 'Votre réservation a été annulée.';
+        break;
+      case 'rejected':
+        title = 'Recherche en cours';
+        body = 'Aucun chauffeur disponible pour le moment. Nous cherchons une solution.';
+        break;
+      default:
+        return null;
+    }
+
+    await sendClientBookingNotification(
+      db,
+      clientPhone,
+      bookingId,
+      after,
+      title,
+      body,
+      'booking_update',
+    );
+    return null;
+  });
+
+/**
+ * Déclenché à la création d'une notification client.
+ * Envoie un push FCM si la notification n'a pas déjà été poussée.
+ */
+exports.notifyClientOnNotificationCreate = functions.firestore
+  .document('clientNotifications/{clientId}/items/{itemId}')
+  .onCreate(async (snap, context) => {
+    const data = snap.data() || {};
+    if (data.pushDelivered === true) return null;
+
+    const db = admin.firestore();
+    const clientId = context.params.clientId;
+    const token = await resolveClientFcmToken(db, clientId);
+    if (!token) {
+      console.log(`No client token found for notification ${clientId}`);
+      return null;
+    }
+
+    const title = String(data.title || 'Dréba VTC');
+    const body = String(data.message || data.body || 'Nouvelle notification');
+    const type = String(data.type || 'booking_update');
+    const bookingId = data.bookingId ? String(data.bookingId) : '';
+
+    try {
+      await admin.messaging().send({
+        token,
+        notification: { title, body },
+        data: {
+          type,
+          bookingId,
+          notificationId: context.params.itemId,
+        },
+        android: {
+          priority: 'high',
+          notification: { channelId: 'dreba_vtc_channel' },
+        },
+        apns: {
+          payload: { aps: { sound: 'default' } },
+        },
+      });
+
+      await snap.ref.set({
+        pushDelivered: true,
+        pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      console.log(`Client push sent for ${clientId}/${context.params.itemId}`);
+    } catch (err) {
+      console.error('Client push dispatch error:', err);
+    }
+
+    return null;
+  });
+
+/**
+ * Déclenché à la création d'une notification chauffeur.
+ * Envoie un push FCM si la notification n'a pas déjà été poussée.
+ */
+exports.notifyDriverOnNotificationCreate = functions.firestore
+  .document('driverNotifications/{driverId}/items/{itemId}')
+  .onCreate(async (snap, context) => {
+    const data = snap.data() || {};
+    if (data.pushDelivered === true) return null;
+
+    const db = admin.firestore();
+    const driverId = context.params.driverId;
+    const token = await resolveDriverFcmToken(db, driverId);
+    if (!token) {
+      console.log(`No driver token found for notification ${driverId}`);
+      return null;
+    }
+
+    const title = String(data.title || 'Dréba VTC');
+    const body = String(data.message || data.body || 'Nouvelle notification');
+    const type = String(data.type || 'new_booking');
+    const bookingId = data.bookingId ? String(data.bookingId) : '';
+
+    try {
+      await admin.messaging().send({
+        token,
+        notification: { title, body },
+        data: {
+          type,
+          bookingId,
+          notificationId: context.params.itemId,
+        },
+        android: {
+          priority: 'high',
+          notification: { channelId: 'dreba_vtc_channel' },
+        },
+        apns: {
+          payload: { aps: { sound: 'default' } },
+        },
+      });
+
+      await snap.ref.set({
+        pushDelivered: true,
+        pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      console.log(`Driver push sent for ${driverId}/${context.params.itemId}`);
+    } catch (err) {
+      console.error('Driver push dispatch error:', err);
+    }
+
+    return null;
+  });
+
+/**
+ * Déclenché à la mise à jour d'une demande de recharge client.
+ * Notifie le client quand le statut change (approuvée, rejetée).
+ */
+exports.notifyClientOnRechargeUpdate = functions.firestore
+  .document('rechargeRequests/{requestId}')
+  .onUpdate(async (change, context) => {
+    const before = change.before.data();
+    const after = change.after.data();
+    const requestId = context.params.requestId;
+
+    const prevStatus = before.status || '';
+    const newStatus = after.status || '';
+    if (prevStatus === newStatus || prevStatus === 'approved' || prevStatus === 'rejected') return null;
+
+    const clientId = after.clientId || before.clientId;
+    if (!clientId) {
+      console.log('Recharge sans clientId, skip');
+      return null;
+    }
+
+    const db = admin.firestore();
+    const clientDoc = await db.collection('clients').doc(clientId).get();
+    if (!clientDoc.exists) return null;
+
+    const clientData = clientDoc.data();
+    const clientPhone = clientData?.phone || clientId;
+    const normalizedPhone = String(clientPhone).replace(/\s/g, '');
+    const phoneE164 = normalizedPhone.startsWith('+') ? normalizedPhone : `+${normalizedPhone}`;
+
+    const token = await resolveClientFcmToken(db, phoneE164);
+    if (!token) {
+      console.log(`No client token found for recharge ${clientId}`);
+      return null;
+    }
+
+    const amount = after.amount || 0;
+    const method = after.method || 'mobile_money';
+    const reason = after.rejectionReason || '';
+
+    let title = '';
+    let body = '';
+
+    if (newStatus === 'approved') {
+      title = 'Recharge approuvée';
+      body = `Votre recharge de ${amount.toString()} FCFA par ${method} a été approuvée. Votre portefeuille a été crédité.`;
+    } else if (newStatus === 'rejected') {
+      title = 'Recharge rejetée';
+      body = `Votre recharge de ${amount.toString()} FCFA par ${method} a été rejetée.${reason ? ' Raison: ' + reason : ''}`;
+    } else {
+      return null;
+    }
+
+    try {
+      await admin.messaging().send({
+        token,
+        notification: { title, body },
+        data: {
+          type: 'recharge_update',
+          requestId,
+          status: newStatus,
+        },
+        android: {
+          priority: 'high',
+          notification: { channelId: 'dreba_vtc_channel' },
+        },
+        apns: {
+          payload: { aps: { sound: 'default' } },
+        },
+      });
+
+      // Créer aussi une notification dans clientNotifications pour l'historique
+      await db.collection('clientNotifications')
+        .doc(phoneE164)
+        .collection('items')
+        .add({
+          title,
+          message: body,
+          type: newStatus === 'approved' ? 'recharge_approved' : 'recharge_rejected',
+          requestId,
+          amount,
+          method,
+          isRead: false,
+          pushDelivered: true,
+          pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+
+      console.log(`Sent client recharge notification for ${requestId} status ${newStatus}`);
+    } catch (err) {
+      console.error('FCM client recharge send error:', err);
+    }
+
+    return null;
+  });
+
+/**
+ * Déclenché à la mise à jour d'une demande de recharge chauffeur.
+ * Notifie le chauffeur quand le statut change (approuvée, rejetée).
+ */
+exports.notifyDriverOnRechargeUpdate = functions.firestore
+  .document('driverRechargeRequests/{requestId}')
+  .onUpdate(async (change, context) => {
+    const before = change.before.data();
+    const after = change.after.data();
+    const requestId = context.params.requestId;
+
+    const prevStatus = before.status || '';
+    const newStatus = after.status || '';
+    if (prevStatus === newStatus || prevStatus === 'approved' || prevStatus === 'rejected') return null;
+
+    const driverId = after.driverId || before.driverId;
+    if (!driverId) {
+      console.log('Recharge sans driverId, skip');
+      return null;
+    }
+
+    const db = admin.firestore();
+    const token = await resolveDriverFcmToken(db, driverId);
+    if (!token) {
+      console.log(`No driver token found for recharge ${driverId}`);
+      return null;
+    }
+
+    const amount = after.amount || 0;
+    const method = after.method || 'mobile_money';
+    const reason = after.rejectionReason || '';
+
+    let title = '';
+    let body = '';
+
+    if (newStatus === 'approved') {
+      title = 'Recharge approuvée';
+      body = `Votre recharge de ${amount.toString()} FCFA par ${method} a été approuvée. Votre compte a été crédité.`;
+    } else if (newStatus === 'rejected') {
+      title = 'Recharge rejetée';
+      body = `Votre recharge de ${amount.toString()} FCFA par ${method} a été rejetée.${reason ? ' Raison: ' + reason : ''}`;
+    } else {
+      return null;
+    }
+
+    try {
+      await admin.messaging().send({
+        token,
+        notification: { title, body },
+        data: {
+          type: 'recharge_update',
+          requestId,
+          status: newStatus,
+        },
+        android: {
+          priority: 'high',
+          notification: { channelId: 'dreba_vtc_channel' },
+        },
+        apns: {
+          payload: { aps: { sound: 'default' } },
+        },
+      });
+
+      // Créer aussi une notification dans driverNotifications pour l'historique
+      await db.collection('driverNotifications')
+        .doc(driverId)
+        .collection('items')
+        .add({
+          title,
+          message: body,
+          type: newStatus === 'approved' ? 'recharge_approved' : 'recharge_rejected',
+          requestId,
+          amount,
+          method,
+          isRead: false,
+          pushDelivered: true,
+          pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+
+      console.log(`Sent driver recharge notification for ${requestId} status ${newStatus}`);
+    } catch (err) {
+      console.error('FCM driver recharge send error:', err);
+    }
+
+    return null;
+  });
+
+/**
+ * Déclenché à la création d'une notification admin.
+ * Envoie un push FCM si la notification n'a pas déjà été poussée.
+ * Note: L'admin doit avoir un token FCM enregistré dans adminSettings/adminFcmTokens
+ */
+exports.notifyAdminOnNotificationCreate = functions.firestore
+  .document('adminNotifications/{notificationId}')
+  .onCreate(async (snap, context) => {
+    const data = snap.data() || {};
+    if (data.pushDelivered === true) return null;
+
+    const db = admin.firestore();
+    
+    // Récupérer tous les tokens FCM admin
+    const adminTokensDoc = await db.collection('adminSettings').doc('adminFcmTokens').get();
+    if (!adminTokensDoc.exists) {
+      console.log('No admin FCM tokens configured');
+      return null;
+    }
+
+    const tokensData = adminTokensDoc.data();
+    const adminTokens = tokensData?.tokens || [];
+    
+    if (adminTokens.length === 0) {
+      console.log('No admin FCM tokens found');
+      return null;
+    }
+
+    const title = String(data.title || data.type || 'Dréba VTC Admin');
+    const body = String(data.message || data.reason || 'Nouvelle notification admin');
+    const type = String(data.type || 'admin_notification');
+    const priority = data.priority || 'medium';
+
+    // Construire le message selon la priorité
+    const notification = {
+      title,
+      body,
+    };
+
+    const messageData = {
+      type,
+      notificationId: context.params.notificationId,
+      priority,
+    };
+
+    // Ajouter des données spécifiques selon le type
+    if (data.bookingId) messageData.bookingId = String(data.bookingId);
+    if (data.driverId) messageData.driverId = String(data.driverId);
+    if (data.clientId) messageData.clientId = String(data.clientId);
+    if (data.disputeId) messageData.disputeId = String(data.disputeId);
+    if (data.alertId) messageData.alertId = String(data.alertId);
+
+    // Envoyer à tous les admins
+    const messages = adminTokens.map(token => ({
+      token,
+      notification,
+      data: messageData,
+      android: {
+        priority: priority === 'high' || priority === 'critical' ? 'high' : 'normal',
+        notification: {
+          channelId: 'dreba_vtc_channel',
+          sound: 'default',
+        },
+      },
+      apns: {
+        payload: {
+          aps: {
+            sound: 'default',
+            badge: 1,
+            priority: priority === 'critical' ? 10 : 5,
+          },
+        },
+      },
+    }));
+
+    try {
+      const response = await admin.messaging().sendEach(messages);
+      console.log(`Sent ${response.successCount}/${messages.length} admin push notifications`);
+
+      // Marquer comme envoyé
+      await snap.ref.set({
+        pushDelivered: true,
+        pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+    } catch (err) {
+      console.error('Admin push dispatch error:', err);
+    }
+
+    return null;
+  });
+
+/**
+ * Déclenché à la mise à jour d'un retrait chauffeur.
+ * Notifie le chauffeur quand le statut change (approuvé, rejeté).
+ */
+exports.notifyDriverOnWithdrawalUpdate = functions.firestore
+  .document('driverWithdrawals/{withdrawalId}')
+  .onUpdate(async (change, context) => {
+    const before = change.before.data();
+    const after = change.after.data();
+    const withdrawalId = context.params.withdrawalId;
+
+    const prevStatus = before.status || '';
+    const newStatus = after.status || '';
+    if (prevStatus === newStatus) return null;
+
+    const driverId = after.driverId || before.driverId;
+    if (!driverId) {
+      console.log('Withdrawal sans driverId, skip');
+      return null;
+    }
+
+    const db = admin.firestore();
+    const token = await resolveDriverFcmToken(db, driverId);
+    if (!token) {
+      console.log(`No driver token found for withdrawal ${driverId}`);
+      return null;
+    }
+
+    const amount = after.amount || 0;
+    const reason = after.rejectionReason || '';
+
+    let title = '';
+    let body = '';
+
+    switch (newStatus) {
+      case 'approved':
+        title = 'Retrait approuvé';
+        body = `Votre demande de retrait de ${amount.toString()} FCFA a été approuvée. Le montant sera transféré sous peu.`;
+        break;
+      case 'rejected':
+        title = 'Retrait rejeté';
+        body = `Votre demande de retrait de ${amount.toString()} FCFA a été rejetée.${reason ? ' Raison: ' + reason : ''}`;
+        break;
+      case 'completed':
+        title = 'Retrait complété';
+        body = `Votre retrait de ${amount.toString()} FCFA a été complété.`;
+        break;
+      default:
+        return null;
+    }
+
+    try {
+      await admin.messaging().send({
+        token,
+        notification: { title, body },
+        data: {
+          type: 'withdrawal_update',
+          withdrawalId,
+          status: newStatus,
+        },
+        android: {
+          priority: 'high',
+          notification: { channelId: 'dreba_vtc_channel' },
+        },
+        apns: {
+          payload: { aps: { sound: 'default' } },
+        },
+      });
+
+      // Créer aussi une notification dans driverNotifications pour l'historique
+      await db.collection('driverNotifications')
+        .doc(driverId)
+        .collection('items')
+        .add({
+          title,
+          message: body,
+          type: 'withdrawal_update',
+          withdrawalId,
+          status: newStatus,
+          amount,
+          isRead: false,
+          pushDelivered: true,
+          pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+
+      console.log(`Sent driver withdrawal notification for ${withdrawalId} status ${newStatus}`);
+    } catch (err) {
+      console.error('FCM driver withdrawal send error:', err);
+    }
+
+    return null;
+  });

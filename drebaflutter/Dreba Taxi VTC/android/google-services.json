@@ -1,0 +1,128 @@
+{
+  "project_info": {
+    "project_number": "586452104652",
+    "project_id": "testvtc-3ba2b",
+    "storage_bucket": "testvtc-3ba2b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:586452104652:android:6c8bcb301b5374c9915969",
+        "android_client_info": {
+          "package_name": "com.dreba.taxivtc"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "586452104652-7fc2g0or71le41aphq19dp95ei92imh8.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.dreba.taxivtc",
+            "certificate_hash": "09c1a4c2f1685ec0c34b5c59970bcb20299ac7bc"
+          }
+        },
+        {
+          "client_id": "586452104652-gjr3ccichef93d5a31078o6ildft4ic5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.dreba.taxivtc",
+            "certificate_hash": "cda57cb9fbbf47f7bde8b3135bd1857f36333063"
+          }
+        },
+        {
+          "client_id": "586452104652-5r2rrcr4c3ncj8bpj21smg8c6rmb58k7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBavvSTTFFCODF8_YLVVsfKaXgJXhbv3PA"
+        },
+        {
+          "current_key": "AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "586452104652-5r2rrcr4c3ncj8bpj21smg8c6rmb58k7.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "586452104652-iq9ikrlseivnu1setqgpsfuadt35b1ln.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.dreba.app"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:586452104652:android:23c337051918f794915969",
+        "android_client_info": {
+          "package_name": "com.example.dreba_taxi_vtc"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "586452104652-4d6vb33jsrgbl9eib2up2s455b7pa9bm.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.dreba_taxi_vtc",
+            "certificate_hash": "cda57cb9fbbf47f7bde8b3135bd1857f36333063"
+          }
+        },
+        {
+          "client_id": "586452104652-90schve9a6vkhckd8despec9etginfki.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.dreba_taxi_vtc",
+            "certificate_hash": "7c0e71ee115264f610585d38e1930670058703f1"
+          }
+        },
+        {
+          "client_id": "586452104652-nebdf0lfko0gm21vpnj7smp7672u9egv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.dreba_taxi_vtc",
+            "certificate_hash": "09c1a4c2f1685ec0c34b5c59970bcb20299ac7bc"
+          }
+        },
+        {
+          "client_id": "586452104652-5r2rrcr4c3ncj8bpj21smg8c6rmb58k7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBavvSTTFFCODF8_YLVVsfKaXgJXhbv3PA"
+        },
+        {
+          "current_key": "AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "586452104652-5r2rrcr4c3ncj8bpj21smg8c6rmb58k7.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "586452104652-iq9ikrlseivnu1setqgpsfuadt35b1ln.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.dreba.app"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

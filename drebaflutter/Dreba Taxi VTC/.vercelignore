@@ -1,0 +1,12 @@
+android/
+ios/
+linux/
+macos/
+windows/
+.dart_tool/
+.packages
+build/
+functions/node_modules/
+**/*.apk
+**/*.aab
+.env.local

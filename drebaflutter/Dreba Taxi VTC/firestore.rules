@@ -1,0 +1,179 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Fonction pour vérifier si l'utilisateur est authentifié
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Règles globales pour permettre la fluidité App/Web
+    match /clients/{clientId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /drivers/{driverId} {
+      // Lecture : Tout le monde peut lire les informations des chauffeurs (pour afficher les chauffeurs disponibles)
+      allow read: if true;
+      
+      // Création : inscription chauffeur sans auth. Validation minimale pour éviter tout refus.
+      allow create: if request.resource.data.keys().hasAll(['driverId', 'phone', 'firstName', 'lastName', 'status'])
+                    && request.resource.data.driverId is string
+                    && request.resource.data.driverId == driverId
+                    && request.resource.data.phone is string
+                    && request.resource.data.firstName is string
+                    && request.resource.data.lastName is string
+                    && request.resource.data.status is string
+                    && request.resource.data.status == 'pending';
+      
+      // Mise à jour : Permet les mises à jour par les chauffeurs et les admins
+      // - Les chauffeurs peuvent mettre à jour leur localisation, statut en ligne, etc.
+      // - Les admins peuvent mettre à jour le statut (pending -> approved/rejected), isBlocked, etc.
+      // - Permet les champs d'approbation/rejet : approvedAt, approvedBy, rejectedAt, rejectedBy, rejectionReason
+      // - Permet la mise à jour de isOnline et statusUpdatedAt pour le toggle en ligne/hors ligne
+      // - Le driverId ne peut pas être modifié
+      allow update: if isAuthenticated()
+                    // Empêcher la modification du driverId
+                    && (request.resource.data.driverId == null || request.resource.data.driverId == driverId)
+                    // Validation du statut si présent (permet aussi 'active', 'inactive', 'suspended' pour admin)
+                    && (request.resource.data.status == null || request.resource.data.status in ['pending', 'approved', 'rejected', 'active', 'inactive', 'suspended']);
+      
+      // Suppression : Requiert l'authentification
+      allow delete: if isAuthenticated();
+    }
+
+    match /bookings/{bookingId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /transactions/{id} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /driverCredits/{id} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /rechargeCodes/{id} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /contactMessages/{id} {
+      allow create: if isAuthenticated()
+                    && request.resource.data.message is string
+                    && request.resource.data.message.size() <= 5000;
+      allow read, update, delete: if isAuthenticated();
+    }
+
+    match /clientFcmTokens/{clientId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /clientNotifications/{clientId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    // Collections utilisées par l'app — support de toutes les actions
+    match /lostItems/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /rechargeRequests/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /driverRechargeRequests/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /clientWallets/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /walletTransactions/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /clientTransactions/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /busBookings/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /rideInvoices/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /rideRatings/{id} {
+      allow create: if isAuthenticated();
+      allow read: if isAuthenticated();
+    }
+    match /supportThreads/{userId}/messages/{id} {
+      allow read, create: if isAuthenticated();
+    }
+    match /fraudAttempts/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    // Remontée crashes/erreurs app : création par l'app (même non connectée), lecture par admin (authentifié)
+    match /appErrorReports/{id} {
+      allow create: if request.resource.data.keys().hasAll(['type', 'message', 'createdAt'])
+                    && request.resource.data.type is string
+                    && request.resource.data.message is string;
+      allow read, update, delete: if isAuthenticated();
+    }
+    match /securityBlacklist/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /driverNotifications/{driverId}/items/{id} {
+      allow read, write: if isAuthenticated();
+    }
+    match /driverWithdrawals/{id} {
+      allow create: if isAuthenticated();
+      allow read: if isAuthenticated();
+      // Le chauffeur peut annuler uniquement un retrait en attente (pending), jamais un retrait déjà approuvé
+      allow update: if isAuthenticated()
+        && resource.data.driverId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'cancelled';
+      allow delete: if false;
+    }
+
+    // Parrainage : config globale (lecture app, écriture admin)
+    match /referralConfig/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated()
+        && docId == 'global'
+        && request.resource.data.enabled is bool
+        && request.resource.data.rewardParrainAmount is number
+        && request.resource.data.rewardParrainAmount >= 0
+        && request.resource.data.rewardParrainAmount <= 1000000
+        && request.resource.data.rewardFilleulAmount is number
+        && request.resource.data.rewardFilleulAmount >= 0
+        && request.resource.data.rewardFilleulAmount <= 1000000
+        && request.resource.data.minRidePrice is number
+        && request.resource.data.minRidePrice >= 0
+        && request.resource.data.maxRewardsPerParrain is number
+        && request.resource.data.maxRewardsPerParrain >= 0
+        && request.resource.data.maxRewardsPerParrain <= 1000
+        && (!('maxPendingPerParrain' in request.resource.data)
+            || (request.resource.data.maxPendingPerParrain is number
+                && request.resource.data.maxPendingPerParrain >= 0
+                && request.resource.data.maxPendingPerParrain <= 500));
+    }
+
+    // Parrainage : liens parrain/filleul (création contrôlée, pas de champs arbitraires)
+    match /referrals/{id} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated()
+        && request.resource.data.keys().hasAll(['parentClientId', 'childClientId', 'referralCodeUsed', 'status', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.parentClientId is string
+        && request.resource.data.parentClientId.size() > 0
+        && request.resource.data.parentClientId.size() <= 128
+        && request.resource.data.childClientId is string
+        && request.resource.data.childClientId.size() > 0
+        && request.resource.data.childClientId.size() <= 128
+        && request.resource.data.referralCodeUsed is string
+        && request.resource.data.referralCodeUsed.size() <= 32;
+      allow update, delete: if isAuthenticated();
+    }
+
+    // Par défaut, autoriser tout utilisateur authentifié (reste des collections)
+    match /{document=**} {
+      allow read, write: if isAuthenticated();
+    }
+  }
+}

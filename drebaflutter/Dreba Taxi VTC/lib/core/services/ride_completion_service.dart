@@ -1,0 +1,478 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+
+import '../models/ride_invoice_model.dart';
+import '../utils/ride_label_helper.dart';
+import 'pricing_service.dart';
+import 'wallet_service.dart';
+import 'firestore_service.dart';
+
+/// Service de finalisation des courses : facture, paiement, crédit chauffeur, commission admin.
+/// Commission prélevée AVANT versement chauffeur (tous modes : wallet, nita, amana, cash).
+/// Traces rideLedger pour client, chauffeur et admin.
+class RideCompletionService {
+  static const String _invoicesCollection = 'rideInvoices';
+  static const String _ledgerCollection = 'rideLedger';
+  static const String _adminCommissionDoc = 'appSettings/adminCommission';
+
+  /// Finalise une course : crée la facture, traite le paiement, crédite le chauffeur (montant net),
+  /// enregistre la commission admin. Commission déduite avant crédit chauffeur.
+  /// [clientSelectedPaymentMethod] : si fourni (fin de course par le client), ce mode
+  /// est utilisé à la place de celui de la réservation. Valeurs : wallet, cash, nita, amana.
+  static Future<RideCompletionResult> completeRide({
+    required String bookingId,
+    required double actualDistanceKm,
+    required int actualDurationMinutes,
+    double? tipAmount,
+    String? completedBy,
+    String? qrCodeUsed, // QR code utilisé pour paiement NITA/AMANA
+    String?
+        clientSelectedPaymentMethod, // mode choisi par le client en fin de course
+  }) async {
+    final firestore = FirebaseFirestore.instance;
+    final booking = await FirestoreService().getBooking(bookingId);
+    if (booking == null) {
+      return RideCompletionResult(
+          success: false, error: 'Réservation introuvable');
+    }
+    if (booking.status == 'completed') {
+      return RideCompletionResult(
+          success: false, error: 'Course déjà terminée');
+    }
+
+    final rawMethod = clientSelectedPaymentMethod ?? booking.paymentMethod;
+    final effectivePaymentMethod = _normalizePaymentMethod(rawMethod) ??
+        _normalizePaymentMethod(booking.paymentMethod) ??
+        'cash';
+
+    final taxiCategory =
+        (booking.taxiCategory ?? booking.serviceType ?? 'simple')
+            .toString()
+            .toLowerCase();
+    final serviceCategory = taxiCategory == 'simple' ||
+            taxiCategory == 'standard' ||
+            taxiCategory == 'vip'
+        ? taxiCategory
+        : 'simple';
+    final priceResult = await PricingService.calculatePrice(
+      distanceKm: actualDistanceKm,
+      durationMinutes: actualDurationMinutes,
+      serviceCategory: serviceCategory,
+      rideMode: booking.rideMode ?? 'normal',
+      isAirportTrip: PricingService.isAirportRideFromAddresses(
+        pickupAddress: booking.pickupAddress,
+        destinationAddress: booking.destinationAddress,
+      ),
+    );
+
+    // Pré-vérification solde wallet : évite de marquer la course "completed" puis échouer au débit
+    if (effectivePaymentMethod == 'wallet' && booking.clientId != null) {
+      final balance = await WalletService.getClientBalance(booking.clientId!);
+      if (balance < priceResult.finalPrice) {
+        return RideCompletionResult(
+          success: false,
+          error:
+              'Solde portefeuille insuffisant (${balance.toStringAsFixed(0)} FCFA). Rechargez votre portefeuille.',
+        );
+      }
+    }
+
+    final invoice = RideInvoice(
+      bookingId: bookingId,
+      clientId: booking.clientId,
+      clientPhone: booking.clientPhone,
+      driverId: booking.driverId,
+      rideMode: booking.rideMode ?? 'normal',
+      baseFare: priceResult.baseFare,
+      distanceKm: actualDistanceKm,
+      durationMinutes: actualDurationMinutes,
+      distanceAmount: priceResult.distanceAmount,
+      durationAmount: priceResult.durationAmount,
+      subtotal: priceResult.subtotal,
+      promoDiscount: priceResult.promoDiscount,
+      totalBeforeCommission: priceResult.totalBeforeCommission,
+      commissionTotal: priceResult.commissionTotal,
+      taxesAmount: priceResult.taxesAmount,
+      drebaAmount: priceResult.drebaAmount,
+      finalPrice: priceResult.finalPrice,
+      driverEarnings: priceResult.driverEarnings,
+      tipAmount: tipAmount,
+      paymentMethod: effectivePaymentMethod,
+      paymentStatus: 'pending',
+      qrCodeUsed: qrCodeUsed,
+      promoActive: priceResult.promoActive,
+      completedAt: DateTime.now(),
+      createdAt: DateTime.now(),
+    );
+
+    final invoiceRef = firestore.collection(_invoicesCollection).doc();
+    try {
+      await firestore.runTransaction((tx) async {
+        tx.set(invoiceRef, _invoiceToMap(invoice));
+
+        tx.update(firestore.collection('bookings').doc(bookingId), {
+          'status': 'completed',
+          'completedAt': FieldValue.serverTimestamp(),
+          'rideStatus': 'arrived_destination',
+          'finalPrice': priceResult.finalPrice,
+          'actualDistanceKm': actualDistanceKm,
+          'actualDurationMinutes': actualDurationMinutes,
+          if (completedBy != null) 'completedBy': completedBy,
+          'invoiceId': invoiceRef.id,
+          'paymentMethod': effectivePaymentMethod,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+
+        if (booking.driverId != null) {
+          tx.update(firestore.collection('drivers').doc(booking.driverId!), {
+            'isOccupied': false,
+            'currentBookingId': null,
+            'currentBookingStatus': 'completed',
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      });
+
+      final paymentMethodNorm = effectivePaymentMethod;
+      final clientId = booking.clientId;
+      final driverId = booking.driverId;
+      final finalPrice = priceResult.finalPrice;
+      final driverEarningsNet = priceResult.driverEarnings + (tipAmount ?? 0);
+      final commissionAlreadyCharged = (booking.commissionDeducted ?? 0) > 0;
+      final commissionDeducted = booking.commissionDeducted ?? 0.0;
+      final commissionAdjustment =
+          priceResult.commissionTotal - commissionDeducted;
+      final driverCreditAmount = commissionAlreadyCharged
+          ? (finalPrice + (tipAmount ?? 0) - commissionAdjustment)
+          : driverEarningsNet;
+
+      if (clientId != null && driverId != null) {
+        // 1. CLIENT : débit uniquement si wallet (pas pour cash, nita, amana)
+        // NITA/AMANA sont des paiements externes - le client paie via l'app externe
+        if (paymentMethodNorm == 'wallet') {
+          final debited = await WalletService.debitClientWallet(
+            clientId: clientId,
+            amount: finalPrice,
+            bookingId: bookingId,
+            description:
+                'Paiement ${RideLabelHelper.rideNameFromId(bookingId)}',
+          );
+          if (!debited) {
+            await _updateInvoicePaymentStatus(bookingId, 'failed',
+                invoiceId: invoiceRef.id);
+            await _recordFailedPaymentAlert(
+              bookingId: bookingId,
+              invoiceId: invoiceRef.id,
+              reason: 'wallet_debit_failed',
+              detail: 'Solde insuffisant après marquage course terminée',
+            );
+            return RideCompletionResult(
+              success: false,
+              error:
+                  'Solde portefeuille insuffisant. Rechargez votre portefeuille puis réessayez.',
+            );
+          }
+        }
+        // Pour NITA/AMANA : pas de débit wallet (paiement externe)
+        // Le statut reste 'pending' jusqu'à confirmation manuelle par le chauffeur
+
+        // 2. CHAUFFEUR
+        if (paymentMethodNorm == 'cash') {
+          // Cash : pas de crédit wallet (chauffeur a l'espèce).
+          // Si la commission n'a pas encore été prélevée, on l'ajoute en due.
+          if (!commissionAlreadyCharged) {
+            await WalletService.addDriverCommissionDue(
+              driverId: driverId,
+              commissionAmount: priceResult.commissionTotal,
+              bookingId: bookingId,
+            );
+          }
+        } else if (paymentMethodNorm == 'wallet') {
+          // Wallet : crédit immédiat (brut si commission déjà prélevée).
+          // Déduit auto commissionDue si existante
+          await WalletService.creditDriverWallet(
+            driverId: driverId,
+            amount: driverCreditAmount,
+            bookingId: bookingId,
+            paymentMethod: paymentMethodNorm,
+          );
+        }
+        // Pour NITA/AMANA : pas de crédit immédiat
+        // Le chauffeur sera crédité seulement après confirmation du paiement externe
+
+        // 3. ADMIN : commission
+        await _recordAdminCommission(
+          commissionTotal: priceResult.commissionTotal,
+          taxesAmount: priceResult.taxesAmount,
+          drebaAmount: priceResult.drebaAmount,
+          bookingId: bookingId,
+        );
+
+        // 4. TRACES rideLedger pour les 3 comptes
+        // Pour NITA/AMANA, on n'enregistre pas encore le ledger (attente confirmation)
+        if (paymentMethodNorm != 'nita' && paymentMethodNorm != 'amana') {
+          await _recordRideLedger(
+            bookingId: bookingId,
+            invoiceId: invoiceRef.id,
+            clientId: clientId,
+            driverId: driverId,
+            finalPrice: finalPrice,
+            driverEarnings: driverEarningsNet,
+            commissionTotal: priceResult.commissionTotal,
+            paymentMethod: paymentMethodNorm,
+          );
+        }
+      }
+
+      // Mettre à jour le statut de paiement (par ref pour éviter délai de cohérence Firestore)
+      // Cash : confirmé immédiatement
+      // Wallet : payé immédiatement
+      // NITA/AMANA : pending (en attente de confirmation externe)
+      final paymentStatus = paymentMethodNorm == 'cash'
+          ? 'cash_confirmed'
+          : (paymentMethodNorm == 'wallet' ? 'paid' : 'pending');
+      await _updateInvoicePaymentStatus(bookingId, paymentStatus,
+          invoiceId: invoiceRef.id);
+
+      // Récompense parrainage (première course complétée du filleul)
+      await FirestoreService().triggerReferralRewardForCompletedBooking(bookingId);
+
+      return RideCompletionResult(
+        success: true,
+        finalPrice: finalPrice,
+        driverEarnings: driverEarningsNet,
+      );
+    } catch (e) {
+      debugPrint('RideCompletionService completeRide: $e');
+      return RideCompletionResult(
+        success: false,
+        error: e.toString(),
+      );
+    }
+  }
+
+  static Map<String, dynamic> _invoiceToMap(RideInvoice inv) {
+    return {
+      'bookingId': inv.bookingId,
+      if (inv.clientId != null) 'clientId': inv.clientId,
+      if (inv.clientPhone != null) 'clientPhone': inv.clientPhone,
+      if (inv.driverId != null) 'driverId': inv.driverId,
+      'rideMode': inv.rideMode,
+      'baseFare': inv.baseFare,
+      'distanceKm': inv.distanceKm,
+      'durationMinutes': inv.durationMinutes,
+      'distanceAmount': inv.distanceAmount,
+      'durationAmount': inv.durationAmount,
+      'subtotal': inv.subtotal,
+      'promoDiscount': inv.promoDiscount,
+      'totalBeforeCommission': inv.totalBeforeCommission,
+      'commissionTotal': inv.commissionTotal,
+      'taxesAmount': inv.taxesAmount,
+      'drebaAmount': inv.drebaAmount,
+      'finalPrice': inv.finalPrice,
+      'driverEarnings': inv.driverEarnings,
+      'tipAmount': inv.tipAmount ?? 0.0,
+      if (inv.paymentMethod != null) 'paymentMethod': inv.paymentMethod,
+      'paymentStatus': inv.paymentStatus ?? 'pending',
+      if (inv.qrCodeUsed != null) 'qrCodeUsed': inv.qrCodeUsed,
+      'promoActive': inv.promoActive,
+      if (inv.completedAt != null)
+        'completedAt': Timestamp.fromDate(inv.completedAt!),
+      'createdAt': FieldValue.serverTimestamp(),
+    };
+  }
+
+  static String? _normalizePaymentMethod(String? value) {
+    if (value == null || value.isEmpty) return null;
+    final v = value.trim().toLowerCase();
+    if (v == 'wallet' || v == 'portefeuille') return 'wallet';
+    if (v == 'cash' || v == 'especes' || v == 'espèces') return 'cash';
+    if (v == 'nita') return 'nita';
+    if (v == 'amana') return 'amana';
+    return null;
+  }
+
+  static Future<void> _updateInvoicePaymentStatus(
+    String bookingId,
+    String status, {
+    String? invoiceId,
+  }) async {
+    try {
+      if (invoiceId != null && invoiceId.isNotEmpty) {
+        await FirebaseFirestore.instance
+            .collection(_invoicesCollection)
+            .doc(invoiceId)
+            .update({
+          'paymentStatus': status,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        return;
+      }
+      final snap = await FirebaseFirestore.instance
+          .collection(_invoicesCollection)
+          .where('bookingId', isEqualTo: bookingId)
+          .limit(1)
+          .get();
+      if (snap.docs.isNotEmpty) {
+        await snap.docs.first.reference.update({
+          'paymentStatus': status,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    } catch (e) {
+      debugPrint('RideCompletionService _updateInvoicePaymentStatus: $e');
+    }
+  }
+
+  /// Alerte admin pour factures en échec (réconciliation / suivi).
+  static const String _failedPaymentAlertsCollection = 'failedPaymentAlerts';
+
+  static Future<void> _recordFailedPaymentAlert({
+    required String bookingId,
+    required String invoiceId,
+    required String reason,
+    String? detail,
+  }) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection(_failedPaymentAlertsCollection)
+          .add({
+        'bookingId': bookingId,
+        'invoiceId': invoiceId,
+        'reason': reason,
+        if (detail != null) 'detail': detail,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      debugPrint('RideCompletionService _recordFailedPaymentAlert: $e');
+    }
+  }
+
+  static Future<void> _recordAdminCommission({
+    required double commissionTotal,
+    required double taxesAmount,
+    required double drebaAmount,
+    required String bookingId,
+  }) async {
+    try {
+      final ref = FirebaseFirestore.instance.doc(_adminCommissionDoc);
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data() ?? {};
+        final total = (data['totalCommission'] as num?)?.toDouble() ?? 0.0;
+        final taxes = (data['taxesCollected'] as num?)?.toDouble() ?? 0.0;
+        final dreba = (data['drebaEarnings'] as num?)?.toDouble() ?? 0.0;
+
+        tx.set(
+            ref,
+            {
+              'totalCommission': total + commissionTotal,
+              'taxesCollected': taxes + taxesAmount,
+              'drebaEarnings': dreba + drebaAmount,
+              'lastBookingId': bookingId,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true));
+      });
+    } catch (e) {
+      debugPrint('RideCompletionService _recordAdminCommission: $e');
+    }
+  }
+
+  /// Enregistre les traces rideLedger pour client, chauffeur et admin
+  static Future<void> _recordRideLedger({
+    required String bookingId,
+    required String invoiceId,
+    required String? clientId,
+    required String driverId,
+    required double finalPrice,
+    required double driverEarnings,
+    required double commissionTotal,
+    required String paymentMethod,
+  }) async {
+    try {
+      final col = FirebaseFirestore.instance.collection(_ledgerCollection);
+      final batch = FirebaseFirestore.instance.batch();
+
+      // CLIENT : débit (uniquement si wallet/nita/amana, pas cash)
+      if (clientId != null &&
+          paymentMethod != 'cash' &&
+          (paymentMethod == 'wallet' ||
+              paymentMethod == 'nita' ||
+              paymentMethod == 'amana')) {
+        batch.set(col.doc(), {
+          'bookingId': bookingId,
+          'invoiceId': invoiceId,
+          'party': 'client',
+          'partyId': clientId,
+          'type': 'debit',
+          'amount': finalPrice,
+          'paymentMethod': paymentMethod,
+          'description': 'Paiement course',
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+      }
+
+      // CHAUFFEUR : crédit du montant NET (commission déjà déduite)
+      // Cash : recettes en espèces (non créditées au wallet), commission due déduite sur prochains encaissements digitaux
+      batch.set(col.doc(), {
+        'bookingId': bookingId,
+        'invoiceId': invoiceId,
+        'party': 'driver',
+        'partyId': driverId,
+        'type': 'credit',
+        'amount': driverEarnings,
+        'paymentMethod': paymentMethod,
+        'description': paymentMethod == 'cash'
+            ? 'Recettes espèces (commission réglée à l\'acceptation)'
+            : 'Recettes course (net après commission)',
+        'commissionDeducted': commissionTotal,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      // ADMIN : commission
+      batch.set(col.doc(), {
+        'bookingId': bookingId,
+        'invoiceId': invoiceId,
+        'party': 'admin',
+        'partyId': 'admin',
+        'type': 'credit',
+        'amount': commissionTotal,
+        'paymentMethod': paymentMethod,
+        'description': 'Commission course',
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      await batch.commit();
+    } catch (e) {
+      debugPrint('RideCompletionService _recordRideLedger: $e');
+    }
+  }
+
+  /// Met à jour le statut détaillé de la course
+  static Future<void> updateRideStatus({
+    required String bookingId,
+    required String rideStatus,
+  }) async {
+    await FirestoreService().updateBooking(bookingId, {
+      'rideStatus': rideStatus,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+}
+
+class RideCompletionResult {
+  final bool success;
+  final String? invoiceId;
+  final double? finalPrice;
+  final double? driverEarnings;
+  final String? error;
+
+  RideCompletionResult({
+    this.success = false,
+    this.invoiceId,
+    this.finalPrice,
+    this.driverEarnings,
+    this.error,
+  });
+}

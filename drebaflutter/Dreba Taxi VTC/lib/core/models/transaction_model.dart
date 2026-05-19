@@ -1,0 +1,87 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+class Transaction {
+  final String? transactionId;
+  final String driverId;
+  final String type; // recharge, commission, withdrawal
+  final double amount;
+  final String? paymentMethod; // nita, amana, orange, airtel
+  final String? transactionCode;
+  final String status; // pending, completed, failed
+  final bool? autoValidated;
+  final bool? isPreGenerated;
+  final String? rawInput;
+  final Map<String, dynamic>? securityMetadata;
+  final double? confidence;
+  final DateTime? timestamp;
+  final DateTime? createdAt;
+  /// Solde portefeuille avant l'opération (retrait, recharge, etc.).
+  final double? balanceBefore;
+  /// Solde portefeuille après l'opération.
+  final double? balanceAfter;
+
+  Transaction({
+    this.transactionId,
+    required this.driverId,
+    required this.type,
+    required this.amount,
+    this.paymentMethod,
+    this.transactionCode,
+    this.status = 'pending',
+    this.autoValidated,
+    this.isPreGenerated,
+    this.rawInput,
+    this.securityMetadata,
+    this.confidence,
+    this.timestamp,
+    this.createdAt,
+    this.balanceBefore,
+    this.balanceAfter,
+  });
+
+  factory Transaction.fromFirestore(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>? ?? {};
+    final ts = data['timestamp'];
+    final created = data['createdAt'];
+    return Transaction(
+      transactionId: doc.id,
+      driverId: data['driverId']?.toString() ?? '',
+      type: data['type']?.toString() ?? 'unknown',
+      amount: (data['amount'] is num) ? (data['amount'] as num).toDouble() : 0.0,
+      paymentMethod: data['paymentMethod']?.toString(),
+      transactionCode: data['transactionCode']?.toString(),
+      status: data['status']?.toString() ?? 'pending',
+      autoValidated: data['autoValidated'] as bool?,
+      isPreGenerated: data['isPreGenerated'] as bool?,
+      rawInput: data['rawInput']?.toString(),
+      securityMetadata: data['securityMetadata'] is Map<String, dynamic> ? data['securityMetadata'] as Map<String, dynamic> : null,
+      confidence: (data['confidence'] is num) ? (data['confidence'] as num).toDouble() : null,
+      timestamp: ts is Timestamp ? ts.toDate() : null,
+      createdAt: created is Timestamp ? created.toDate() : null,
+      balanceBefore: (data['balanceBefore'] is num) ? (data['balanceBefore'] as num).toDouble() : null,
+      balanceAfter: (data['balanceAfter'] is num) ? (data['balanceAfter'] as num).toDouble() : null,
+    );
+  }
+
+  Map<String, dynamic> toFirestore() {
+    return {
+      'driverId': driverId,
+      'type': type,
+      'amount': amount,
+      if (paymentMethod != null) 'paymentMethod': paymentMethod,
+      if (transactionCode != null) 'transactionCode': transactionCode,
+      'status': status,
+      if (autoValidated != null) 'autoValidated': autoValidated,
+      if (isPreGenerated != null) 'isPreGenerated': isPreGenerated,
+      if (rawInput != null) 'rawInput': rawInput,
+      if (securityMetadata != null) 'securityMetadata': securityMetadata,
+      if (confidence != null) 'confidence': confidence,
+      'timestamp': timestamp != null
+          ? Timestamp.fromDate(timestamp!)
+          : FieldValue.serverTimestamp(),
+      'createdAt': FieldValue.serverTimestamp(),
+      if (balanceBefore != null) 'balanceBefore': balanceBefore,
+      if (balanceAfter != null) 'balanceAfter': balanceAfter,
+    };
+  }
+}

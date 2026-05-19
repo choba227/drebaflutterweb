@@ -1,0 +1,2661 @@
+// ignore_for_file: unused_element
+
+import 'dart:math' as math;
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:firebase_auth/firebase_auth.dart';
+import '../models/booking_model.dart';
+import '../models/driver_model.dart';
+import '../models/client_model.dart';
+import '../models/transaction_model.dart' as models;
+import '../models/wallet_transaction_model.dart';
+import 'financial_security_service.dart';
+import '../models/ride_invoice_model.dart';
+import 'wallet_service.dart';
+import 'driver_account_guard_service.dart';
+import 'driver_penalty_service.dart';
+
+class FirestoreService {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+
+  // S'assurer d'être authentifié avant toute opération Firestore
+  Future<void> _ensureAuth() async {
+    if (_auth.currentUser != null) return;
+    try {
+      await _auth.signInAnonymously();
+    } catch (e) {
+      debugPrint('⚠️ Échec Auth Anonyme FirestoreService: $e');
+      rethrow;
+    }
+    if (_auth.currentUser == null) {
+      throw Exception(
+        'Authentification Firebase indisponible. Vérifiez la configuration Firebase de la version installée.',
+      );
+    }
+  }
+
+  /// À appeler avant inscription chauffeur (uploads Storage + Firestore).
+  /// Connexion anonyme pour que Storage et Firestore acceptent les requêtes.
+  Future<void> ensureAnonymousAuth() async {
+    await _ensureAuth();
+  }
+
+  // Bookings — référence du type N°1-130125 (N° du jour + DDMMYY)
+  Future<String> createBooking(Booking booking) async {
+    await _ensureAuth();
+    final now = DateTime.now();
+    final yyyy = now.year;
+    final mm = now.month;
+    final dd = now.day;
+    final dateKey =
+        '$yyyy${mm.toString().padLeft(2, '0')}${dd.toString().padLeft(2, '0')}';
+    final ddMmYy =
+        '${dd.toString().padLeft(2, '0')}${mm.toString().padLeft(2, '0')}${(yyyy % 100).toString().padLeft(2, '0')}';
+
+    final refCounter = _firestore.collection('bookingCounters').doc(dateKey);
+    final refBooking = _firestore.collection('bookings').doc();
+
+    await _firestore.runTransaction((Transaction tx) async {
+      final snap = await tx.get(refCounter);
+      final current = (snap.data()?['count'] as num?)?.toInt() ?? 0;
+      final n = current + 1;
+      tx.set(refCounter, {
+        'count': n,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      final referenceCode = 'N°$n-$ddMmYy';
+      final data = booking.toFirestore(isUpdate: false);
+      data['referenceCode'] = referenceCode;
+      tx.set(refBooking, data);
+    });
+
+    return refBooking.id;
+  }
+
+  Future<void> updateBooking(
+      String bookingId, Map<String, dynamic> data) async {
+    await _ensureAuth();
+    await _firestore.collection('bookings').doc(bookingId).update({
+      ...data,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<Booking?> getBooking(String bookingId) async {
+    await _ensureAuth();
+    final doc = await _firestore.collection('bookings').doc(bookingId).get();
+    if (!doc.exists) return null;
+    return Booking.fromFirestore(doc);
+  }
+
+  Stream<Booking?> watchBooking(String bookingId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('bookings')
+          .doc(bookingId)
+          .snapshots()
+          .map((doc) => doc.exists ? Booking.fromFirestore(doc) : null);
+    })();
+  }
+
+  Stream<List<Booking>> watchClientBookings(String clientId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('bookings')
+          .where('clientId', isEqualTo: clientId)
+          .orderBy('createdAt', descending: true)
+          .snapshots()
+          .map((snapshot) =>
+              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+    })();
+  }
+
+  Stream<List<Booking>> watchClientBookingsByPhone(String clientPhoneE164,
+      {int limit = 100}) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('bookings')
+          .where('clientPhone', isEqualTo: clientPhoneE164)
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .snapshots()
+          .map((snapshot) =>
+              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+    })();
+  }
+
+  Future<void> cancelBooking(
+    String bookingId, {
+    String? cancelReason,
+    String? cancelReasonCustom,
+    String? cancelledBy,
+  }) async {
+    await _ensureAuth();
+    final booking = await getBooking(bookingId);
+    await updateBooking(bookingId, {
+      'status': 'cancelled',
+      if (cancelReason != null) 'cancelReason': cancelReason,
+      if (cancelReasonCustom != null && cancelReasonCustom.trim().isNotEmpty)
+        'cancelReasonCustom': cancelReasonCustom.trim(),
+      'cancelledAt': FieldValue.serverTimestamp(),
+      if (cancelledBy != null) 'cancelledBy': cancelledBy,
+    });
+
+    final driverId = booking?.driverId;
+    if (driverId != null) {
+      await _firestore.collection('drivers').doc(driverId).update({
+        'isOccupied': false,
+        'currentBookingId': null,
+        'currentBookingStatus': 'cancelled',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    // Pénalité client (annulation par le client uniquement)
+    final clientId = booking?.clientId;
+    if (cancelledBy == 'client' && clientId != null && clientId.isNotEmpty) {
+      // Utiliser commissionDeductedAt comme proxy pour acceptedAt (ils sont synchrones)
+      final acceptedAt = booking?.commissionDeductedAt;
+      await WalletService.applyClientCancellationPenalty(
+        clientId: clientId,
+        bookingId: bookingId,
+        acceptedAt: acceptedAt,
+        rideStatus: booking?.rideStatus,
+      );
+    }
+
+    // Rétablir la commission si le client annule après acceptation
+    if (cancelledBy == 'client' && driverId != null) {
+      await _refundDriverCommissionIfNeeded(
+        bookingId: bookingId,
+        driverId: driverId,
+      );
+    }
+
+    // Pénalité chauffeur (annulation par le chauffeur uniquement)
+    if (cancelledBy == 'driver' && driverId != null) {
+      await _applyDriverCancellationPenalty(
+        driverId: driverId,
+        bookingId: bookingId,
+        booking: booking,
+        cancellationReason: cancelReasonCustom ?? cancelReason,
+      );
+    }
+  }
+
+  /// Applique une pénalité d'annulation chauffeur
+  Future<void> _applyDriverCancellationPenalty({
+    required String driverId,
+    required String bookingId,
+    required Booking? booking,
+    String? cancellationReason,
+  }) async {
+    try {
+      final driverPenaltyService = DriverPenaltyService();
+
+      // Préparer les données de la réservation pour le service de pénalités
+      final bookingData = <String, dynamic>{
+        'estimatedPrice': booking?.estimatedPrice,
+        'ridePrice': booking?.estimatedPrice,
+        'price': booking?.estimatedPrice,
+        'acceptedAt': booking?.commissionDeductedAt != null
+            ? Timestamp.fromDate(booking!.commissionDeductedAt!)
+            : null,
+        'rideStatus': booking?.rideStatus,
+        'clientId': booking?.clientId,
+      };
+
+      // Appliquer la pénalité
+      await driverPenaltyService.applyDriverCancellationPenalty(
+        driverId: driverId,
+        bookingId: bookingId,
+        bookingData: bookingData,
+        cancellationReason: cancellationReason,
+      );
+    } catch (e) {
+      debugPrint('FirestoreService _applyDriverCancellationPenalty: $e');
+      // Ne pas bloquer l'annulation même en cas d'erreur de pénalité
+    }
+  }
+
+  Future<void> _refundDriverCommissionIfNeeded({
+    required String bookingId,
+    required String driverId,
+  }) async {
+    try {
+      final bookingRef = _firestore.collection('bookings').doc(bookingId);
+      await _firestore.runTransaction((tx) async {
+        final bookingSnap = await tx.get(bookingRef);
+        if (!bookingSnap.exists) return;
+        final data = bookingSnap.data() ?? {};
+        if (data['cancelledBy'] != 'client') return;
+
+        final commissionDeducted =
+            (data['commissionDeducted'] as num?)?.toDouble() ?? 0.0;
+        final commissionRefunded = data['commissionRefunded'] == true;
+        if (commissionDeducted <= 0 || commissionRefunded) return;
+
+        final creditRef = _firestore.collection('driverCredits').doc(driverId);
+        final creditSnap = await tx.get(creditRef);
+        final balance =
+            (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
+        final newBalance = balance + commissionDeducted;
+
+        tx.set(
+          creditRef,
+          {
+            'driverId': driverId,
+            'balance': newBalance,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+
+        final transactionRef = _firestore.collection('transactions').doc();
+        tx.set(transactionRef, {
+          'driverId': driverId,
+          'bookingId': bookingId,
+          'type': 'commission_refund',
+          'amount': commissionDeducted,
+          'status': 'completed',
+          'timestamp': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+
+        tx.update(bookingRef, {
+          'commissionRefunded': true,
+          'commissionRefundedAt': FieldValue.serverTimestamp(),
+        });
+      });
+    } catch (e) {
+      debugPrint('Erreur remboursement commission chauffeur: $e');
+    }
+  }
+
+  Future<void> completeBooking(String bookingId, {String? completedBy}) async {
+    await _ensureAuth();
+    final booking = await getBooking(bookingId);
+
+    await updateBooking(bookingId, {
+      'status': 'completed',
+      'completedAt': FieldValue.serverTimestamp(),
+      if (completedBy != null) 'completedBy': completedBy,
+    });
+
+    final driverId = booking?.driverId;
+    if (driverId != null) {
+      await _firestore.collection('drivers').doc(driverId).update({
+        'isOccupied': false,
+        'currentBookingId': null,
+        'currentBookingStatus': 'completed',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    // Vérifier si cette course déclenche une récompense de parrainage.
+    try {
+      if (booking != null &&
+          booking.clientId != null &&
+          (booking.status == 'completed')) {
+        await _maybeRewardReferralForCompletedBooking(booking);
+      }
+    } catch (e) {
+      debugPrint('Erreur récompense parrainage: $e');
+    }
+  }
+
+  /// À appeler après avoir marqué une course comme terminée (ex. depuis RideCompletionService).
+  /// Re-fetch le booking et déclenche la récompense parrainage si éligible.
+  Future<void> triggerReferralRewardForCompletedBooking(String bookingId) async {
+    try {
+      final booking = await getBooking(bookingId);
+      if (booking == null || booking.status != 'completed') return;
+      await _maybeRewardReferralForCompletedBooking(booking);
+    } catch (e) {
+      debugPrint('Erreur récompense parrainage: $e');
+    }
+  }
+
+  Future<void> _maybeRewardReferralForCompletedBooking(
+      Booking booking) async {
+    final clientId = booking.clientId;
+    if (clientId == null || clientId.isEmpty) return;
+    final price = booking.estimatedPrice ?? 0.0;
+    final config = await getReferralConfig();
+    if (config['enabled'] != true) return;
+    final minRidePrice = config['minRidePrice'] as double? ?? 0.0;
+    if (price <= 0 || price < minRidePrice) return;
+
+    // Chercher un parrainage en attente pour ce client.
+    final referralsSnap = await _firestore
+        .collection('referrals')
+        .where('childClientId', isEqualTo: clientId)
+        .where('status', isEqualTo: 'pending')
+        .limit(1)
+        .get();
+    if (referralsSnap.docs.isEmpty) return;
+    final referralDoc = referralsSnap.docs.first;
+    final data = referralDoc.data() as Map<String, dynamic>? ?? {};
+    final parentClientId = data['parentClientId']?.toString();
+    if (parentClientId == null || parentClientId.isEmpty) return;
+
+    final rawParrain = config['rewardParrainAmount'];
+    final rawFilleul = config['rewardFilleulAmount'];
+    final rewardParrain =
+        (rawParrain is num ? rawParrain.toDouble() : 0.0).clamp(0.0, 1000000.0);
+    final rewardFilleul =
+        (rawFilleul is num ? rawFilleul.toDouble() : 0.0).clamp(0.0, 1000000.0);
+    if (rewardParrain <= 0 && rewardFilleul <= 0) return;
+
+    final rawMax = config['maxRewardsPerParrain'];
+    final maxRewardsPerParrain =
+        rawMax is num ? rawMax.toInt() : 0;
+    if (maxRewardsPerParrain > 0) {
+      final countSnap = await _firestore
+          .collection('referrals')
+          .where('parentClientId', isEqualTo: parentClientId)
+          .where('status', isEqualTo: 'rewarded')
+          .limit(maxRewardsPerParrain + 1)
+          .get();
+      if (countSnap.docs.length >= maxRewardsPerParrain) {
+        return;
+      }
+    }
+
+    await _firestore.runTransaction((tx) async {
+      tx.update(referralDoc.reference, {
+        'status': 'rewarded',
+        'firstRideBookingId': booking.bookingId,
+        'firstRideCompletedAt': FieldValue.serverTimestamp(),
+        'rewardParrainAmount': rewardParrain,
+        'rewardFilleulAmount': rewardFilleul,
+      });
+
+      final parentRef = _firestore.collection('clients').doc(parentClientId);
+      tx.set(
+        parentRef,
+        {
+          'referralConversions': FieldValue.increment(1),
+          if (rewardParrain > 0)
+            'referralRewardsTotal': FieldValue.increment(rewardParrain),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    });
+
+    if (rewardParrain > 0) {
+      await WalletService.creditClientWallet(
+        clientId: parentClientId,
+        amount: rewardParrain,
+        bookingId: booking.bookingId ?? '',
+        description: 'Bonus parrainage Dreba (parrain)',
+      );
+    }
+    if (rewardFilleul > 0) {
+      await WalletService.creditClientWallet(
+        clientId: clientId,
+        amount: rewardFilleul,
+        bookingId: booking.bookingId ?? '',
+        description: 'Bonus parrainage Dreba (filleul)',
+      );
+    }
+  }
+
+  Stream<List<Booking>> watchDriverBookings(String driverId,
+      {int limit = 100}) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('bookings')
+          .where('driverId', isEqualTo: driverId)
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .snapshots()
+          .map((snapshot) =>
+              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+    })();
+  }
+
+  Stream<List<Booking>> watchPendingBookings(String? serviceType) {
+    return (() async* {
+      await _ensureAuth();
+      Query query = _firestore
+          .collection('bookings')
+          .where('status', isEqualTo: 'pending')
+          .orderBy('createdAt', descending: true);
+
+      if (serviceType != null && serviceType.trim().isNotEmpty) {
+        final normalized = serviceType.trim().toUpperCase();
+        query = query.where('serviceType', isEqualTo: normalized);
+      }
+
+      yield* query.snapshots().map((snapshot) =>
+          snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+    })();
+  }
+
+  /// Demandes en attente dans un rayon donné (ex. 10 km) autour du chauffeur.
+  /// Seules les réservations vraiment en attente (status pending, sans chauffeur assigné) sont retournées.
+  /// Évite d'afficher brièvement des courses déjà acceptées ou terminées (cache/sync).
+  Stream<List<Booking>> watchPendingBookingsNearby({
+    required double driverLat,
+    required double driverLng,
+    double radiusKm = 10.0,
+    String? serviceType,
+  }) {
+    return watchPendingBookings(serviceType).map((list) {
+      final nearby = <Booking>[];
+      for (final b in list) {
+        // Ne montrer que les vraies demandes : pending et pas encore acceptées (pas de driverId)
+        if (b.status != 'pending') continue;
+        if (b.driverId != null && b.driverId!.trim().isNotEmpty) continue;
+        final pickup = b.pickupLocation;
+        if (pickup.isEmpty) continue;
+        final lat = pickup['lat'] ?? pickup['latitude'];
+        final lng = pickup['lng'] ?? pickup['longitude'] ?? pickup['lon'];
+        if (lat == null || lng == null) continue;
+        final pickLat = (lat is num) ? lat.toDouble() : 0.0;
+        final pickLng = (lng is num) ? lng.toDouble() : 0.0;
+        if (_calculateDistance(driverLat, driverLng, pickLat, pickLng) <=
+            radiusKm) {
+          nearby.add(b);
+        }
+      }
+      return nearby;
+    });
+  }
+
+  Future<List<Driver>> _filterDriversWithCredits(List<Driver> drivers) async {
+    if (drivers.isEmpty) return drivers;
+    try {
+      final futures = drivers.map((driver) async {
+        try {
+          final snap = await _firestore
+              .collection('driverCredits')
+              .doc(driver.driverId)
+              .get();
+          final balance = (snap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
+          return balance >= 0 ? driver : null;
+        } catch (_) {
+          return null;
+        }
+      }).toList();
+
+      final filtered = await Future.wait(futures);
+      return filtered.whereType<Driver>().toList();
+    } catch (e) {
+      debugPrint('Erreur filtrage crédits chauffeurs: $e');
+      return [];
+    }
+  }
+
+  /// Accepte une course. Un seul chauffeur peut l'accepter : transaction Firestore
+  /// (lecture puis écriture atomique) garantit qu'en cas de double clic ou deux
+  /// chauffeurs en même temps, une seule acceptation est enregistrée ; l'autre
+  /// reçoit "Cette course a déjà été acceptée par un autre chauffeur."
+  Future<void> acceptBooking({
+    required String bookingId,
+    required String driverId,
+    required String driverName,
+    required String driverPhoneE164,
+  }) async {
+    await _ensureAuth();
+
+    await _firestore.runTransaction((transaction) async {
+      final bookingRef = _firestore.collection('bookings').doc(bookingId);
+      final bookingSnap = await transaction.get(bookingRef);
+      if (!bookingSnap.exists) {
+        throw Exception('Réservation introuvable');
+      }
+      final booking = Booking.fromFirestore(bookingSnap);
+      if (booking.status != 'pending') {
+        throw Exception(
+          'Cette course a déjà été acceptée par un autre chauffeur.',
+        );
+      }
+      if (booking.driverId != null && booking.driverId!.trim().isNotEmpty) {
+        throw Exception(
+          'Cette course a déjà été acceptée par un autre chauffeur.',
+        );
+      }
+
+      final ridePrice = booking.estimatedPrice ?? 0.0;
+      const commissionPercent = 20.0;
+      final commission = ridePrice * (commissionPercent / 100);
+      final driverEarnings = ridePrice - commission;
+
+      if (commission > 0) {
+        final creditRef = _firestore.collection('driverCredits').doc(driverId);
+        final creditSnap = await transaction.get(creditRef);
+        final currentBalance =
+            (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
+        if (currentBalance < commission) {
+          throw Exception(
+              'Solde crédit insuffisant pour prendre cette course. Rechargez votre compte.');
+        }
+        final newBalance = currentBalance - commission;
+        transaction.set(
+          creditRef,
+          {
+            'driverId': driverId,
+            'balance': newBalance,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+
+        final txRef = _firestore.collection('transactions').doc();
+        transaction.set(txRef, {
+          'driverId': driverId,
+          'bookingId': bookingId,
+          'type': 'commission',
+          'amount': commission,
+          'status': 'completed',
+          'timestamp': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'balanceBefore': currentBalance,
+          'balanceAfter': newBalance,
+        });
+      }
+
+      transaction.update(bookingRef, {
+        'status': 'accepted',
+        'driverId': driverId,
+        'driverName': driverName,
+        'driverPhone': driverPhoneE164,
+        'acceptedAt': FieldValue.serverTimestamp(),
+        'commission': commission,
+        'driverEarnings': driverEarnings,
+        'commissionDeducted': commission,
+        'commissionDeductedAt': FieldValue.serverTimestamp(),
+        'commissionRefunded': false,
+        'rideStatus': 'driver_approaching',
+        'lockedPrice': ridePrice, // Prix verrouillé pour sécurité
+        'priceLockedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      final driverRef = _firestore.collection('drivers').doc(driverId);
+      transaction.update(driverRef, {
+        'isOccupied': true,
+        'currentBookingId': bookingId,
+        'currentBookingStatus': 'accepted',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+
+    // Données booking/ridePrice hors transaction : relecture pour sécurité financière
+    final bookingSnapAfter =
+        await _firestore.collection('bookings').doc(bookingId).get();
+    final bookingAfter = bookingSnapAfter.exists
+        ? Booking.fromFirestore(bookingSnapAfter)
+        : null;
+    final clientId = bookingAfter?.clientId;
+    final ridePrice = bookingAfter?.estimatedPrice ?? 0.0;
+
+    // Créer le contrat financier électronique (sécurité)
+    try {
+      final financialSecurityService = FinancialSecurityService();
+      if (clientId != null && clientId.isNotEmpty) {
+        await financialSecurityService.createFinancialContract(
+          bookingId: bookingId,
+          clientId: clientId,
+          driverId: driverId,
+          agreedPrice: ridePrice,
+        );
+        // Créer garantie de paiement pour le chauffeur
+        await financialSecurityService.createPaymentGuarantee(
+          bookingId: bookingId,
+          clientId: clientId,
+          driverId: driverId,
+          amount: ridePrice,
+        );
+      }
+    } catch (securityError) {
+      debugPrint('⚠️ Erreur création contrat financier: $securityError');
+    }
+
+    // Détecter annulations suspectes (sécurité)
+    try {
+      final financialSecurityService = FinancialSecurityService();
+      if (clientId != null && clientId.isNotEmpty) {
+        financialSecurityService
+            .detectSuspiciousCancellation(
+              bookingId: bookingId,
+              driverId: driverId,
+              clientId: clientId,
+            )
+            .catchError((err) => debugPrint('Erreur détection fraude: $err'));
+      }
+    } catch (detectionError) {
+      debugPrint('⚠️ Erreur détection fraude: $detectionError');
+    }
+
+    // Commission prélevée à l'acceptation (crédit chauffeur)
+  }
+
+  Future<void> rejectBooking({
+    required String bookingId,
+    required String driverId,
+  }) async {
+    await _ensureAuth();
+    await updateBooking(bookingId, {
+      'status': 'rejected',
+      'rejectedBy': driverId,
+      'rejectedAt': FieldValue.serverTimestamp(),
+    });
+
+    await _firestore.collection('drivers').doc(driverId).update({
+      'isOccupied': false,
+      'currentBookingId': null,
+      'currentBookingStatus': 'rejected',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Met à jour le statut détaillé de la course (driver_approaching, arrived, departed, en_route, arrived_destination).
+  /// Lors du passage à 'departed', enregistre rideStartedAt pour le calcul de la durée réelle en fin de course.
+  Future<void> updateRideStatus({
+    required String bookingId,
+    required String rideStatus,
+  }) async {
+    await _ensureAuth();
+    final updates = <String, dynamic>{
+      'rideStatus': rideStatus,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (rideStatus == 'departed' || rideStatus == 'en_route') {
+      updates['rideStartedAt'] = FieldValue.serverTimestamp();
+      if (rideStatus == 'en_route') {
+        updates['status'] = 'in_progress';
+      }
+    }
+    await updateBooking(bookingId, updates);
+  }
+
+  Future<void> updateDriverLocationOnBooking({
+    required String bookingId,
+    required double lat,
+    required double lng,
+  }) async {
+    await _ensureAuth();
+    await updateBooking(bookingId, {
+      'driverLocation': {'lat': lat, 'lng': lng},
+      'driverLocationUpdatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  // Drivers
+  Future<Driver?> getDriver(String driverId) async {
+    await _ensureAuth();
+    try {
+      final doc = await _firestore.collection('drivers').doc(driverId).get();
+      if (!doc.exists) return null;
+      return Driver.fromFirestore(doc);
+    } catch (e) {
+      debugPrint('Erreur récupération chauffeur: $e');
+      return null;
+    }
+  }
+
+  Stream<List<Driver>> watchAvailableDrivers(String? serviceType) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('drivers')
+          .snapshots()
+          .asyncMap((snapshot) async {
+        final drivers = <Driver>[];
+        for (final doc in snapshot.docs) {
+          final d = Driver.fromFirestore(doc);
+          if (d.status != 'approved') continue;
+          if (d.isOnline != true) continue;
+          if (d.isBlocked == true) continue;
+          if (d.isOccupied == true) continue;
+          if (serviceType != null && d.serviceType != null) {
+            final st = (d.serviceType!).toUpperCase();
+            final wanted = serviceType.toUpperCase();
+            if (st != wanted) continue;
+          }
+          final loc = d.location;
+          if (loc == null) continue;
+          final lat = loc['lat'] ?? loc['latitude'];
+          final lng = loc['lng'] ?? loc['longitude'] ?? loc['lon'];
+          if (lat == null || lng == null) continue;
+          drivers.add(d);
+        }
+        return _filterDriversWithCredits(drivers);
+      });
+    })();
+  }
+
+  Future<List<Driver>> getNearbyDrivers({
+    required double latitude,
+    required double longitude,
+    double maxDistanceKm = 10.0,
+    int limit = 10,
+    String? serviceType,
+  }) async {
+    await _ensureAuth();
+    try {
+      final snapshot = await _firestore.collection('drivers').get();
+      final drivers = <Driver>[];
+      final distances = <String, double>{};
+
+      for (final doc in snapshot.docs) {
+        final driver = Driver.fromFirestore(doc);
+        if (driver.status != 'approved') continue;
+        if (driver.isOnline != true) continue;
+        if (driver.isBlocked == true) continue;
+        if (driver.isOccupied == true) continue;
+        if (serviceType != null && driver.serviceType != null) {
+          final st = (driver.serviceType!).toUpperCase();
+          if (st != serviceType.toUpperCase()) continue;
+        }
+        if (driver.location == null) continue;
+        final driverLoc = driver.location!;
+        final driverLat = driverLoc['lat'] ?? driverLoc['latitude'];
+        final driverLng =
+            driverLoc['lng'] ?? driverLoc['longitude'] ?? driverLoc['lon'];
+        if (driverLat == null || driverLng == null) continue;
+        final lat = _locationValueToDouble(driverLat);
+        final lng = _locationValueToDouble(driverLng);
+        if (lat == null || lng == null) continue;
+        final distance = _calculateDistance(latitude, longitude, lat, lng);
+        if (distance <= maxDistanceKm) {
+          drivers.add(driver);
+          distances[driver.driverId] = distance;
+        }
+      }
+
+      final filteredDrivers = await _filterDriversWithCredits(drivers);
+      final indexed = List.generate(filteredDrivers.length, (i) => i);
+      indexed.sort((a, b) {
+        final d1 = distances[filteredDrivers[a].driverId] ?? double.infinity;
+        final d2 = distances[filteredDrivers[b].driverId] ?? double.infinity;
+        return d1.compareTo(d2);
+      });
+
+      return indexed.take(limit).map((i) => filteredDrivers[i]).toList();
+    } catch (e) {
+      debugPrint('Erreur récupération chauffeurs proches: $e');
+      return [];
+    }
+  }
+
+  /// Convertit une valeur Firestore (num, String, etc.) en double de façon robuste.
+  static double? _locationValueToDouble(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v);
+    return null;
+  }
+
+  double _calculateDistance(
+      double lat1, double lon1, double lat2, double lon2) {
+    const double earthRadius = 6371;
+    final double dLat = _toRadians(lat2 - lat1);
+    final double dLon = _toRadians(lon2 - lon1);
+
+    final double a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(_toRadians(lat1)) *
+            math.cos(_toRadians(lat2)) *
+            math.sin(dLon / 2) *
+            math.sin(dLon / 2);
+
+    final double c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return earthRadius * c;
+  }
+
+  double _toRadians(double degrees) => degrees * (math.pi / 180);
+
+  Future<bool> isDriverOccupied(String driverId) async {
+    await _ensureAuth();
+    try {
+      final driverDoc =
+          await _firestore.collection('drivers').doc(driverId).get();
+      if (driverDoc.exists) {
+        final data = driverDoc.data();
+        if (data != null && data['isOccupied'] == true) return true;
+      }
+
+      final activeBookings = await _firestore
+          .collection('bookings')
+          .where('driverId', isEqualTo: driverId)
+          .where('status', whereIn: ['accepted', 'in_progress'])
+          .limit(1)
+          .get();
+
+      return activeBookings.docs.isNotEmpty;
+    } catch (e) {
+      debugPrint('Erreur vérification statut occupé: $e');
+      return false;
+    }
+  }
+
+  /// Met à jour la position (et optionnellement le cap GPS 0–360°) du chauffeur.
+  Future<void> updateDriverLocation(
+    String driverId,
+    double latitude,
+    double longitude, {
+    double? heading,
+  }) async {
+    await _ensureAuth();
+    final ref = _firestore.collection('drivers').doc(driverId);
+    final locationData = {
+      'lat': latitude,
+      'lng': longitude,
+      'latitude': latitude,
+      'longitude': longitude,
+      if (heading != null && heading >= 0 && heading <= 360) 'heading': heading,
+    };
+    try {
+      await ref.set({
+        'location': locationData,
+        'locationUpdatedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('⚠️ updateDriverLocation erreur: $e');
+      rethrow;
+    }
+  }
+
+  Future<void> updateDriverOnlineStatus(String driverId, bool isOnline) async {
+    await _ensureAuth();
+    final ref = _firestore.collection('drivers').doc(driverId);
+    try {
+      await ref.set({
+        'isOnline': isOnline,
+        'statusUpdatedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+        if (!isOnline) 'fcmToken': FieldValue.delete(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('⚠️ updateDriverOnlineStatus erreur: $e');
+      rethrow;
+    }
+  }
+
+  /// Enregistre le token FCM du chauffeur pour recevoir les push notifications.
+  Future<void> updateDriverFcmToken(String driverId, String token) async {
+    await _ensureAuth();
+    try {
+      await _firestore.collection('drivers').doc(driverId).set({
+        'fcmToken': token,
+        'fcmTokenUpdatedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('⚠️ updateDriverFcmToken erreur: $e');
+      rethrow;
+    }
+  }
+
+  /// Ajoute une notification pour un chauffeur (utilisé par l'app ou Cloud Functions).
+  /// Pour type 'lost_item', passer lostItemReportId pour que le chauffeur puisse retrouver le signalement.
+  Future<void> addDriverNotification({
+    required String driverId,
+    required String title,
+    required String message,
+    String? bookingId,
+    String type = 'new_booking',
+    String? lostItemReportId,
+  }) async {
+    await _ensureAuth();
+    await _firestore
+        .collection('driverNotifications')
+        .doc(driverId)
+        .collection('items')
+        .add({
+      'title': title,
+      'message': message,
+      if (bookingId != null) 'bookingId': bookingId,
+      'type': type,
+      if (lostItemReportId != null) 'lostItemReportId': lostItemReportId,
+      'isRead': false,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Stream des notifications d'un chauffeur.
+  Stream<List<Map<String, dynamic>>> watchDriverNotifications(String driverId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('driverNotifications')
+          .doc(driverId)
+          .collection('items')
+          .orderBy('createdAt', descending: true)
+          .limit(50)
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => {
+                    'id': doc.id,
+                    ...doc.data(),
+                    'createdAt':
+                        (doc.data()['createdAt'] as Timestamp?)?.toDate(),
+                  })
+              .toList());
+    })();
+  }
+
+  /// Marque une notification comme lue.
+  Future<void> markDriverNotificationRead(
+      String driverId, String notificationId) async {
+    await _ensureAuth();
+    await _firestore
+        .collection('driverNotifications')
+        .doc(driverId)
+        .collection('items')
+        .doc(notificationId)
+        .update({'isRead': true});
+  }
+
+  /// Enregistre le token FCM du client pour recevoir les push notifications.
+  /// Utilise clientFcmTokens (supporte clients inscrits et non-inscrits).
+  Future<void> updateClientFcmToken(
+      String clientPhoneE164, String token) async {
+    await _ensureAuth();
+    try {
+      final normalized = clientPhoneE164.replaceAll(RegExp(r'\s'), '');
+      await _firestore.collection('clientFcmTokens').doc(normalized).set({
+        'fcmToken': token,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('⚠️ updateClientFcmToken erreur: $e');
+      rethrow;
+    }
+  }
+
+  /// Ajoute une notification pour un client.
+  Future<void> addClientNotification({
+    required String clientPhoneE164,
+    required String title,
+    required String message,
+    String? bookingId,
+    String type = 'booking_update',
+  }) async {
+    await _ensureAuth();
+    await _firestore
+        .collection('clientNotifications')
+        .doc(clientPhoneE164)
+        .collection('items')
+        .add({
+      'title': title,
+      'message': message,
+      if (bookingId != null) 'bookingId': bookingId,
+      'type': type,
+      'isRead': false,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Stream des notifications d'un client.
+  Stream<List<Map<String, dynamic>>> watchClientNotifications(
+      String clientPhoneE164) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('clientNotifications')
+          .doc(clientPhoneE164)
+          .collection('items')
+          .orderBy('createdAt', descending: true)
+          .limit(50)
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => {
+                    'id': doc.id,
+                    ...doc.data(),
+                    'createdAt':
+                        (doc.data()['createdAt'] as Timestamp?)?.toDate(),
+                  })
+              .toList());
+    })();
+  }
+
+  /// Marque une notification client comme lue.
+  Future<void> markClientNotificationRead(
+      String clientPhoneE164, String notificationId) async {
+    await _ensureAuth();
+    await _firestore
+        .collection('clientNotifications')
+        .doc(clientPhoneE164)
+        .collection('items')
+        .doc(notificationId)
+        .update({'isRead': true});
+  }
+
+  /// Signaler un objet perdu (avec ou sans course associée).
+  /// Les champs optionnels pickupAddress, destinationAddress, rideDate, rideLabel
+  /// permettent à l'admin d'avoir la course comme référence pour retrouver l'objet.
+  Future<String> createLostItemReport({
+    String? bookingId,
+    required String clientPhone,
+    required String clientName,
+    String? driverId,
+    String? driverName,
+    String? driverPhone,
+    required String category,
+    required String description,
+    required String lastSeen,
+    required String contactPreference,
+    String? contactValue,
+    bool sharePhoneWithDriver = false,
+    String? pickupAddress,
+    String? destinationAddress,
+    DateTime? rideDate,
+    String? rideLabel,
+  }) async {
+    await _ensureAuth();
+    final normalizedPhone = clientPhone.replaceAll(RegExp(r'\s'), '');
+    final localPhone = normalizedPhone.replaceFirst(RegExp(r'^\+?227'), '');
+    final doc = await _firestore.collection('lostItems').add({
+      if (bookingId != null && bookingId.isNotEmpty) 'bookingId': bookingId,
+      'clientPhone': normalizedPhone,
+      if (localPhone.isNotEmpty) 'clientPhoneLocal': localPhone,
+      'clientName': clientName,
+      if (driverId != null) 'driverId': driverId,
+      if (driverName != null) 'driverName': driverName,
+      if (driverPhone != null) 'driverPhone': driverPhone,
+      'category': category,
+      'description': description,
+      'lastSeen': lastSeen,
+      'contactPreference': contactPreference,
+      if (contactValue != null) 'contactValue': contactValue,
+      'sharePhoneWithDriver': sharePhoneWithDriver,
+      if (pickupAddress != null && pickupAddress.isNotEmpty)
+        'pickupAddress': pickupAddress,
+      if (destinationAddress != null && destinationAddress.isNotEmpty)
+        'destinationAddress': destinationAddress,
+      if (rideDate != null) 'rideDate': Timestamp.fromDate(rideDate),
+      if (rideLabel != null && rideLabel.isNotEmpty) 'rideLabel': rideLabel,
+      'status': 'open',
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return doc.id;
+  }
+
+  /// Stream des signalements d'objets perdus pour un client.
+  /// Retourne un nouveau stream à chaque appel pour éviter "Stream has already been listened to"
+  /// lors de la navigation (tab Objets / autres pages).
+  Stream<List<Map<String, dynamic>>> watchClientLostItems(
+      String clientPhoneE164) {
+    return Stream.fromFuture(_ensureAuth()).asyncExpand((_) {
+      final normalizedPhone = clientPhoneE164.replaceAll(RegExp(r'\s'), '');
+      final localPhone = normalizedPhone.replaceFirst(RegExp(r'^\+?227'), '');
+      final phoneValues = <String>{
+        normalizedPhone,
+        if (localPhone.isNotEmpty) localPhone,
+      }.toList();
+      Query<Map<String, dynamic>> query = _firestore.collection('lostItems');
+      if (phoneValues.length == 1) {
+        query = query.where('clientPhone', isEqualTo: phoneValues.first);
+      } else {
+        query = query.where('clientPhone', whereIn: phoneValues);
+      }
+      return query
+          .orderBy('createdAt', descending: true)
+          .limit(100)
+          .snapshots()
+          .map((snapshot) => snapshot.docs.map<Map<String, dynamic>>((doc) {
+                final data = doc.data() as Map<String, dynamic>? ?? {};
+                return <String, dynamic>{
+                  'id': doc.id,
+                  ...data,
+                  'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
+                };
+              }).toList());
+    });
+  }
+
+  /// Créer une demande de recharge par reçu (photo/PDF)
+  Future<String> createRechargeReceiptRequest({
+    required String clientId,
+    required String clientName,
+    required String clientPhone,
+    required String clientPhoneE164,
+    required double amount,
+    required String method,
+    required String receiptUrl,
+    required String receiptFileName,
+    required String receiptType,
+    String? receiptHash,
+  }) async {
+    await _ensureAuth();
+    final data = <String, dynamic>{
+      'clientId': clientId,
+      'clientName': clientName,
+      'clientPhone': clientPhone,
+      'clientPhoneE164': clientPhoneE164,
+      'amount': amount,
+      'method': method,
+      'receiptUrl': receiptUrl,
+      'receiptFileName': receiptFileName,
+      'receiptType': receiptType,
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (receiptHash != null && receiptHash.isNotEmpty) {
+      data['receiptHash'] = receiptHash;
+    }
+    final doc = await _firestore.collection('rechargeRequests').add(data);
+    return doc.id;
+  }
+
+  /// Vérifie si un hash de reçu a déjà été utilisé (anti-réutilisation).
+  Future<bool> isReceiptHashUsed(String receiptHash) async {
+    await _ensureAuth();
+    final snap =
+        await _firestore.collection('usedReceiptHashes').doc(receiptHash).get();
+    return snap.exists;
+  }
+
+  /// Enregistre un hash de reçu comme utilisé.
+  Future<void> markReceiptHashUsed(String receiptHash, String requestId) async {
+    await _ensureAuth();
+    await _firestore.collection('usedReceiptHashes').doc(receiptHash).set({
+      'requestId': requestId,
+      'usedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Stream des demandes de recharge par reçu (client).
+  Stream<List<Map<String, dynamic>>> watchClientRechargeRequests(
+      String clientId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('rechargeRequests')
+          .where('clientId', isEqualTo: clientId)
+          .orderBy('createdAt', descending: true)
+          .limit(20)
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => {
+                    'id': doc.id,
+                    ...doc.data(),
+                    'createdAt':
+                        (doc.data()['createdAt'] as Timestamp?)?.toDate(),
+                    'updatedAt':
+                        (doc.data()['updatedAt'] as Timestamp?)?.toDate(),
+                  })
+              .toList());
+    })();
+  }
+
+  /// Approuver automatiquement une recharge par reçu.
+  /// Vérifie que le hash n'a pas déjà été utilisé (sécurité anti-réutilisation).
+  Future<bool> autoApproveRechargeReceipt({
+    required String requestId,
+    required String clientId,
+    required double amount,
+    required String method,
+    String? receiptHash,
+  }) async {
+    await _ensureAuth();
+    final firestore = _firestore;
+    try {
+      await firestore.runTransaction((tx) async {
+        if (receiptHash != null && receiptHash.isNotEmpty) {
+          final hashDoc = await tx
+              .get(firestore.collection('usedReceiptHashes').doc(receiptHash));
+          if (hashDoc.exists) {
+            throw StateError('RECEIPT_ALREADY_USED');
+          }
+        }
+        final walletRef = firestore.collection('clientWallets').doc(clientId);
+        final walletSnap = await tx.get(walletRef);
+        final balance =
+            (walletSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
+        tx.set(
+          walletRef,
+          {
+            'balance': balance + amount,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+
+        final walletTxRef = firestore.collection('walletTransactions').doc();
+        tx.set(walletTxRef, {
+          'clientId': clientId,
+          'type': 'credit',
+          'amount': amount,
+          'description': 'Recharge $method - reçu',
+          'source': 'receipt',
+          'requestId': requestId,
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+
+        final clientTxRef = firestore.collection('clientTransactions').doc();
+        tx.set(clientTxRef, {
+          'clientId': clientId,
+          'type': 'recharge',
+          'amount': amount,
+          'status': 'completed',
+          'paymentMethod': method,
+          'requestId': requestId,
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+
+        final txRef = firestore.collection('transactions').doc();
+        tx.set(txRef, {
+          'clientId': clientId,
+          'type': 'recharge',
+          'amount': amount,
+          'status': 'completed',
+          'paymentMethod': method,
+          'requestId': requestId,
+          'autoValidated': true,
+          'source': 'receipt',
+          'balanceBefore': balance,
+          'balanceAfter': balance + amount,
+          'timestamp': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+
+        tx.update(firestore.collection('rechargeRequests').doc(requestId), {
+          'status': 'approved',
+          'autoApproved': true,
+          'approvedBy': 'auto',
+          'approvedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        if (receiptHash != null && receiptHash.isNotEmpty) {
+          tx.set(firestore.collection('usedReceiptHashes').doc(receiptHash), {
+            'requestId': requestId,
+            'usedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      });
+
+      // Notification push au client
+      await _notifyClientRechargeApproved(clientId, amount, method, requestId);
+
+      return true;
+    } on StateError catch (e) {
+      if (e.message == 'RECEIPT_ALREADY_USED') return false;
+      rethrow;
+    }
+  }
+
+  /// Créer une demande de recharge par reçu (chauffeur).
+  Future<String> createDriverRechargeReceiptRequest({
+    required String driverId,
+    required String driverName,
+    required String driverPhone,
+    required String driverPhoneE164,
+    required double amount,
+    required String method,
+    required String receiptUrl,
+    required String receiptFileName,
+    required String receiptType,
+    String? receiptHash,
+  }) async {
+    await _ensureAuth();
+    final data = <String, dynamic>{
+      'driverId': driverId,
+      'driverName': driverName,
+      'driverPhone': driverPhone,
+      'driverPhoneE164': driverPhoneE164,
+      'amount': amount,
+      'method': method,
+      'receiptUrl': receiptUrl,
+      'receiptFileName': receiptFileName,
+      'receiptType': receiptType,
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (receiptHash != null && receiptHash.isNotEmpty) {
+      data['receiptHash'] = receiptHash;
+    }
+    final doc = await _firestore.collection('driverRechargeRequests').add(data);
+    return doc.id;
+  }
+
+  /// Stream des demandes de recharge par reçu (chauffeur).
+  Stream<List<Map<String, dynamic>>> watchDriverRechargeRequests(
+      String driverId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('driverRechargeRequests')
+          .where('driverId', isEqualTo: driverId)
+          .orderBy('createdAt', descending: true)
+          .limit(20)
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => {
+                    'id': doc.id,
+                    ...doc.data(),
+                    'createdAt':
+                        (doc.data()['createdAt'] as Timestamp?)?.toDate(),
+                    'updatedAt':
+                        (doc.data()['updatedAt'] as Timestamp?)?.toDate(),
+                  })
+              .toList());
+    })();
+  }
+
+  /// Approuver automatiquement une recharge par reçu (chauffeur).
+  /// Vérifie que le hash n'a pas déjà été utilisé (anti-réutilisation), comme pour le client.
+  Future<bool> autoApproveDriverRechargeReceipt({
+    required String requestId,
+    required String driverId,
+    required double amount,
+    required String method,
+    String? receiptHash,
+  }) async {
+    await _ensureAuth();
+    final firestore = _firestore;
+    try {
+      await firestore.runTransaction((tx) async {
+        if (receiptHash != null && receiptHash.isNotEmpty) {
+          final hashDoc = await tx
+              .get(firestore.collection('usedReceiptHashes').doc(receiptHash));
+          if (hashDoc.exists) {
+            throw StateError('RECEIPT_ALREADY_USED');
+          }
+        }
+        final creditRef = firestore.collection('driverCredits').doc(driverId);
+        final creditSnap = await tx.get(creditRef);
+        final balance =
+            (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
+        final newBalance = balance + amount;
+        tx.set(
+          creditRef,
+          {
+            'driverId': driverId,
+            'balance': newBalance,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+
+        final transactionRef = firestore.collection('transactions').doc();
+        tx.set(transactionRef, {
+          'driverId': driverId,
+          'type': 'recharge',
+          'amount': amount,
+          'status': 'completed',
+          'paymentMethod': method,
+          'requestId': requestId,
+          'autoValidated': true,
+          'timestamp': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'balanceBefore': balance,
+          'balanceAfter': newBalance,
+        });
+
+        tx.update(
+            firestore.collection('driverRechargeRequests').doc(requestId), {
+          'status': 'approved',
+          'autoApproved': true,
+          'approvedBy': 'auto',
+          'approvedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        if (receiptHash != null && receiptHash.isNotEmpty) {
+          tx.set(firestore.collection('usedReceiptHashes').doc(receiptHash), {
+            'requestId': requestId,
+            'usedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      });
+
+      // Notification push au chauffeur
+      await _notifyDriverRechargeApproved(driverId, amount, method, requestId);
+
+      return true;
+    } on StateError catch (e) {
+      if (e.message == 'RECEIPT_ALREADY_USED') return false;
+      rethrow;
+    }
+  }
+
+  // Clients
+  Future<Client?> getClient(String clientId) async {
+    await _ensureAuth();
+    final doc = await _firestore.collection('clients').doc(clientId).get();
+    if (!doc.exists) return null;
+    return Client.fromFirestore(doc);
+  }
+
+  /// Génère ou récupère le code de parrainage d'un client.
+  Future<String> getOrCreateClientReferralCode(String clientId) async {
+    await _ensureAuth();
+    final safeId = clientId.trim();
+    if (safeId.isEmpty || safeId.length > 128) {
+      throw Exception('Identifiant client invalide.');
+    }
+    final ref = _firestore.collection('clients').doc(safeId);
+    final snap = await ref.get();
+    String? existing;
+    if (snap.exists && snap.data() != null) {
+      final data = snap.data()!;
+      existing = data['referralCode']?.toString();
+      if (existing != null && existing.trim().isNotEmpty) {
+        return existing.trim();
+      }
+    }
+    final base = safeId.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+    final suffix =
+        base.length >= 6 ? base.substring(base.length - 6) : base.padLeft(6, '0');
+    final code = 'DRE$suffix';
+    await ref.set({
+      'referralCode': code,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    return code;
+  }
+
+  /// Configuration globale du parrainage (referralConfig/global).
+  Future<Map<String, dynamic>> getReferralConfig() async {
+    await _ensureAuth();
+    final doc =
+        await _firestore.collection('referralConfig').doc('global').get();
+    final data = doc.data() ?? <String, dynamic>{};
+    return {
+      'enabled': data['enabled'] == true,
+      'rewardParrainAmount':
+          (data['rewardParrainAmount'] as num?)?.toDouble() ?? 0.0,
+      'rewardFilleulAmount':
+          (data['rewardFilleulAmount'] as num?)?.toDouble() ?? 0.0,
+      'minRidePrice':
+          (data['minRidePrice'] as num?)?.toDouble() ?? 0.0,
+      'maxRewardsPerParrain':
+          (data['maxRewardsPerParrain'] as num?)?.toInt() ?? 0,
+      'maxPendingPerParrain':
+          (data['maxPendingPerParrain'] as num?)?.toInt() ?? 200,
+    };
+  }
+
+  /// Enregistre une tentative d'abus parrainage dans fraudAttempts (anti-fraude).
+  Future<void> _logReferralAbuse({
+    required String clientId,
+    required String referralCodeUsed,
+    required String reason,
+    String? parentClientId,
+  }) async {
+    try {
+      await _firestore.collection('fraudAttempts').add({
+        'type': 'referral_abuse',
+        'clientId': clientId,
+        'referralCodeUsed': referralCodeUsed.length > 12
+            ? '${referralCodeUsed.substring(0, 12)}***'
+            : referralCodeUsed,
+        'reason': reason,
+        if (parentClientId != null) 'parentClientId': parentClientId,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {
+      // Ne pas faire échouer le flux principal
+    }
+  }
+
+  /// Associe un client à un parrain via un code (création d'une entrée referrals).
+  Future<void> applyReferralCodeForClient({
+    required String clientId,
+    required String code,
+  }) async {
+    await _ensureAuth();
+    final safeClientId = clientId.trim();
+    if (safeClientId.isEmpty || safeClientId.length > 128) {
+      throw Exception('Identifiant client invalide.');
+    }
+    final trimmedCode = code.trim().toUpperCase();
+    if (trimmedCode.isEmpty) {
+      throw Exception('Code de parrainage vide.');
+    }
+    if (trimmedCode.length > 32) {
+      throw Exception('Code de parrainage trop long.');
+    }
+    // Format attendu : DRE + alphanumerics (évite injection de caractères bizarres)
+    if (!RegExp(r'^DRE[A-Z0-9]{4,20}$').hasMatch(trimmedCode)) {
+      throw Exception('Format du code invalide.');
+    }
+
+    final config = await getReferralConfig();
+    if (config['enabled'] != true) {
+      throw Exception(
+          'Le programme de parrainage est momentanément désactivé.');
+    }
+
+    final clientRef = _firestore.collection('clients').doc(safeClientId);
+    final clientSnap = await clientRef.get();
+    if (!clientSnap.exists) {
+      throw Exception('Client introuvable.');
+    }
+    final clientData = clientSnap.data() ?? <String, dynamic>{};
+    if ((clientData['referredByClientId'] as String?) != null) {
+      throw Exception('Un parrain est déjà associé à ce compte.');
+    }
+
+    // Retrouver le parrain via son code.
+    final parentSnap = await _firestore
+        .collection('clients')
+        .where('referralCode', isEqualTo: trimmedCode)
+        .limit(1)
+        .get();
+    if (parentSnap.docs.isEmpty) {
+      await _logReferralAbuse(
+        clientId: safeClientId,
+        referralCodeUsed: trimmedCode,
+        reason: 'invalid_code',
+      );
+      throw Exception('Code parrainage invalide.');
+    }
+    final parentDoc = parentSnap.docs.first;
+    final parentData = parentDoc.data() as Map<String, dynamic>? ?? {};
+    final parentId =
+        (parentData['clientId']?.toString().trim().isNotEmpty ?? false)
+            ? parentData['clientId'].toString().trim()
+            : parentDoc.id;
+    if (parentId == safeClientId) {
+      await _logReferralAbuse(
+        clientId: safeClientId,
+        referralCodeUsed: trimmedCode,
+        reason: 'self_referral',
+        parentClientId: parentId,
+      );
+      throw Exception('Vous ne pouvez pas vous parrainer vous‑même.');
+    }
+
+    // Plafond anti-fraude : nombre max de filleuls en attente par parrain.
+    final maxPending = (config['maxPendingPerParrain'] as int?) ?? 200;
+    if (maxPending > 0) {
+      final pendingSnap = await _firestore
+          .collection('referrals')
+          .where('parentClientId', isEqualTo: parentId)
+          .where('status', isEqualTo: 'pending')
+          .limit(maxPending + 1)
+          .get();
+      if (pendingSnap.docs.length >= maxPending) {
+        await _logReferralAbuse(
+          clientId: safeClientId,
+          referralCodeUsed: trimmedCode,
+          reason: 'max_pending_exceeded',
+          parentClientId: parentId,
+        );
+        throw Exception(
+            'Ce parrain a atteint la limite de parrainages en attente.');
+      }
+    }
+
+    // Vérifier qu'il n'existe pas déjà une entrée de parrainage pour ce client.
+    final existingReferrals = await _firestore
+        .collection('referrals')
+        .where('childClientId', isEqualTo: safeClientId)
+        .limit(1)
+        .get();
+    if (existingReferrals.docs.isNotEmpty) {
+      await _logReferralAbuse(
+        clientId: safeClientId,
+        referralCodeUsed: trimmedCode,
+        reason: 'already_referred',
+      );
+      throw Exception('Un parrainage est déjà enregistré pour ce client.');
+    }
+
+    await _firestore.runTransaction((tx) async {
+      tx.set(
+        clientRef,
+        {
+          'referredByClientId': parentId,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      final referralRef = _firestore.collection('referrals').doc();
+      tx.set(referralRef, {
+        'parentClientId': parentId,
+        'childClientId': safeClientId,
+        'referralCodeUsed': trimmedCode,
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      tx.set(
+        _firestore.collection('clients').doc(parentId),
+        {
+          'referralInvites': FieldValue.increment(1),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    });
+  }
+
+  Future<Booking?> getActiveClientBooking(String clientId) async {
+    await _ensureAuth();
+    final snapshot = await _firestore
+        .collection('bookings')
+        .where('clientId', isEqualTo: clientId)
+        .where('status', whereIn: ['pending', 'accepted', 'in_progress'])
+        .limit(5)
+        .get();
+    for (final doc in snapshot.docs) {
+      final b = Booking.fromFirestore(doc);
+      if (b.isPaidForSomeoneElse != true) return b;
+    }
+    return null;
+  }
+
+  // Bus Bookings
+  Future<String> createBusBooking(Map<String, dynamic> bookingData) async {
+    await _ensureAuth();
+    final docRef = await _firestore.collection('busBookings').add({
+      ...bookingData,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return docRef.id;
+  }
+
+  /// Réservations bus du client (pour stats et liste côté client).
+  /// Utilise le champ [clientPhone] renseigné à la création depuis l'app.
+  Stream<List<Map<String, dynamic>>> watchClientBusBookings(
+      String clientPhoneE164) {
+    return _firestore
+        .collection('busBookings')
+        .where('clientPhone', isEqualTo: clientPhoneE164)
+        .orderBy('createdAt', descending: true)
+        .limit(100)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => {'id': d.id, ...?d.data()})
+            .toList());
+  }
+
+  /// Toutes les réservations bus (admin) — liste limitée pour tableau de bord.
+  Stream<List<Map<String, dynamic>>> watchAllBusBookings({int limit = 300}) {
+    return _firestore
+        .collection('busBookings')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => {'id': d.id, ...?d.data()})
+            .toList());
+  }
+
+  /// Statistiques agrégées des réservations bus (admin).
+  Future<Map<String, dynamic>> getBusBookingStats() async {
+    await _ensureAuth();
+    final snap = await _firestore
+        .collection('busBookings')
+        .orderBy('createdAt', descending: true)
+        .limit(2000)
+        .get();
+    int total = 0;
+    final byStatus = <String, int>{};
+    final byCompanyId = <String, int>{};
+    for (final doc in snap.docs) {
+      total++;
+      final d = doc.data();
+      final status = d['status']?.toString() ?? 'pending';
+      byStatus[status] = (byStatus[status] ?? 0) + 1;
+      final companyId = d['companyId']?.toString() ?? '';
+      if (companyId.isNotEmpty) {
+        byCompanyId[companyId] = (byCompanyId[companyId] ?? 0) + 1;
+      }
+    }
+    return {
+      'total': total,
+      'byStatus': byStatus,
+      'byCompanyId': byCompanyId,
+    };
+  }
+
+  // Food Orders (Dreba Eats)
+  Future<String> createFoodOrder(Map<String, dynamic> data) async {
+    await _ensureAuth();
+    final docRef = await _firestore.collection('foodOrders').add({
+      ...data,
+      'createdAt': FieldValue.serverTimestamp(),
+      'status': data['status'] ?? 'created',
+    });
+    return docRef.id;
+  }
+
+  // Transactions
+  Future<String> createTransaction(models.Transaction transaction) async {
+    await _ensureAuth();
+    final docRef = await _firestore
+        .collection('transactions')
+        .add(transaction.toFirestore());
+    return docRef.id;
+  }
+
+  /// Dernières transactions du chauffeur (flux d'argent). Limité à 150 pour perf et stabilité.
+  Stream<List<models.Transaction>> watchDriverTransactions(String driverId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('transactions')
+          .where('driverId', isEqualTo: driverId)
+          .orderBy('timestamp', descending: true)
+          .limit(150)
+          .snapshots()
+          .map((snapshot) {
+        final list = <models.Transaction>[];
+        for (final doc in snapshot.docs) {
+          try {
+            list.add(models.Transaction.fromFirestore(doc));
+          } catch (e) {
+            debugPrint('watchDriverTransactions: skip doc ${doc.id} — $e');
+          }
+        }
+        return list;
+      });
+    })();
+  }
+
+  /// Dernières transactions portefeuille client (flux monétaire). Limité à 150 pour perf.
+  Stream<List<WalletTransaction>> watchClientWalletTransactions(
+      String clientId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('walletTransactions')
+          .where('clientId', isEqualTo: clientId)
+          .orderBy('timestamp', descending: true)
+          .limit(150)
+          .snapshots()
+          .map((snapshot) {
+        final list = <WalletTransaction>[];
+        for (final doc in snapshot.docs) {
+          try {
+            list.add(WalletTransaction.fromFirestore(doc));
+          } catch (e) {
+            debugPrint(
+                'watchClientWalletTransactions: skip doc ${doc.id} — $e');
+          }
+        }
+        return list;
+      });
+    })();
+  }
+
+  // Driver Credits
+  Future<double> getDriverCredits(String driverId) async {
+    await _ensureAuth();
+    final doc =
+        await _firestore.collection('driverCredits').doc(driverId).get();
+    if (!doc.exists) return 0.0;
+    final data = doc.data();
+    return (data?['balance'] as num?)?.toDouble() ?? 0.0;
+  }
+
+  Stream<double> watchDriverCredits(String driverId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('driverCredits')
+          .doc(driverId)
+          .snapshots()
+          .map((doc) {
+        if (!doc.exists) return 0.0;
+        final data = doc.data();
+        return (data?['balance'] as num?)?.toDouble() ?? 0.0;
+      });
+    })();
+  }
+
+  /// Crédit rechargé (distinct des gains de courses) — non retirable.
+  Stream<double> watchDriverRechargeCredit(String driverId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('driverCredits')
+          .doc(driverId)
+          .snapshots()
+          .map((doc) {
+        if (!doc.exists) return 0.0;
+        final data = doc.data();
+        return (data?['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
+      });
+    })();
+  }
+
+  /// Gains retirable du chauffeur (uniquement paiements par portefeuille/credit client).
+  Stream<double> watchDriverWithdrawableEarnings(String driverId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('driverCredits')
+          .doc(driverId)
+          .snapshots()
+          .map((doc) {
+        if (!doc.exists) return 0.0;
+        final data = doc.data();
+        return (data?['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+      });
+    })();
+  }
+
+  /// Retrait autorisé uniquement sur les gains éligibles (paiements via crédit client).
+  /// [withdrawalMethod] : 'nita', 'amana', 'whatsapp' ou null.
+  Future<bool> withdrawDriverEligibleEarnings({
+    required String driverId,
+    required double amount,
+    String? description,
+    String? withdrawalMethod,
+  }) async {
+    await _ensureAuth();
+    try {
+      final ref = _firestore.collection('driverCredits').doc(driverId);
+      await _firestore.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data() ?? {};
+        final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
+        final withdrawableEarnings =
+            (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+        if (amount <= 0 || amount > withdrawableEarnings || amount > balance) {
+          throw StateError('INSUFFICIENT_CREDIT');
+        }
+        final newBalance = balance - amount;
+        final newWithdrawable = withdrawableEarnings - amount;
+        tx.set(
+          ref,
+          {
+            'driverId': driverId,
+            'balance': newBalance,
+            'withdrawableEarnings': newWithdrawable,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+        final withdrawalRef = _firestore.collection('driverWithdrawals').doc();
+        tx.set(withdrawalRef, {
+          'driverId': driverId,
+          'amount': amount,
+          'eligibleEarningsDeducted': amount,
+          'rechargeCreditDeducted': 0.0, // compat historique admin
+          'type': 'earnings_credit_only',
+          'withdrawalScope': 'wallet_earnings_only',
+          'description': description ?? 'Retrait gains éligibles',
+          'withdrawalMethod': withdrawalMethod,
+          'status': 'pending',
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+        // Enregistrer aussi dans transactions pour l'historique complet (avec soldes pour le reçu)
+        final transactionRef = _firestore.collection('transactions').doc();
+        tx.set(transactionRef, {
+          'driverId': driverId,
+          'type': 'withdrawal',
+          'amount': amount,
+          'status': 'pending',
+          'paymentMethod': withdrawalMethod ?? 'manual',
+          'description': description ?? 'Retrait gains éligibles',
+          'withdrawalMethod': withdrawalMethod,
+          'withdrawalScope': 'wallet_earnings_only',
+          'balanceBefore': balance,
+          'balanceAfter': newBalance,
+          'createdAt': FieldValue.serverTimestamp(),
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+      });
+      return true;
+    } catch (e) {
+      debugPrint('Erreur retrait gains éligibles chauffeur: $e');
+      return false;
+    }
+  }
+
+  /// Alias de compatibilité (ancien nom).
+  Future<bool> withdrawDriverRechargeCredit({
+    required String driverId,
+    required double amount,
+    String? description,
+    String? withdrawalMethod,
+  }) {
+    return withdrawDriverEligibleEarnings(
+      driverId: driverId,
+      amount: amount,
+      description: description,
+      withdrawalMethod: withdrawalMethod,
+    );
+  }
+
+  /// Annule un retrait : uniquement si statut 'pending'. Jamais si déjà approuvé/complété.
+  /// Remet le montant sur le solde et sur les gains retirables.
+  Future<bool> cancelDriverWithdrawal({
+    required String driverId,
+    required String withdrawalId,
+  }) async {
+    await _ensureAuth();
+    try {
+      final withdrawalRef =
+          _firestore.collection('driverWithdrawals').doc(withdrawalId);
+      final creditRef = _firestore.collection('driverCredits').doc(driverId);
+      await _firestore.runTransaction((tx) async {
+        final withdrawalSnap = await tx.get(withdrawalRef);
+        if (!withdrawalSnap.exists) throw StateError('WITHDRAWAL_NOT_FOUND');
+        final w = withdrawalSnap.data()!;
+        final status = w['status'] as String? ?? 'pending';
+        if (status != 'pending') {
+          throw StateError('WITHDRAWAL_NOT_PENDING');
+        }
+        final amount = (w['amount'] as num?)?.toDouble() ?? 0.0;
+        final legacyRechargeDeducted =
+            (w['rechargeCreditDeducted'] as num?)?.toDouble();
+        final eligibleEarningsDeducted =
+            (w['eligibleEarningsDeducted'] as num?)?.toDouble() ??
+                legacyRechargeDeducted ??
+                amount;
+        final withdrawalScope = (w['withdrawalScope'] as String?) ?? '';
+        final withdrawalType = (w['type'] as String?) ?? '';
+        final isLegacyRechargeWithdrawal =
+            withdrawalScope != 'wallet_earnings_only' &&
+                withdrawalType == 'credit_only' &&
+                legacyRechargeDeducted != null &&
+                legacyRechargeDeducted > 0;
+        if ((w['driverId'] as String?) != driverId) {
+          throw StateError('UNAUTHORIZED');
+        }
+        tx.update(withdrawalRef, {
+          'status': 'cancelled',
+          'cancelledAt': FieldValue.serverTimestamp(),
+        });
+        final creditSnap = await tx.get(creditRef);
+        final data = creditSnap.data() ?? {};
+        final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
+        final rechargeCredit =
+            (data['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
+        final withdrawableEarnings =
+            (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+        tx.set(
+          creditRef,
+          {
+            'driverId': driverId,
+            'balance': balance + amount,
+            'withdrawableEarnings': isLegacyRechargeWithdrawal
+                ? withdrawableEarnings
+                : (withdrawableEarnings + eligibleEarningsDeducted),
+            'rechargeCredit': isLegacyRechargeWithdrawal
+                ? (rechargeCredit + legacyRechargeDeducted)
+                : rechargeCredit,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+      });
+      return true;
+    } catch (e) {
+      debugPrint('Erreur annulation retrait: $e');
+      return false;
+    }
+  }
+
+  /// Stream des retraits de crédit d'un chauffeur.
+  Stream<List<Map<String, dynamic>>> watchDriverWithdrawals(String driverId) {
+    return Stream.fromFuture(_ensureAuth()).asyncExpand((_) {
+      return _firestore
+          .collection('driverWithdrawals')
+          .where('driverId', isEqualTo: driverId)
+          .orderBy('timestamp', descending: true)
+          .limit(50)
+          .snapshots()
+          .map((snapshot) => snapshot.docs.map((doc) {
+                final data = doc.data();
+                return <String, dynamic>{
+                  'id': doc.id,
+                  ...data,
+                  'timestamp': (data['timestamp'] as Timestamp?)?.toDate(),
+                };
+              }).toList());
+    });
+  }
+
+  /// Stream des factures de courses d'un chauffeur (encaissements).
+  Stream<List<RideInvoice>> watchDriverRideInvoices(String driverId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('rideInvoices')
+          .where('driverId', isEqualTo: driverId)
+          .orderBy('completedAt', descending: true)
+          .limit(100)
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => RideInvoice.fromFirestore(doc))
+              .toList());
+    })();
+  }
+
+  /// Stream des factures de courses d'un client.
+  Stream<List<RideInvoice>> watchClientRideInvoices(String clientId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('rideInvoices')
+          .where('clientId', isEqualTo: clientId)
+          .orderBy('completedAt', descending: true)
+          .limit(100)
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => RideInvoice.fromFirestore(doc))
+              .toList());
+    })();
+  }
+
+  /// Récupère une facture par son ID
+  Future<RideInvoice?> getRideInvoice(String invoiceId) async {
+    try {
+      await _ensureAuth();
+      final doc =
+          await _firestore.collection('rideInvoices').doc(invoiceId).get();
+      if (!doc.exists) return null;
+      return RideInvoice.fromFirestore(doc);
+    } catch (e) {
+      debugPrint('Erreur récupération facture: $e');
+      return null;
+    }
+  }
+
+  /// Récupère une facture par bookingId
+  Future<RideInvoice?> getRideInvoiceByBookingId(String bookingId) async {
+    try {
+      await _ensureAuth();
+      final snap = await _firestore
+          .collection('rideInvoices')
+          .where('bookingId', isEqualTo: bookingId)
+          .limit(1)
+          .get();
+      if (snap.docs.isEmpty) return null;
+      return RideInvoice.fromFirestore(snap.docs.first);
+    } catch (e) {
+      debugPrint('Erreur récupération facture par bookingId: $e');
+      return null;
+    }
+  }
+
+  // Admin section
+  Stream<List<Driver>> watchAllDrivers() {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('drivers')
+          .orderBy('createdAt', descending: true)
+          .snapshots()
+          .map((snapshot) =>
+              snapshot.docs.map((doc) => Driver.fromFirestore(doc)).toList());
+    })();
+  }
+
+  Stream<List<Client>> watchAllClients() {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('clients')
+          .orderBy('createdAt', descending: true)
+          .snapshots()
+          .map((snapshot) =>
+              snapshot.docs.map((doc) => Client.fromFirestore(doc)).toList());
+    })();
+  }
+
+  Stream<List<Booking>> watchAllBookings() {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('bookings')
+          .orderBy('createdAt', descending: true)
+          .snapshots()
+          .map((snapshot) =>
+              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+    })();
+  }
+
+  Stream<List<Booking>> watchBookingsByStatus(String status) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('bookings')
+          .where('status', isEqualTo: status)
+          .orderBy('createdAt', descending: true)
+          .snapshots()
+          .map((snapshot) =>
+              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+    })();
+  }
+
+  /// Met à jour un chauffeur. Utilise set(merge) pour éviter l'erreur "document not found"
+  /// si le document n'existe pas encore.
+  Future<void> updateDriver(String driverId, Map<String, dynamic> data) async {
+    await _ensureAuth();
+    await _firestore.collection('drivers').doc(driverId).set({
+      ...data,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> deleteDriver(String driverId) async {
+    await _ensureAuth();
+    await _firestore.collection('drivers').doc(driverId).delete();
+  }
+
+  /// Met à jour un client. Utilise set(merge) pour éviter l'erreur "document not found"
+  /// si le document n'existe pas encore (ex: synchronisation retardée).
+  Future<void> updateClient(String clientId, Map<String, dynamic> data) async {
+    await _ensureAuth();
+    await _firestore.collection('clients').doc(clientId).set({
+      ...data,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> deleteClient(String clientId) async {
+    await _ensureAuth();
+    await _firestore.collection('clients').doc(clientId).delete();
+  }
+
+  Future<void> approveDriverApplication(String driverId) async {
+    await updateDriver(driverId, {
+      'status': 'approved',
+      'approvedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> rejectDriverApplication(String driverId) async {
+    await updateDriver(driverId, {
+      'status': 'rejected',
+      'rejectedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> toggleDriverBlock(String driverId, bool isBlocked) async {
+    if (isBlocked) {
+      await updateDriver(driverId, {
+        'isBlocked': true,
+        'isOnline': false,
+        'blockedAt': FieldValue.serverTimestamp(),
+        'blockReason': 'admin',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } else {
+      await updateDriver(driverId, {
+        'isBlocked': false,
+        'unblockedAt': FieldValue.serverTimestamp(),
+        'blockReason': FieldValue.delete(),
+        'blockMessage': FieldValue.delete(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+  }
+
+  /// Signalement client → chauffeur (blocage auto après 5 signalements).
+  Future<void> reportDriver({
+    required String driverId,
+    required String clientId,
+    required String bookingId,
+    required String reason,
+    String? comment,
+  }) async {
+    await _ensureAuth();
+    final guard = DriverAccountGuardService();
+    await guard.reportDriver(
+      driverId: driverId,
+      clientId: clientId,
+      bookingId: bookingId,
+      reason: reason,
+      comment: comment,
+    );
+  }
+
+  /// Enregistre une évaluation de course (client → chauffeur)
+  Future<void> saveRideRating({
+    required String bookingId,
+    required String driverId,
+    required String clientId,
+    required String clientPhone,
+    required int stars,
+    String? comment,
+  }) async {
+    await _ensureAuth();
+    await _firestore.collection('rideRatings').add({
+      'bookingId': bookingId,
+      'driverId': driverId,
+      'clientId': clientId,
+      'clientPhone': clientPhone,
+      'stars': stars,
+      if (comment != null && comment.isNotEmpty) 'comment': comment,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Envoie un message au support
+  Future<void> sendSupportMessage({
+    required String userId,
+    required String userRole,
+    required String text,
+  }) async {
+    await _ensureAuth();
+    await _firestore
+        .collection('supportThreads')
+        .doc(userId)
+        .collection('messages')
+        .add({
+      'text': text,
+      'isFromUser': true,
+      'userRole': userRole,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Stream des messages du support pour un utilisateur
+  Stream<List<Map<String, dynamic>>> watchSupportMessages(String userId) {
+    return Stream.fromFuture(_ensureAuth()).asyncExpand((_) {
+      return _firestore
+          .collection('supportThreads')
+          .doc(userId)
+          .collection('messages')
+          .orderBy('createdAt', descending: false)
+          .snapshots()
+          .map((snapshot) => snapshot.docs.map<Map<String, dynamic>>((doc) {
+                final data = doc.data();
+                return {
+                  'id': doc.id,
+                  ...data,
+                  'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
+                };
+              }).toList());
+    });
+  }
+
+  /// Envoie un message de chat lié à une course (client ↔ chauffeur).
+  Future<void> sendRideChatMessage({
+    required String bookingId,
+    required String senderRole,
+    required String senderId,
+    required String senderName,
+    String? senderPhone,
+    required String text,
+  }) async {
+    await _ensureAuth();
+    final cleanText = text.trim();
+    if (cleanText.isEmpty) return;
+    await _firestore
+        .collection('bookings')
+        .doc(bookingId)
+        .collection('chatMessages')
+        .add({
+      'text': cleanText,
+      'senderRole': senderRole,
+      'senderId': senderId,
+      'senderName': senderName,
+      if (senderPhone != null && senderPhone.trim().isNotEmpty)
+        'senderPhone': senderPhone.trim(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+
+    await _firestore.collection('bookings').doc(bookingId).set({
+      'lastChatMessage': cleanText,
+      'lastChatSenderRole': senderRole,
+      'lastChatAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    // Notification applicative vers l'autre partie de la course.
+    try {
+      final bookingDoc =
+          await _firestore.collection('bookings').doc(bookingId).get();
+      final bookingData = bookingDoc.data() ?? const <String, dynamic>{};
+      final driverId = (bookingData['driverId'] as String?)?.trim();
+      final clientPhone = (bookingData['clientPhone'] as String?)?.trim();
+      final excerpt = cleanText.length > 120
+          ? '${cleanText.substring(0, 117)}...'
+          : cleanText;
+
+      if (senderRole == 'client') {
+        if (driverId != null && driverId.isNotEmpty) {
+          await addDriverNotification(
+            driverId: driverId,
+            title: 'Nouveau message client',
+            message: '$senderName: $excerpt',
+            bookingId: bookingId,
+            type: 'ride_chat',
+          );
+        }
+      } else if (senderRole == 'driver') {
+        if (clientPhone != null && clientPhone.isNotEmpty) {
+          await addClientNotification(
+            clientPhoneE164: clientPhone.replaceAll(RegExp(r'\s'), ''),
+            title: 'Nouveau message chauffeur',
+            message: '$senderName: $excerpt',
+            bookingId: bookingId,
+            type: 'ride_chat',
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ sendRideChatMessage notification erreur: $e');
+    }
+  }
+
+  /// Stream des messages de chat d'une course (ordre chronologique).
+  Stream<List<Map<String, dynamic>>> watchRideChatMessages(String bookingId) {
+    return Stream.fromFuture(_ensureAuth()).asyncExpand((_) {
+      return _firestore
+          .collection('bookings')
+          .doc(bookingId)
+          .collection('chatMessages')
+          .orderBy('createdAt', descending: false)
+          .snapshots()
+          .map((snapshot) => snapshot.docs.map<Map<String, dynamic>>((doc) {
+                final data = doc.data();
+                return {
+                  'id': doc.id,
+                  ...data,
+                  'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
+                };
+              }).toList());
+    });
+  }
+
+  /// Vérifie si une course a déjà été évaluée
+  Future<bool> hasRideRating(String bookingId) async {
+    await _ensureAuth();
+    final snap = await _firestore
+        .collection('rideRatings')
+        .where('bookingId', isEqualTo: bookingId)
+        .limit(1)
+        .get();
+    return snap.docs.isNotEmpty;
+  }
+
+  Future<void> sendContactMessage({
+    required String name,
+    required String firstName,
+    required String subject,
+    required String message,
+    String? email,
+    String? phone,
+  }) async {
+    await _ensureAuth();
+    await _firestore.collection('contactMessages').add({
+      'name': name,
+      'firstName': firstName,
+      'subject': subject,
+      'message': message,
+      'email': email,
+      'phone': phone,
+      'status': 'new',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  // Fraud & Security
+  Stream<List<Map<String, dynamic>>> watchFraudAttempts({int limit = 100}) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('fraudAttempts')
+          .orderBy('timestamp', descending: true)
+          .limit(limit)
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => {'id': doc.id, ...doc.data()})
+              .toList());
+    })();
+  }
+
+  Stream<List<Map<String, dynamic>>> watchBlacklist() {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('securityBlacklist')
+          .where('active', isEqualTo: true)
+          .orderBy('addedAt', descending: true)
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => {'id': doc.id, ...doc.data()})
+              .toList());
+    })();
+  }
+
+  /// Inscription chauffeur (dossier en attente d'approbation admin).
+  /// Pas d'authentification requise : les règles Firestore autorisent la création sans auth.
+  Future<String> registerDriver({
+    required String firstName,
+    required String lastName,
+    required String phone,
+    required String license,
+    required String plate,
+    required String serviceType,
+    required String vehicleBrand,
+    required String pinHash,
+    required bool locationSharingAccepted,
+    String? email,
+    String? vehicleColor,
+    String? profilePhotoUrl,
+    String? vehiclePhotoUrl,
+    String? licensePhotoUrl,
+  }) async {
+    final normalizedPhone = phone.replaceAll(RegExp(r'\D'), '');
+
+    // Vérification anti-double compte : vérifier si téléphone existe déjà comme chauffeur
+    final existingDriverQuery = await _firestore
+        .collection('drivers')
+        .where('phone', isEqualTo: normalizedPhone)
+        .limit(1)
+        .get();
+    if (existingDriverQuery.docs.isNotEmpty) {
+      throw Exception(
+          'Ce numéro de téléphone est déjà utilisé comme compte chauffeur. Connectez-vous avec votre code PIN.');
+    }
+
+    // Vérification croisée : vérifier si téléphone existe comme client
+    final existingClientDoc =
+        await _firestore.collection('clients').doc(normalizedPhone).get();
+    if (existingClientDoc.exists) {
+      throw Exception(
+          'Ce numéro de téléphone est déjà utilisé comme compte client. Un numéro ne peut pas être utilisé pour les deux types de comptes.');
+    }
+
+    final driverId =
+        'DR${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}';
+
+    final data = <String, dynamic>{
+      'driverId': driverId,
+      'firstName': firstName.trim(),
+      'lastName': lastName.trim(),
+      'phone': normalizedPhone,
+      'status': 'pending',
+      'license': license.toUpperCase().trim(),
+      'plate': plate.toUpperCase().trim(),
+      'serviceType': serviceType,
+      'vehicleBrand': vehicleBrand.trim(),
+      'pinHash': pinHash,
+      'locationSharingAccepted': locationSharingAccepted,
+      'email': email != null && email.trim().isNotEmpty
+          ? email.trim().toLowerCase()
+          : null,
+      'vehicleColor': vehicleColor != null && vehicleColor.trim().isNotEmpty
+          ? vehicleColor.trim()
+          : null,
+      'profilePhotoUrl': profilePhotoUrl,
+      'vehiclePhotoUrl': vehiclePhotoUrl,
+      'licensePhotoUrl': licensePhotoUrl,
+      'isOnline': false,
+      'isBlocked': false,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+
+    await _firestore.collection('drivers').doc(driverId).set(data);
+
+    return driverId;
+  }
+
+  void removeFromBlacklist(String item) {}
+
+  void markFraudAttemptAsReviewed(String attempt, bool bool) {}
+
+  Stream<List<Map<String, dynamic>>>? watchFlaggedAccounts() {
+    return null;
+  }
+
+  void unflagDriverAccount(String flag) {}
+
+  /// Notifie le client qu'une recharge a été approuvée
+  Future<void> _notifyClientRechargeApproved(
+    String clientId,
+    double amount,
+    String method,
+    String requestId,
+  ) async {
+    try {
+      // Récupérer le téléphone du client
+      final clientDoc =
+          await _firestore.collection('clients').doc(clientId).get();
+      if (!clientDoc.exists) return;
+
+      final clientData = clientDoc.data();
+      final clientPhone = clientData?['phone'] as String?;
+      if (clientPhone == null || clientPhone.isEmpty) return;
+
+      final normalizedPhone = clientPhone.replaceAll(RegExp(r'\s'), '');
+      final phoneE164 = normalizedPhone.startsWith('+')
+          ? normalizedPhone
+          : (normalizedPhone.startsWith('227')
+              ? '+$normalizedPhone'
+              : '+227$normalizedPhone');
+
+      await addClientNotification(
+        clientPhoneE164: phoneE164,
+        title: 'Recharge approuvée',
+        message:
+            'Votre recharge de ${amount.toStringAsFixed(0)} FCFA par $method a été approuvée. Votre portefeuille a été crédité.',
+        type: 'recharge_approved',
+      );
+    } catch (e) {
+      debugPrint('Erreur notification recharge approuvée client: $e');
+    }
+  }
+
+  /// Notifie le chauffeur qu'une recharge a été approuvée
+  Future<void> _notifyDriverRechargeApproved(
+    String driverId,
+    double amount,
+    String method,
+    String requestId,
+  ) async {
+    try {
+      await addDriverNotification(
+        driverId: driverId,
+        title: 'Recharge approuvée',
+        message:
+            'Votre recharge de ${amount.toStringAsFixed(0)} FCFA par $method a été approuvée. Votre compte a été crédité.',
+        type: 'recharge_approved',
+      );
+    } catch (e) {
+      debugPrint('Erreur notification recharge approuvée chauffeur: $e');
+    }
+  }
+
+  /// Notifie le client qu'une recharge a été rejetée
+  Future<void> _notifyClientRechargeRejected(
+    String clientId,
+    double amount,
+    String method,
+    String requestId,
+    String? reason,
+  ) async {
+    try {
+      final clientDoc =
+          await _firestore.collection('clients').doc(clientId).get();
+      if (!clientDoc.exists) return;
+
+      final clientData = clientDoc.data();
+      final clientPhone = clientData?['phone'] as String?;
+      if (clientPhone == null || clientPhone.isEmpty) return;
+
+      final normalizedPhone = clientPhone.replaceAll(RegExp(r'\s'), '');
+      final phoneE164 = normalizedPhone.startsWith('+')
+          ? normalizedPhone
+          : (normalizedPhone.startsWith('227')
+              ? '+$normalizedPhone'
+              : '+227$normalizedPhone');
+
+      await addClientNotification(
+        clientPhoneE164: phoneE164,
+        title: 'Recharge rejetée',
+        message:
+            'Votre recharge de ${amount.toStringAsFixed(0)} FCFA par $method a été rejetée.${reason != null ? ' Raison: $reason' : ''}',
+        type: 'recharge_rejected',
+      );
+    } catch (e) {
+      debugPrint('Erreur notification recharge rejetée client: $e');
+    }
+  }
+
+  /// Notifie le chauffeur qu'une recharge a été rejetée
+  Future<void> _notifyDriverRechargeRejected(
+    String driverId,
+    double amount,
+    String method,
+    String requestId,
+    String? reason,
+  ) async {
+    try {
+      await addDriverNotification(
+        driverId: driverId,
+        title: 'Recharge rejetée',
+        message:
+            'Votre recharge de ${amount.toStringAsFixed(0)} FCFA par $method a été rejetée.${reason != null ? ' Raison: $reason' : ''}',
+        type: 'recharge_rejected',
+      );
+    } catch (e) {
+      debugPrint('Erreur notification recharge rejetée chauffeur: $e');
+    }
+  }
+
+  /// Notifie le chauffeur qu'un retrait a été approuvé
+  Future<void> _notifyDriverWithdrawalApproved(
+    String driverId,
+    double amount,
+    String withdrawalId,
+  ) async {
+    try {
+      await addDriverNotification(
+        driverId: driverId,
+        title: 'Retrait approuvé',
+        message:
+            'Votre demande de retrait de ${amount.toStringAsFixed(0)} FCFA a été approuvée. Le montant sera transféré sous peu.',
+        type: 'withdrawal_approved',
+      );
+    } catch (e) {
+      debugPrint('Erreur notification retrait approuvé: $e');
+    }
+  }
+
+  /// Notifie le chauffeur qu'un retrait a été rejeté
+  Future<void> _notifyDriverWithdrawalRejected(
+    String driverId,
+    double amount,
+    String withdrawalId,
+    String? reason,
+  ) async {
+    try {
+      await addDriverNotification(
+        driverId: driverId,
+        title: 'Retrait rejeté',
+        message:
+            'Votre demande de retrait de ${amount.toStringAsFixed(0)} FCFA a été rejetée.${reason != null ? ' Raison: $reason' : ''}',
+        type: 'withdrawal_rejected',
+      );
+    } catch (e) {
+      debugPrint('Erreur notification retrait rejeté: $e');
+    }
+  }
+}

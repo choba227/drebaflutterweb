@@ -1,0 +1,566 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+
+/// Service de gestion des portefeuilles (client, chauffeur).
+/// Admin: côté web (commission perçue).
+class WalletService {
+  static const String _clientWalletsCollection = 'clientWallets';
+  static const String _driverCreditsCollection = 'driverCredits';
+  static const String _transactionsCollection = 'transactions';
+
+  /// À partir de -2000 FCFA de solde, les services Dréba sont refusés jusqu'au paiement.
+  static const double debtLimitFCFA = 2000.0;
+
+  /// Solde minimum pour passer en ligne et recevoir des demandes de course.
+  static const double minBalanceToOperateFCFA = 2000.0;
+
+  /// True si le solde est en dessous du seuil de dette (services refusés).
+  static bool isServiceBlockedByDebt(double balance) => balance < -debtLimitFCFA;
+
+  /// True si le solde permet de recevoir des courses.
+  static bool canOperateWithBalance(double balance) =>
+      balance >= minBalanceToOperateFCFA && !isServiceBlockedByDebt(balance);
+
+  static double _balanceFromData(Map<String, dynamic>? data) {
+    if (data == null || !data.containsKey('balance')) return 0.0;
+    final v = data['balance'];
+    if (v == null) return 0.0;
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v) ?? 0.0;
+    return 0.0;
+  }
+
+  /// Solde portefeuille client
+  static Future<double> getClientBalance(String clientId) async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection(_clientWalletsCollection)
+          .doc(clientId)
+          .get();
+      return _balanceFromData(doc.data());
+    } catch (e) {
+      debugPrint('WalletService getClientBalance: $e');
+      return 0.0;
+    }
+  }
+
+  /// Stream solde client (temps réel)
+  static Stream<double> watchClientBalance(String clientId) {
+    return FirebaseFirestore.instance
+        .collection(_clientWalletsCollection)
+        .doc(clientId)
+        .snapshots()
+        .map((doc) => _balanceFromData(doc.data()));
+  }
+
+  /// Créer/mettre à jour portefeuille client
+  static Future<void> ensureClientWallet(String clientId) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection(_clientWalletsCollection)
+          .doc(clientId)
+          .set({
+        'balance': 0.0,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('WalletService ensureClientWallet: $e');
+    }
+  }
+
+  /// Créer/mettre à jour portefeuille chauffeur
+  static Future<void> ensureDriverWallet(String driverId) async {
+    try {
+      final ref = FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(driverId);
+      final snap = await ref.get();
+      if (snap.exists) {
+        await ref.set({
+          'driverId': driverId,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        return;
+      }
+      await ref.set({
+        'driverId': driverId,
+        'balance': 0.0,
+        'commissionDue': 0.0,
+        'rechargeCredit': 0.0,
+        'withdrawableEarnings': 0.0,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('WalletService ensureDriverWallet: $e');
+    }
+  }
+
+  /// Débiter portefeuille client (paiement course)
+  static Future<bool> debitClientWallet({
+    required String clientId,
+    required double amount,
+    required String bookingId,
+    String? description,
+  }) async {
+    if (amount <= 0) return true;
+    try {
+      final ref = FirebaseFirestore.instance
+          .collection(_clientWalletsCollection)
+          .doc(clientId);
+
+      return await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final balance = (snap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
+        if (balance < amount) return false;
+
+        tx.set(
+            ref,
+            {
+              'balance': balance - amount,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true));
+
+        await _recordWalletTransaction(
+          tx: tx,
+          clientId: clientId,
+          type: 'debit',
+          amount: -amount,
+          bookingId: bookingId,
+          description: description ?? 'Paiement course',
+        );
+        return true;
+      });
+    } catch (e) {
+      debugPrint('WalletService debitClientWallet: $e');
+      return false;
+    }
+  }
+
+  /// Créditer portefeuille client (recharge, promo, remboursement)
+  static Future<void> creditClientWallet({
+    required String clientId,
+    required double amount,
+    String? bookingId,
+    String? description,
+  }) async {
+    if (amount <= 0) return;
+    try {
+      final ref = FirebaseFirestore.instance
+          .collection(_clientWalletsCollection)
+          .doc(clientId);
+
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final balance = (snap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
+
+        tx.set(
+            ref,
+            {
+              'balance': balance + amount,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true));
+
+        await _recordWalletTransaction(
+          tx: tx,
+          clientId: clientId,
+          type: 'credit',
+          amount: amount,
+          bookingId: bookingId,
+          description: description ?? 'Crédit',
+        );
+      });
+    } catch (e) {
+      debugPrint('WalletService creditClientWallet: $e');
+    }
+  }
+
+  /// Calcule le montant de la pénalité selon les règles :
+  /// - Annulation après acceptation < 5 minutes : 100 FCFA
+  /// - Annulation après arrivée du chauffeur : 300 FCFA
+  /// - Annulation avant acceptation : 0 FCFA
+  static double _calculateClientPenaltyAmount({
+    required DateTime? acceptedAt,
+    required String? rideStatus,
+  }) {
+    // Pas de pénalité si pas encore acceptée
+    if (acceptedAt == null) {
+      return 0.0;
+    }
+
+    // Pénalité de 300 FCFA si le chauffeur est arrivé
+    if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
+      return 300.0;
+    }
+
+    // Calculer le temps écoulé depuis l'acceptation
+    final now = DateTime.now();
+    final minutesSinceAcceptance = now.difference(acceptedAt).inMinutes;
+
+    // Pénalité de 100 FCFA si annulation après acceptation (< 5 min ou >= 5 min)
+    if (minutesSinceAcceptance >= 0) {
+      return 100.0;
+    }
+
+    return 0.0;
+  }
+
+  /// Appliquer une pénalité d'annulation client (débit même si solde insuffisant)
+  /// Calcule automatiquement le montant selon les règles
+  static Future<void> applyClientCancellationPenalty({
+    required String clientId,
+    required String bookingId,
+    DateTime? acceptedAt,
+    String? rideStatus,
+    String? description,
+  }) async {
+    try {
+      // Calculer le montant automatiquement
+      final amount = _calculateClientPenaltyAmount(
+        acceptedAt: acceptedAt,
+        rideStatus: rideStatus,
+      );
+
+      if (amount <= 0) {
+        debugPrint('WalletService: Aucune pénalité appliquée (annulation avant acceptation)');
+        return;
+      }
+
+      final ref = FirebaseFirestore.instance
+          .collection(_clientWalletsCollection)
+          .doc(clientId);
+
+      String penaltyDescription = description ?? 'Pénalité annulation course';
+      if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
+        penaltyDescription = 'Pénalité annulation après arrivée du chauffeur';
+      } else if (acceptedAt != null) {
+        final minutesSinceAcceptance = DateTime.now().difference(acceptedAt).inMinutes;
+        penaltyDescription = 'Pénalité annulation après acceptation ($minutesSinceAcceptance min)';
+      }
+
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final balance = (snap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
+        final newBalance = balance - amount;
+
+        tx.set(
+            ref,
+            {
+              'balance': newBalance,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true));
+
+        await _recordWalletTransaction(
+          tx: tx,
+          clientId: clientId,
+          type: 'debit',
+          amount: -amount,
+          bookingId: bookingId,
+          description: penaltyDescription,
+        );
+      });
+
+      // Enregistrer la pénalité dans une collection dédiée pour historique admin
+      await FirebaseFirestore.instance.collection('clientPenalties').add({
+        'clientId': clientId,
+        'bookingId': bookingId,
+        'amount': amount,
+        'type': rideStatus == 'arrived' || rideStatus == 'driver_arrived'
+            ? 'cancellation_after_arrival'
+            : 'cancellation_after_acceptance',
+        'description': penaltyDescription,
+        'acceptedAt': acceptedAt,
+        'rideStatus': rideStatus,
+        'status': 'applied',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      debugPrint('WalletService applyClientCancellationPenalty: $e');
+    }
+  }
+
+  static Future<void> _recordWalletTransaction({
+    required Transaction tx,
+    required String clientId,
+    required String type,
+    required double amount,
+    String? bookingId,
+    required String description,
+  }) async {
+    final col = FirebaseFirestore.instance.collection('walletTransactions');
+    tx.set(col.doc(), {
+      'clientId': clientId,
+      'type': type,
+      'amount': amount,
+      if (bookingId != null) 'bookingId': bookingId,
+      'description': description,
+      'timestamp': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Stream solde chauffeur (recettes après commission, temps réel)
+  static Stream<double> watchDriverBalance(String driverId) {
+    return FirebaseFirestore.instance
+        .collection(_driverCreditsCollection)
+        .doc(driverId)
+        .snapshots()
+        .map((doc) => _balanceFromData(doc.data()));
+  }
+
+  /// Solde chauffeur (alias driverCredits)
+  static Future<double> getDriverBalance(String driverId) async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(driverId)
+          .get();
+      return _balanceFromData(doc.data());
+    } catch (e) {
+      debugPrint('WalletService getDriverBalance: $e');
+      return 0.0;
+    }
+  }
+
+  /// Ajoute la commission due (courses cash) - sera déduite sur prochains encaissements digitaux
+  static Future<void> addDriverCommissionDue({
+    required String driverId,
+    required double commissionAmount,
+    required String bookingId,
+  }) async {
+    if (commissionAmount <= 0) return;
+    try {
+      final ref = FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(driverId);
+
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data() ?? {};
+        final currentDue =
+            (data['commissionDue'] as num?)?.toDouble() ?? 0.0;
+        final newDue = currentDue + commissionAmount;
+
+        tx.set(
+            ref,
+            {
+              'driverId': driverId,
+              'balance': (data['balance'] as num?)?.toDouble() ?? 0.0,
+              'commissionDue': newDue,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true));
+      });
+    } catch (e) {
+      debugPrint('WalletService addDriverCommissionDue: $e');
+    }
+  }
+
+  /// Stream commission due (cash) - déduite sur prochains encaissements digitaux
+  static Stream<double> watchDriverCommissionDue(String driverId) {
+    return FirebaseFirestore.instance
+        .collection(_driverCreditsCollection)
+        .doc(driverId)
+        .snapshots()
+        .map((doc) =>
+            (doc.data()?['commissionDue'] as num?)?.toDouble() ?? 0.0);
+  }
+
+  /// Récupère la commission due d'un chauffeur (courses cash non encore récupérées)
+  static Future<double> getDriverCommissionDue(String driverId) async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(driverId)
+          .get();
+      if (doc.exists && doc.data() != null) {
+        return (doc.data()?['commissionDue'] as num?)?.toDouble() ?? 0.0;
+      }
+      return 0.0;
+    } catch (e) {
+      debugPrint('WalletService getDriverCommissionDue: $e');
+      return 0.0;
+    }
+  }
+
+  /// Créditer chauffeur (gains course - montant NET après commission)
+  /// Pour digital : déduit d'abord commissionDue (cash) des prochains encaissements
+  static Future<void> creditDriverWallet({
+    required String driverId,
+    required double amount,
+    required String bookingId,
+    String? paymentMethod,
+  }) async {
+    if (amount <= 0) return;
+    try {
+      final ref = FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(driverId);
+
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data() ?? {};
+        final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
+        final commissionDue =
+            (data['commissionDue'] as num?)?.toDouble() ?? 0.0;
+        final withdrawableEarnings =
+            (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+
+        // Déduire commission due (cash) du montant à créditer
+        final deduction = commissionDue > 0 && amount > 0
+            ? (commissionDue < amount ? commissionDue : amount)
+            : 0.0;
+        final creditAmount = amount - deduction;
+        final newCommissionDue = commissionDue - deduction;
+        final newBalance = balance + creditAmount;
+        // Seuls les paiements via portefeuille client alimentent les gains retirables.
+        final isWalletPayment = (paymentMethod ?? '').toLowerCase() == 'wallet';
+        final newWithdrawableEarnings = isWalletPayment
+            ? (withdrawableEarnings + creditAmount)
+            : withdrawableEarnings;
+
+        tx.set(
+            ref,
+            {
+              'driverId': driverId,
+              'balance': newBalance,
+              'commissionDue': newCommissionDue > 0 ? newCommissionDue : 0.0,
+              'withdrawableEarnings': newWithdrawableEarnings,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true));
+
+        // Tracer le crédit chauffeur pour pouvoir l'inverser (ex. contestation).
+        final txRef =
+            FirebaseFirestore.instance.collection(_transactionsCollection).doc();
+        tx.set(txRef, {
+          'driverId': driverId,
+          'type': 'ride_credit',
+          'status': 'completed',
+          'amount': creditAmount, // montant réellement crédité
+          'grossAmount': amount, // montant demandé au crédit (avant déduction)
+          'commissionDeducted': deduction,
+          'bookingId': bookingId,
+          if (paymentMethod != null) 'paymentMethod': paymentMethod,
+          'timestamp': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'source': 'wallet_service',
+          'balanceBefore': balance,
+          'balanceAfter': newBalance,
+        });
+      });
+    } catch (e) {
+      debugPrint('WalletService creditDriverWallet: $e');
+    }
+  }
+
+  /// Débite le chauffeur suite à une contestation acceptée (client_wins),
+  /// en inversant un `ride_credit` existant pour ce booking (idempotent).
+  static Future<bool> debitDriverWalletForDispute({
+    required String driverId,
+    required String bookingId,
+    required String disputeId,
+  }) async {
+    try {
+      final firestore = FirebaseFirestore.instance;
+
+      // Retrouver un crédit lié à ce booking
+      final creditSnap = await firestore
+          .collection(_transactionsCollection)
+          .where('driverId', isEqualTo: driverId)
+          .where('bookingId', isEqualTo: bookingId)
+          .where('type', isEqualTo: 'ride_credit')
+          .where('status', isEqualTo: 'completed')
+          .limit(5)
+          .get();
+
+      if (creditSnap.docs.isEmpty) return false;
+
+      // Prendre le premier non-inversé
+      DocumentSnapshot? creditDoc;
+      Map<String, dynamic>? creditData;
+      for (final d in creditSnap.docs) {
+        final data = d.data() as Map<String, dynamic>? ?? {};
+        final reversed = data['reversed'] == true;
+        if (!reversed) {
+          creditDoc = d;
+          creditData = data;
+          break;
+        }
+      }
+      if (creditDoc == null || creditData == null) return false;
+
+      final creditedAmount = (creditData['amount'] as num?)?.toDouble() ?? 0.0;
+      final commissionDeducted =
+          (creditData['commissionDeducted'] as num?)?.toDouble() ?? 0.0;
+
+      if (creditedAmount <= 0 && commissionDeducted <= 0) {
+        // Rien à inverser, mais éviter de réessayer en boucle
+        await creditDoc.reference.set({
+          'reversed': true,
+          'reversedAt': FieldValue.serverTimestamp(),
+          'reversalReason': 'dispute_client_wins',
+          'disputeId': disputeId,
+        }, SetOptions(merge: true));
+        return true;
+      }
+
+      final creditsRef =
+          firestore.collection(_driverCreditsCollection).doc(driverId);
+
+      await firestore.runTransaction((tx) async {
+        final snap = await tx.get(creditsRef);
+        final data = snap.data() ?? {};
+        final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
+        final commissionDue =
+            (data['commissionDue'] as num?)?.toDouble() ?? 0.0;
+
+        tx.set(
+          creditsRef,
+          {
+            'driverId': driverId,
+            'balance': balance - creditedAmount,
+            'commissionDue': commissionDue + commissionDeducted,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+
+        tx.set(
+          creditDoc!.reference,
+          {
+            'reversed': true,
+            'reversedAt': FieldValue.serverTimestamp(),
+            'reversalReason': 'dispute_client_wins',
+            'disputeId': disputeId,
+          },
+          SetOptions(merge: true),
+        );
+
+        final reversalRef =
+            firestore.collection(_transactionsCollection).doc();
+        tx.set(reversalRef, {
+          'driverId': driverId,
+          'type': 'ride_debit',
+          'status': 'completed',
+          'amount': -creditedAmount,
+          'commissionRestored': commissionDeducted,
+          'bookingId': bookingId,
+          if (creditData!['paymentMethod'] != null)
+            'paymentMethod': creditData['paymentMethod'],
+          'linkedTransactionId': creditDoc.id,
+          'disputeId': disputeId,
+          'timestamp': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'source': 'wallet_service',
+        });
+      });
+
+      return true;
+    } catch (e) {
+      debugPrint('WalletService debitDriverWalletForDispute: $e');
+      return false;
+    }
+  }
+}

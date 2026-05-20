@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -178,23 +179,27 @@ class _ClientHomePageState extends State<ClientHomePage>
   }
 
   Future<void> _goToReservation() async {
-    // Bloquer si une course est déjà en attente ou en cours
-    final clientPhoneE164 = await SessionService.getClientPhoneE164();
-    if (clientPhoneE164 != null) {
-      final active = await FirestoreService().getActiveClientBooking(clientPhoneE164);
-      if (active != null && active.bookingId != null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Vous avez déjà une course en attente ou en cours. Terminez-la ou annulez-la avant de réserver.'),
-              backgroundColor: AppTheme.primaryOrange,
-              duration: Duration(seconds: 3),
-            ),
-          );
+    try {
+      final clientPhoneE164 = await SessionService.getClientPhoneE164();
+      if (clientPhoneE164 != null) {
+        final active =
+            await FirestoreService().getActiveClientBooking(clientPhoneE164);
+        if (active != null && active.bookingId != null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Vous avez déjà une course en attente ou en cours. Terminez-la ou annulez-la avant de réserver.',
+                ),
+                backgroundColor: AppTheme.primaryOrange,
+                duration: Duration(seconds: 3),
+              ),
+            );
+          }
+          return;
         }
-        return;
       }
-    }
+    } catch (_) {}
 
     double? lat = _pickupLat;
     double? lng = _pickupLng;
@@ -228,14 +233,20 @@ class _ClientHomePageState extends State<ClientHomePage>
     }
 
     if (lat == null || lng == null) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Activez la localisation pour continuer.'),
-          backgroundColor: AppTheme.errorRed,
-        ),
-      );
-      return;
+      if (kIsWeb) {
+        lat = LocationService.fallbackLatitude;
+        lng = LocationService.fallbackLongitude;
+        address = 'Niamey — indiquez votre adresse de départ';
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Activez la localisation pour continuer.'),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+        return;
+      }
     }
 
     context.push('/reservation', extra: {

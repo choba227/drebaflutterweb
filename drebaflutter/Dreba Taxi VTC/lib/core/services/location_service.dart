@@ -9,6 +9,10 @@ import '../config/google_maps_config.dart';
 class LocationService {
   static const Duration _timeout = Duration(seconds: 5);
 
+  /// Centre Niamey — repli web si la géolocalisation est refusée ou indisponible.
+  static const double fallbackLatitude = 13.5127;
+  static const double fallbackLongitude = 2.1124;
+
   /// Cache de la dernière position utilisée (accueil, réservation, etc.) pour affichage immédiat au retour.
   static Position? _cachedPosition;
   static Position? get cachedPosition => _cachedPosition;

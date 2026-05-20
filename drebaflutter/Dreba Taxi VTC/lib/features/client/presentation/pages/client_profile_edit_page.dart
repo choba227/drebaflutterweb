@@ -13,6 +13,7 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/profile_completion_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
@@ -39,6 +40,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
   String? _profilePhotoUrl;
   bool _isLoading = false;
   bool _isSaving = false;
+  bool _namesAlreadyComplete = false;
   Timer? _autoSaveDebounce;
 
   @override
@@ -111,7 +113,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
             _profilePhotoUrl = client.profilePhotoUrl;
           } else {
             if (sessionName != null) {
-              final parts = sessionName.split(' ');
+              final parts = sessionName.trim().split(RegExp(r'\s+'));
               _firstNameController.text = parts.isNotEmpty ? parts[0] : '';
               _lastNameController.text =
                   parts.length > 1 ? parts.sublist(1).join(' ') : '';
@@ -122,6 +124,24 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
             _phoneController.text = phone8;
           }
         });
+
+        _namesAlreadyComplete = _firstNameController.text.trim().isNotEmpty &&
+            _lastNameController.text.trim().isNotEmpty;
+
+        final loaded = client ??
+            Client(
+              clientId: _clientId!,
+              phone: phone8,
+              firstName: _firstNameController.text.trim(),
+              lastName: _lastNameController.text.trim(),
+              pinHash: '',
+            );
+        if (widget.requiredCompletion &&
+            ProfileCompletionHelper.isClientProfileComplete(loaded)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) context.go('/hello/client');
+          });
+        }
       }
     } catch (e) {
       debugPrint('Erreur chargement données client: $e');
@@ -284,7 +304,9 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text(
-          'Modifier mon profil',
+          widget.requiredCompletion && _namesAlreadyComplete
+              ? 'Confirmez votre numéro'
+              : 'Modifier mon profil',
           style: GoogleFonts.poppins(
             fontWeight: FontWeight.w600,
             color: theme.colorScheme.onSurface,
@@ -323,7 +345,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Complétez votre profil : téléphone et nom complet sont requis.',
+                          'Vérifiez votre numéro de téléphone (8 chiffres). Vos prénom et nom sont déjà enregistrés si vous venez de vous inscrire.',
                           style: GoogleFonts.poppins(fontSize: 13, color: Theme.of(context).colorScheme.onSurface),
                         ),
                       ),
@@ -365,6 +387,7 @@ border: Border.all(color: theme.colorScheme.surface, width: 3),
                 ),
               ),
               const SizedBox(height: 32),
+              if (!widget.requiredCompletion || !_namesAlreadyComplete) ...[
               // Prénom
               Text(
                 'Prénom',
@@ -413,6 +436,7 @@ border: Border.all(color: theme.colorScheme.surface, width: 3),
                 style: GoogleFonts.poppins(),
               ),
               const SizedBox(height: 20),
+              ],
               // Email
               Text(
                 'Email',

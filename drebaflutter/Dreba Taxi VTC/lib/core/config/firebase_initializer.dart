@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
@@ -44,4 +45,13 @@ Future<void> initializeFirebaseApp() async {
   }
 
   await Firebase.initializeApp(options: options);
+
+  // Web : désactiver la persistance locale (réduit les erreurs INTERNAL ASSERTION du SDK JS).
+  if (kIsWeb) {
+    try {
+      await FirebaseFirestore.instance.setSettings(
+        const Settings(persistenceEnabled: false),
+      );
+    } catch (_) {}
+  }
 }

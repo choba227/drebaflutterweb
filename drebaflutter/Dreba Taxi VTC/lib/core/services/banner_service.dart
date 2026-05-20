@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 
 /// Bannière publicitaire contrôlée par l'admin.
 class AppBanner {
@@ -56,44 +56,71 @@ class AppBanner {
 /// Service des bannières publicitaires (collection appBanners).
 class BannerService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final Set<String> _countedViews = {};
+  final Set<String> _countedClicks = {};
 
-  Stream<List<AppBanner>> watchActiveBanners() {
-    return _firestore
+  List<AppBanner> _filterAndSort(Iterable<QueryDocumentSnapshot<Object?>> docs) {
+    final now = DateTime.now();
+    final list = docs
+        .map((doc) => AppBanner.fromFirestore(doc))
+        .where((b) {
+          if (b.startDate != null && now.isBefore(b.startDate!)) return false;
+          if (b.endDate != null && now.isAfter(b.endDate!)) return false;
+          return true;
+        })
+        .toList();
+    list.sort((a, b) => b.priority.compareTo(a.priority));
+    return list;
+  }
+
+  Future<List<AppBanner>> _fetchActiveBannersOnce() async {
+    final snap = await _firestore
+        .collection('appBanners')
+        .where('active', isEqualTo: true)
+        .limit(10)
+        .get();
+    return _filterAndSort(snap.docs);
+  }
+
+  /// Sur le web : lecture ponctuelle (évite le bug Firestore JS « Unexpected state »
+  /// quand updateDoc et snapshots() tournent en parallèle sur les mêmes docs).
+  Stream<List<AppBanner>> watchActiveBanners() async* {
+    if (kIsWeb) {
+      yield await _fetchActiveBannersOnce();
+      return;
+    }
+    yield* _firestore
         .collection('appBanners')
         .where('active', isEqualTo: true)
         .limit(10)
         .snapshots()
-        .map((snap) {
-      final now = DateTime.now();
-      final list = snap.docs
-          .map((doc) => AppBanner.fromFirestore(doc))
-          .where((b) {
-            if (b.startDate != null && now.isBefore(b.startDate!)) return false;
-            if (b.endDate != null && now.isAfter(b.endDate!)) return false;
-            return true;
-          })
-          .toList();
-      list.sort((a, b) => b.priority.compareTo(a.priority));
-      return list;
-    });
+        .map((snap) => _filterAndSort(snap.docs));
   }
 
   Future<void> incrementViews(String bannerId) async {
+    if (kIsWeb) return;
+    if (!_countedViews.add(bannerId)) return;
     try {
-      await _firestore.collection('appBanners').doc(bannerId).update({
-        'views': FieldValue.increment(1),
-      });
+      await _firestore.collection('appBanners').doc(bannerId).set(
+        {'views': FieldValue.increment(1)},
+        SetOptions(merge: true),
+      );
     } catch (e) {
+      _countedViews.remove(bannerId);
       debugPrint('BannerService incrementViews: $e');
     }
   }
 
   Future<void> incrementClicks(String bannerId) async {
+    if (kIsWeb) return;
+    if (!_countedClicks.add(bannerId)) return;
     try {
-      await _firestore.collection('appBanners').doc(bannerId).update({
-        'clicks': FieldValue.increment(1),
-      });
+      await _firestore.collection('appBanners').doc(bannerId).set(
+        {'clicks': FieldValue.increment(1)},
+        SetOptions(merge: true),
+      );
     } catch (e) {
+      _countedClicks.remove(bannerId);
       debugPrint('BannerService incrementClicks: $e');
     }
   }

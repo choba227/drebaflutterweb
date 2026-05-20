@@ -9,6 +9,7 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
+import '../../../../core/utils/profile_completion_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
 class ClientRegisterPage extends StatefulWidget {
@@ -75,8 +76,10 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
           // Sur le web : pas d'accès au compte, redirection vers l'accueil (téléchargement app / appel)
           if (kIsWeb) {
             context.go('/welcome');
-          } else {
+          } else if (ProfileCompletionHelper.isClientProfileComplete(client)) {
             context.pushReplacement('/hello/client');
+          } else {
+            context.pushReplacement('/client-profile-edit?required=1');
           }
         }
       }

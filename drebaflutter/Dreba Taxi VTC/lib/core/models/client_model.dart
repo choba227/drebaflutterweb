@@ -35,16 +35,41 @@ class Client {
     this.referralRewardsTotal = 0,
   });
 
+  static ({String firstName, String lastName}) _parseNameFields(
+    Map<String, dynamic> data,
+  ) {
+    var firstName = (data['firstName'] ?? '').toString().trim();
+    var lastName = (data['lastName'] ?? '').toString().trim();
+
+    if (firstName.isEmpty && lastName.isEmpty) {
+      final legacy = (data['name'] ?? data['fullName'] ?? data['displayName'] ?? '')
+          .toString()
+          .trim();
+      if (legacy.isNotEmpty) {
+        final parts = legacy.split(RegExp(r'\s+'));
+        firstName = parts.first;
+        lastName = parts.length > 1 ? parts.sublist(1).join(' ') : '';
+      }
+    } else if (lastName.isEmpty && firstName.contains(' ')) {
+      final parts = firstName.split(RegExp(r'\s+'));
+      firstName = parts.first;
+      lastName = parts.length > 1 ? parts.sublist(1).join(' ') : '';
+    }
+
+    return (firstName: firstName, lastName: lastName);
+  }
+
   factory Client.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>? ?? {};
     final fallbackId = doc.id.isNotEmpty ? doc.id : 'client_${doc.id}';
     final rawClientId = data['clientId']?.toString().trim();
     final clientId = (rawClientId != null && rawClientId.isNotEmpty) ? rawClientId : fallbackId;
+    final names = _parseNameFields(data);
     return Client(
       clientId: clientId,
       phone: data['phone']?.toString() ?? '',
-      firstName: data['firstName']?.toString() ?? '',
-      lastName: data['lastName']?.toString() ?? '',
+      firstName: names.firstName,
+      lastName: names.lastName,
       email: data['email']?.toString(),
       pinHash: data['pinHash']?.toString() ?? '',
       profilePhotoUrl: data['profilePhotoUrl']?.toString() ?? data['profilePhoto']?.toString(),

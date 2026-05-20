@@ -359,10 +359,17 @@ class FirebaseAuthService {
       return null;
     }
     final client = Client.fromFirestore(doc);
-    await _firestore.collection('clients').doc(phone).update({
-      'firebaseUid': user.uid,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    try {
+      await _firestore.collection('clients').doc(phone).set(
+        {
+          'firebaseUid': user.uid,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    } catch (_) {
+      // Ne pas bloquer la connexion si la mise à jour uid échoue (ex. web Firestore instable).
+    }
     return client;
   }
 

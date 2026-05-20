@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -140,41 +141,66 @@ class _ClientNewHomePageState extends State<ClientNewHomePage>
         ..take(3);
 
   Future<void> _goToReservation() async {
-    final phone = await SessionService.getClientPhoneE164();
-    if (phone != null) {
-      final active = await _firestore.getActiveClientBooking(phone);
-      if (active != null && active.bookingId != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Vous avez déjà une course en attente ou en cours. Terminez-la ou annulez-la avant de réserver.',
+    try {
+      final phone = await SessionService.getClientPhoneE164();
+      if (phone != null) {
+        final active = await _firestore.getActiveClientBooking(phone);
+        if (active != null && active.bookingId != null && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Vous avez déjà une course en attente ou en cours. Terminez-la ou annulez-la avant de réserver.',
+              ),
+              backgroundColor: AppTheme.primaryOrange,
+              duration: Duration(seconds: 3),
             ),
-            backgroundColor: AppTheme.primaryOrange,
-            duration: Duration(seconds: 3),
-          ),
-        );
+          );
+          return;
+        }
+      }
+    } catch (_) {
+      // Ne pas bloquer la réservation si Firestore est temporairement instable (web).
+    }
+
+    double? lat;
+    double? lng;
+    String address = 'Ma position';
+    try {
+      final pos = LocationService.cachedPosition ??
+          await LocationService.getLastKnownPosition() ??
+          await LocationService.getCurrentPosition();
+      lat = pos?.latitude;
+      lng = pos?.longitude;
+    } catch (_) {}
+
+    if (lat == null || lng == null) {
+      if (kIsWeb) {
+        lat = LocationService.fallbackLatitude;
+        lng = LocationService.fallbackLongitude;
+        address = 'Niamey — indiquez votre adresse de départ';
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Localisation non disponible : saisissez votre point de départ sur la carte.',
+              ),
+              duration: Duration(seconds: 4),
+            ),
+          );
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Activez la localisation pour continuer.'),
+              backgroundColor: AppTheme.errorRed,
+            ),
+          );
+        }
         return;
       }
     }
-    // Optimisation UX: ne pas bloquer l'ouverture de la page sur le géocodage inverse.
-    // La navigation/matching utilisent les coordonnées; l'adresse texte peut être raffinée ensuite.
-    final pos = LocationService.cachedPosition ??
-        await LocationService.getLastKnownPosition() ??
-        await LocationService.getCurrentPosition();
-    final lat = pos?.latitude;
-    final lng = pos?.longitude;
-    const address = 'Ma position';
-    if (lat == null || lng == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Activez la localisation pour continuer.'),
-            backgroundColor: AppTheme.errorRed,
-          ),
-        );
-      }
-      return;
-    }
+
     widget.onReserveRide?.call();
     if (mounted) {
       context.push('/reservation', extra: {

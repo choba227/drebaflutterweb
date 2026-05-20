@@ -7,7 +7,7 @@ class RideInvoice {
   final String? clientId;
   final String? clientPhone;
   final String? driverId;
-  final String rideMode; // normal, solo
+  final String rideMode; // solo
 
   // Détails tarifaires
   final double baseFare;
@@ -39,7 +39,7 @@ class RideInvoice {
     this.clientId,
     this.clientPhone,
     this.driverId,
-    this.rideMode = 'normal',
+    this.rideMode = 'solo',
     required this.baseFare,
     required this.distanceKm,
     required this.durationMinutes,

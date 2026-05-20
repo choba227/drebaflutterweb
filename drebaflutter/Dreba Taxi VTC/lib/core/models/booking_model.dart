@@ -19,8 +19,8 @@ class Booking {
   final Map<String, dynamic>? clientLocation;
   final String? serviceType; // simple, standard, vip
   final String? taxiCategory;
-  final String? rideMode; // normal, solo
-  final int? seatsRequested; // nombre de places demandées (1-4)
+  final String? rideMode; // solo
+  final int? seatsRequested; // toujours 1 (compatibilité historique)
   final String? paymentMethod; // nita, amana, cash
   final String? paymentTiming; // now, after
   final double? estimatedPrice;

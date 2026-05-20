@@ -1642,9 +1642,7 @@ class _DriverWalletDetailsPageState extends State<DriverWalletDetailsPage> {
   }
 
   String _rideModeLabel(String? mode) {
-    final normalized = (mode ?? '').trim().toLowerCase();
-    if (normalized == 'solo' || normalized == 'seul') return 'Mode seul';
-    return 'Mode normal';
+    return 'Mode seul';
   }
 
   /// Badge pour paiement en attente avec bouton de confirmation

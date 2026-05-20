@@ -114,9 +114,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   final _passengerNameController = TextEditingController();
   final _passengerPhoneController = TextEditingController();
 
-  // Mode de course (étape 2)
-  String _rideMode = 'normal'; // normal, solo
-  int _seatsRequested = 1; // 1..4 (mode normal)
+  // Mode de course (étape 2) : mode seul uniquement.
+  String _rideMode = 'solo';
+  int _seatsRequested = 1;
   static const int _maxSeatsNormal = 4;
 
   // Options et confirmation (étape 3)
@@ -132,7 +132,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _isCalculatingRoute = false;
   String? _estimationError;
 
-  bool get _isSoloMode => _rideMode == 'solo';
+  bool get _isSoloMode => true;
 
   /// Médiane orange pickup → destination (étape 1)
   Set<Polyline> _routePolylines = {};
@@ -1092,12 +1092,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Future<void> _setRideMode(String mode) async {
-    if (_rideMode == mode) return;
+    if (_rideMode == 'solo') return;
     setState(() {
-      _rideMode = mode;
-      if (_rideMode == 'solo') {
-        _seatsRequested = 1;
-      }
+      _rideMode = 'solo';
+      _seatsRequested = 1;
     });
     await _calculateRouteAndPrice();
   }
@@ -1141,7 +1139,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         distanceKm: distanceKm,
         durationMinutes: durationMinutes,
         serviceCategory: _taxiCategory,
-        rideMode: _rideMode,
+        rideMode: 'solo',
         isAirportTrip: PricingService.isAirportRideFromAddresses(
           pickupAddress: _pickupAddress,
           destinationAddress: _destinationAddress,
@@ -1252,8 +1250,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               ? 'STANDARD'
               : 'VIP',
       taxiCategory: _taxiCategory,
-      rideMode: _rideMode,
-      seatsRequested: _isSoloMode ? 1 : _seatsRequested,
+      rideMode: 'solo',
+      seatsRequested: 1,
       paymentMethod: _paymentMethod,
       paymentTiming: _paymentTiming,
       estimatedPrice: _estimatedPrice,
@@ -2628,117 +2626,21 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   SizedBox(height: sp),
                   Container(
-                    padding: const EdgeInsets.all(4),
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: isDark
                           ? AppTheme.darkSurfaceContainer
                           : AppTheme.grey100,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _step3ModeChip(
-                            label: 'Mode Normal (Partagé)',
-                            selected: _rideMode == 'normal',
-                            onTap: () => _setRideMode('normal'),
-                          ),
-                        ),
-                        Expanded(
-                          child: _step3ModeChip(
-                            label: 'Mode Seul (Privé)',
-                            selected: _rideMode == 'solo',
-                            onTap: () => _setRideMode('solo'),
-                          ),
-                        ),
-                      ],
+                    child: _step3ModeChip(
+                      label: 'Mode Seul (Privé)',
+                      selected: true,
+                      onTap: () {},
                     ),
                   ),
-                  if (!_isSoloMode) ...[
-                    SizedBox(height: sp * 1.2),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryOrange.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.group,
-                            color: AppTheme.primaryOrange,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Nombre de places',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: theme.colorScheme.onSurface,
-                                ),
-                              ),
-                              Text(
-                                'Max $_maxSeatsNormal passagers',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  color: subtitleColor,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? AppTheme.darkSurfaceContainer
-                                : AppTheme.grey50,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: panelBorder),
-                          ),
-                          child: Row(
-                            children: [
-                              _seatAdjustButton(
-                                icon: Icons.remove,
-                                onTap: _seatsRequested > 1
-                                    ? () async {
-                                        setState(() => _seatsRequested--);
-                                        await _calculateRouteAndPrice();
-                                      }
-                                    : null,
-                              ),
-                              SizedBox(width: sp),
-                              Text(
-                                '$_seatsRequested',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              SizedBox(width: sp),
-                              _seatAdjustButton(
-                                icon: Icons.add,
-                                onTap: _seatsRequested < _maxSeatsNormal
-                                    ? () async {
-                                        setState(() => _seatsRequested++);
-                                        await _calculateRouteAndPrice();
-                                      }
-                                    : null,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: sp),
-                    _buildStep3PassengerBubbles(),
-                  ],
+                  SizedBox(height: sp),
+                  _buildStep3PassengerBubbles(),
                   SizedBox(height: sp * 1.2),
                   Container(
                     padding: const EdgeInsets.all(14),
@@ -2929,7 +2831,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         child: _step4DetailCard(
                           icon: Icons.person,
                           label: 'Mode',
-                          value: _isSoloMode ? 'Seul' : 'Normal',
+                          value: 'Seul',
                           cardBg: cardBg,
                           borderColor: borderColor,
                         ),
@@ -2949,7 +2851,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         child: _step4DetailCard(
                           icon: Icons.group,
                           label: 'Passagers',
-                          value: '${_isSoloMode ? 1 : _seatsRequested} Siège',
+                          value: '1 Siège',
                           cardBg: cardBg,
                           borderColor: borderColor,
                         ),
@@ -3501,29 +3403,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   SizedBox(height: sp * 1.1),
                   _buildRideModeLargeCard(
-                    mode: 'normal',
-                    title: 'Mode normal',
-                    subtitle: 'Car-sharing, jusqu’à 4 places',
-                    details:
-                        'Barème actuel appliqué • idéal pour trajet économique',
-                    icon: Icons.groups_rounded,
-                  ),
-                  SizedBox(height: sp),
-                  _buildRideModeLargeCard(
                     mode: 'solo',
                     title: 'Mode seul',
                     subtitle: 'Véhicule privatisé',
                     details: 'Prix normal x3 • Nuit 00h-05h +30%',
                     icon: Icons.person_pin_circle_outlined,
                   ),
-                  if (!_isSoloMode) ...[
-                    SizedBox(height: sp * 1.1),
-                    _buildSeatSelectorCard(
-                      compact: false,
-                      title: 'Nombre de places',
-                      subtitle: 'Vous pouvez réserver de 1 à 4 places.',
-                    ),
-                  ],
                   SizedBox(height: sp * 1.1),
                   _buildTripSummaryCard(),
                   SizedBox(height: sp),
@@ -3692,18 +3577,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 isDark: isDark,
               ),
               _buildInfoBadge(
-                icon: _isSoloMode
-                    ? Icons.person_outline
-                    : Icons.groups_2_outlined,
-                label: _isSoloMode ? 'Mode seul' : 'Mode normal',
+                icon: Icons.person_outline,
+                label: 'Mode seul',
                 isDark: isDark,
               ),
-              if (!_isSoloMode)
-                _buildInfoBadge(
-                  icon: Icons.event_seat_outlined,
-                  label: '$_seatsRequested place(s)',
-                  isDark: isDark,
-                ),
+              _buildInfoBadge(
+                icon: Icons.event_seat_outlined,
+                label: '1 place',
+                isDark: isDark,
+              ),
             ],
           ),
         ],
@@ -4284,36 +4166,21 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             runSpacing: 8,
             children: [
               ChoiceChip(
-                label: const Text('Normal'),
-                selected: _rideMode == 'normal',
-                selectedColor: AppTheme.primaryOrange.withOpacity(0.18),
-                onSelected: (_) => _setRideMode('normal'),
-              ),
-              ChoiceChip(
                 label: const Text('Seul'),
-                selected: _rideMode == 'solo',
+                selected: true,
                 selectedColor: AppTheme.primaryOrange.withOpacity(0.18),
-                onSelected: (_) => _setRideMode('solo'),
+                onSelected: (_) {},
               ),
             ],
           ),
-          if (!_isSoloMode) ...[
-            const SizedBox(height: 8),
-            _buildSeatSelectorCard(
-              compact: true,
-              title: 'Places',
-              subtitle: '$_seatsRequested/$_maxSeatsNormal',
+          const SizedBox(height: 6),
+          Text(
+            'Mode seul activé: véhicule privatisé (1 place)',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              color: secondaryColor,
             ),
-          ] else ...[
-            const SizedBox(height: 6),
-            Text(
-              'Mode seul activé: véhicule privatisé',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                color: secondaryColor,
-              ),
-            ),
-          ],
+          ),
         ],
       ),
     );
@@ -4643,13 +4510,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       children: [
                         _buildSummaryTag(
                           icon: Icons.tune,
-                          label: _isSoloMode ? 'Mode seul' : 'Mode normal',
+                          label: 'Mode seul',
                         ),
-                        if (!_isSoloMode)
-                          _buildSummaryTag(
-                            icon: Icons.event_seat_outlined,
-                            label: '$_seatsRequested place(s)',
-                          ),
+                        _buildSummaryTag(
+                          icon: Icons.event_seat_outlined,
+                          label: '1 place',
+                        ),
                       ],
                     ),
                     const SizedBox(height: 14),

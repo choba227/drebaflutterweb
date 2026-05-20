@@ -923,9 +923,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   String _rideModeLabel(String? mode) {
-    final normalized = (mode ?? '').trim().toLowerCase();
-    if (normalized == 'solo' || normalized == 'seul') return 'Mode seul';
-    return 'Mode normal';
+    return 'Mode seul';
   }
 
   String _getEmptyHistoryMessage(String filter) {

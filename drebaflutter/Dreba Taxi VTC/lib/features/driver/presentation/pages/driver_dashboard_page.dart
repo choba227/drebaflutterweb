@@ -763,9 +763,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   }
 
   String _rideModeLabel(String? mode) {
-    final normalized = (mode ?? '').trim().toLowerCase();
-    if (normalized == 'solo' || normalized == 'seul') return 'Mode seul';
-    return 'Mode normal';
+    return 'Mode seul';
   }
 
   String _paymentLabel(String? p) {
@@ -3664,9 +3662,7 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
   }
 
   String _rideModeLabel(String? mode) {
-    final normalized = (mode ?? '').trim().toLowerCase();
-    if (normalized == 'solo' || normalized == 'seul') return 'Mode seul';
-    return 'Mode normal';
+    return 'Mode seul';
   }
 
   String _paymentLabel(String? p) {

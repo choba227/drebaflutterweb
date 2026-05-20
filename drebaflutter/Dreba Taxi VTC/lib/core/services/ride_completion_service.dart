@@ -58,7 +58,7 @@ class RideCompletionService {
       distanceKm: actualDistanceKm,
       durationMinutes: actualDurationMinutes,
       serviceCategory: serviceCategory,
-      rideMode: booking.rideMode ?? 'normal',
+      rideMode: booking.rideMode ?? 'solo',
       isAirportTrip: PricingService.isAirportRideFromAddresses(
         pickupAddress: booking.pickupAddress,
         destinationAddress: booking.destinationAddress,
@@ -82,7 +82,7 @@ class RideCompletionService {
       clientId: booking.clientId,
       clientPhone: booking.clientPhone,
       driverId: booking.driverId,
-      rideMode: booking.rideMode ?? 'normal',
+      rideMode: booking.rideMode ?? 'solo',
       baseFare: priceResult.baseFare,
       distanceKm: actualDistanceKm,
       durationMinutes: actualDurationMinutes,

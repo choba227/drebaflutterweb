@@ -5,17 +5,13 @@ import '../models/pricing_config_model.dart';
 import '../utils/price_rounding_helper.dart';
 
 /// Service de tarification DREBA.
-/// Barème:
-/// - Mode normal:
-///   - Simple: 300 + 100/km
-///   - Standard: 500 + 200/km
-///   - VIP: 1000 + 500/km
-/// - Mode solo:
-///   - Prix mode normal x3 (simple/standard/vip)
+/// Barème (mode seul uniquement):
+/// - Simple: 900 + 300/km
+/// - Standard: 1500 + 600/km
+/// - VIP: 3000 + 1500/km
 /// Distance facturée: palier 0.5 km, minimum 1 km (ex: 1.2 => 1.5, 1.51 => 2.0)
 /// Majorations:
-/// - Normal nuit (00h-06h): +20%
-/// - Solo nuit (00h-05h): +30%
+/// - Nuit (00h-05h): +30%
 /// - Aéroport: +1000 FCFA
 /// Commission: 20% (5% impôts/police, 15% DREBA)
 /// Mode promo manipulable par l'admin.
@@ -23,7 +19,6 @@ class PricingService {
   static const String _pricingDocPath = 'appSettings/pricing';
   static const double _minimumBillableKm = 1.0;
   static const double _billableKmStep = 0.5;
-  static const double _nightSurchargeNormalPercent = 20.0;
   static const double _nightSurchargeSoloPercent = 30.0;
   static const double _soloMultiplier = 3.0;
   static const double _airportSurcharge = 1000.0;
@@ -55,14 +50,9 @@ class PricingService {
     _cacheTime = null;
   }
 
-  static bool _isNightWindow(DateTime dateTime, {required bool isSoloMode}) {
+  static bool _isNightWindow(DateTime dateTime) {
     final hour = dateTime.hour;
-    return hour >= 0 && hour < (isSoloMode ? 5 : 6);
-  }
-
-  static bool _isSoloMode(String rideMode) {
-    final mode = rideMode.trim().toLowerCase();
-    return mode == 'solo' || mode == 'seul';
+    return hour >= 0 && hour < 5;
   }
 
   /// Détection simple d'un trajet aéroport via les adresses.
@@ -106,7 +96,7 @@ class PricingService {
   /// [distanceKm] distance réelle en km
   /// [durationMinutes] conservé pour compatibilité (non facturé)
   /// [serviceCategory] simple/standard/vip
-  /// [rideMode] normal/solo
+  /// [rideMode] conservé pour compatibilité historique (toujours solo)
   /// [isAirportTrip] applique +1000 FCFA
   /// [rideDateTime] utilisé pour la majoration nuit (normal 00h-06h, solo 00h-05h)
   static Future<RidePriceResult> calculatePrice({
@@ -117,9 +107,10 @@ class PricingService {
     bool isAirportTrip = false,
     DateTime? rideDateTime,
   }) async {
+    // Paramètre conservé pour rétrocompatibilité des appels existants.
+    final _ = rideMode;
     final config = await getPricingConfig();
-    final isSoloMode = _isSoloMode(rideMode);
-    final modeMultiplier = isSoloMode ? _soloMultiplier : 1.0;
+    final modeMultiplier = _soloMultiplier;
     final baseFare = _baseFareForCategory(serviceCategory) * modeMultiplier;
     final pricePerKm = _pricePerKmForCategory(serviceCategory) * modeMultiplier;
     final billableDistanceKm = _billableDistanceKm(distanceKm);
@@ -128,10 +119,8 @@ class PricingService {
     double subtotal = baseFare + distanceAmount;
 
     final dateToUse = rideDateTime ?? DateTime.now();
-    final nightSurchargePercent =
-        isSoloMode ? _nightSurchargeSoloPercent : _nightSurchargeNormalPercent;
-    if (_isNightWindow(dateToUse, isSoloMode: isSoloMode)) {
-      subtotal = subtotal * (1 + (nightSurchargePercent / 100));
+    if (_isNightWindow(dateToUse)) {
+      subtotal = subtotal * (1 + (_nightSurchargeSoloPercent / 100));
     }
     if (isAirportTrip) {
       subtotal += _airportSurcharge;

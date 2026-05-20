@@ -103,7 +103,7 @@ class PricingService {
     required double distanceKm,
     required int durationMinutes,
     String serviceCategory = 'standard',
-    String rideMode = 'normal',
+    String rideMode = 'solo',
     bool isAirportTrip = false,
     DateTime? rideDateTime,
   }) async {

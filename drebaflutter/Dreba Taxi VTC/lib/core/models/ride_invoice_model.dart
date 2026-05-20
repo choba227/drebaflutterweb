@@ -87,7 +87,11 @@ class RideInvoice {
   static String _normalizeRideMode(dynamic value) {
     final raw = (value ?? '').toString().trim().toLowerCase();
     if (raw == 'solo' || raw == 'seul') return 'solo';
-    return 'normal';
+    // Anciennes réservations (normal / partagé) : affichage et factures en mode seul.
+    if (raw.isEmpty || raw == 'normal' || raw == 'partage' || raw == 'shared') {
+      return 'solo';
+    }
+    return 'solo';
   }
 
   factory RideInvoice.fromFirestore(DocumentSnapshot doc) {

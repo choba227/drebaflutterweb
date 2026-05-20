@@ -849,14 +849,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                       ),
                       const SizedBox(height: 14),
                       FilledButton.icon(
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content:
-                                  Text('Partage de trajet disponible bientôt.'),
-                            ),
-                          );
-                        },
+                        onPressed: _shareCurrentRide,
                         style: FilledButton.styleFrom(
                           backgroundColor: AppTheme.primaryOrange,
                           foregroundColor: AppTheme.primaryBlack,

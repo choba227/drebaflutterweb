@@ -4011,7 +4011,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           ),
           const SizedBox(height: 6),
           Text(
-            'Modifiez rapidement le mode et le nombre de places avant confirmation.',
+            'Mode seul : véhicule privatisé pour votre trajet.',
             style: GoogleFonts.poppins(
               fontSize: 12,
               fontWeight: FontWeight.w500,

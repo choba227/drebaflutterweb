@@ -67,6 +67,8 @@ class FirestoreService {
       final referenceCode = 'N°$n-$ddMmYy';
       final data = booking.toFirestore(isUpdate: false);
       data['referenceCode'] = referenceCode;
+      data['rideMode'] = 'solo';
+      data['seatsRequested'] = 1;
       tx.set(refBooking, data);
     });
 

@@ -114,10 +114,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   final _passengerNameController = TextEditingController();
   final _passengerPhoneController = TextEditingController();
 
-  // Mode de course (étape 2) : mode seul uniquement.
-  String _rideMode = 'solo';
   int _seatsRequested = 1;
-  static const int _maxSeatsNormal = 4;
 
   // Options et confirmation (étape 3)
   String _taxiCategory = 'simple'; // simple, standard, vip
@@ -131,8 +128,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _isSubmitting = false;
   bool _isCalculatingRoute = false;
   String? _estimationError;
-
-  bool get _isSoloMode => true;
 
   /// Médiane orange pickup → destination (étape 1)
   Set<Polyline> _routePolylines = {};
@@ -1091,15 +1086,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
-  Future<void> _setRideMode(String mode) async {
-    if (_rideMode == 'solo') return;
-    setState(() {
-      _rideMode = 'solo';
-      _seatsRequested = 1;
-    });
-    await _calculateRouteAndPrice();
-  }
-
   Future<void> _calculateRouteAndPrice() async {
     if (_pickupLocation == null || _destinationLocation == null) return;
     final startLat = _pickupLocation!.latitude;
@@ -1311,14 +1297,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _step == 1
               ? 'Où allez-vous ?'
               : _step == 2
-                  ? (_useReservationStep2Refonte
-                      ? 'Ir ma koy no?'
-                      : 'Choix du mode')
+                  ? 'Ir ma koy no?'
                   : _step == 3
                       ? 'Confirmation du trajet'
-                      : (_useReservationStep2Refonte
-                          ? 'Confirmation de commande'
-                          : 'Options et confirmation'),
+                      : 'Confirmation de commande',
           style: GoogleFonts.poppins(
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -1343,13 +1325,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       body: _step == 1
           ? _buildStep1()
           : _step == 2
-              ? (_useReservationStep2Refonte
-                  ? _buildStep2Refonte()
-                  : _buildStep2RideMode())
+              ? _buildStep2Refonte()
               : _step == 3
-                  ? (_useReservationStep2Refonte
-                      ? _buildStep3RouteConfirmation()
-                      : _buildStep3())
+                  ? _buildStep3RouteConfirmation()
                   : _buildStep4FinalConfirmation(),
     );
   }
@@ -2588,7 +2566,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       children: [
         SizedBox(
           height: MediaQuery.of(context).size.height * 0.42,
-          child: _buildSharedTripMap(),
+          child: _buildConfirmationTripMap(),
         ),
         Expanded(
           child: Container(
@@ -2624,24 +2602,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       ),
                     ),
                   ),
-                  SizedBox(height: sp),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? AppTheme.darkSurfaceContainer
-                          : AppTheme.grey100,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: _step3ModeChip(
-                      label: 'Mode Seul (Privé)',
-                      selected: true,
-                      onTap: () {},
-                    ),
-                  ),
-                  SizedBox(height: sp),
-                  _buildStep3PassengerBubbles(),
-                  SizedBox(height: sp * 1.2),
+                  if (_rideFor == 'other') ...[
+                    SizedBox(height: sp),
+                    _buildStep3PassengerBubbles(),
+                    SizedBox(height: sp * 1.2),
+                  ] else
+                    SizedBox(height: sp),
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -2785,7 +2751,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               borderRadius: BorderRadius.circular(14),
               child: SizedBox(
                 height: 165,
-                child: _buildSharedTripMap(),
+                child: _buildConfirmationTripMap(),
               ),
             ),
           ),
@@ -2829,16 +2795,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     children: [
                       Expanded(
                         child: _step4DetailCard(
-                          icon: Icons.person,
-                          label: 'Mode',
-                          value: 'Seul',
-                          cardBg: cardBg,
-                          borderColor: borderColor,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _step4DetailCard(
                           icon: Icons.directions_car,
                           label: 'Catégorie',
                           value: _taxiCategory.toUpperCase(),
@@ -2849,9 +2805,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       const SizedBox(width: 8),
                       Expanded(
                         child: _step4DetailCard(
-                          icon: Icons.group,
-                          label: 'Passagers',
-                          value: '1 Siège',
+                          icon: Icons.payments_outlined,
+                          label: 'Paiement',
+                          value: _paymentMethod == 'wallet'
+                              ? 'Portefeuille'
+                              : _paymentMethod == 'cash'
+                                  ? 'Espèces'
+                                  : _paymentMethod,
                           cardBg: cardBg,
                           borderColor: borderColor,
                         ),
@@ -3026,19 +2986,19 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
-  Widget _buildSharedTripMap() {
+  Widget _buildConfirmationTripMap() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     return Stack(
       fit: StackFit.expand,
       children: [
         GoogleMap(
-          key: const ValueKey('reservation_shared_map'),
+          key: const ValueKey('reservation_confirmation_map'),
           initialCameraPosition: CameraPosition(
             target: _destinationLocation ?? _centerDestination,
             zoom: 13.0,
           ),
-          markers: _buildSharedTripMarkers(),
+          markers: _buildConfirmationTripMarkers(),
           polylines: _routePolylines,
           minMaxZoomPreference: const MinMaxZoomPreference(10, 19),
           cameraTargetBounds: CameraTargetBounds(MapBounds.niamey),
@@ -3056,14 +3016,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               : (_isWeakConnection ? GoogleMapsConfig.mapStyleEconomy : null),
           onMapCreated: (ctrl) async {
             if (!_mapCompleter.isCompleted) _mapCompleter.complete(ctrl);
-            await _fitSharedMapToTrip(ctrl);
+            await _fitConfirmationMapToTrip(ctrl);
           },
         ),
       ],
     );
   }
 
-  Future<void> _fitSharedMapToTrip(GoogleMapController controller) async {
+  Future<void> _fitConfirmationMapToTrip(GoogleMapController controller) async {
     if (_pickupLocation == null || _destinationLocation == null) return;
     final pickup = _pickupLocation!;
     final destination = _destinationLocation!;
@@ -3108,141 +3068,51 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
-  Set<Marker> _buildSharedTripMarkers() {
+  Set<Marker> _buildConfirmationTripMarkers() {
     final markers = <Marker>{};
     if (_pickupLocation != null) {
       markers.add(MapUberStyleHelper.pickupMarker(
-        id: const MarkerId('pickup_shared'),
+        id: const MarkerId('pickup_confirmation'),
         position: _pickupLocation!,
       ));
     }
     if (_destinationLocation != null) {
       markers.add(MapUberStyleHelper.destinationMarker(
-        id: const MarkerId('destination_shared'),
+        id: const MarkerId('destination_confirmation'),
         position: _destinationLocation!,
       ));
     }
     return markers;
   }
 
-  Widget _step3ModeChip({
-    required String label,
-    required bool selected,
-    required Future<void> Function() onTap,
-  }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return InkWell(
-      onTap: () async {
-        HapticFeedbackHelper.selection();
-        await onTap();
-      },
-      borderRadius: BorderRadius.circular(10),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        height: 40,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected
-              ? (isDark ? AppTheme.darkCard : Colors.white)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: GoogleFonts.poppins(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: selected
-                ? AppTheme.primaryOrange
-                : (isDark ? AppTheme.darkTextSecondary : AppTheme.grey600),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _seatAdjustButton({
-    required IconData icon,
-    required Future<void> Function()? onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap == null
-            ? null
-            : () async {
-                HapticFeedbackHelper.light();
-                await onTap();
-              },
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: onTap == null
-                ? AppTheme.grey200
-                : AppTheme.primaryOrange.withOpacity(0.15),
-          ),
-          child: Icon(icon, size: 16, color: AppTheme.primaryOrange),
-        ),
-      ),
-    );
-  }
-
   Widget _buildStep3PassengerBubbles() {
-    final names = <String>[];
-    if (_clientName.trim().isNotEmpty) names.add(_clientName.trim());
-    if (_rideFor == 'other' &&
-        _passengerNameController.text.trim().isNotEmpty) {
-      names.add(_passengerNameController.text.trim());
-    }
-    final target = _seatsRequested.clamp(1, _maxSeatsNormal);
-    while (names.length < target) {
-      names.add('Passager ${names.length + 1}');
-    }
-    final onboard = names.take(target).toList();
+    final name = _passengerNameController.text.trim();
+    if (name.isEmpty) return const SizedBox.shrink();
+    final initial =
+        name.isNotEmpty ? name.substring(0, 1).toUpperCase() : '?';
     return Row(
       children: [
-        Expanded(
-          child: SizedBox(
-            height: 32,
-            child: Stack(
-              children: [
-                for (int i = 0; i < onboard.length && i < 4; i++)
-                  Positioned(
-                    left: i * 20,
-                    child: CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Colors.white,
-                      child: CircleAvatar(
-                        radius: 14,
-                        backgroundColor:
-                            AppTheme.primaryOrange.withOpacity(0.25),
-                        child: Text(
-                          onboard[i].trim().isNotEmpty
-                              ? onboard[i].trim().substring(0, 1).toUpperCase()
-                              : '?',
-                          style: GoogleFonts.poppins(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.primaryBlack,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+        CircleAvatar(
+          radius: 16,
+          backgroundColor: AppTheme.primaryOrange.withOpacity(0.25),
+          child: Text(
+            initial,
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.primaryBlack,
             ),
           ),
         ),
-        Text(
-          '${onboard.length} déjà à bord',
-          style: GoogleFonts.poppins(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: AppTheme.grey500,
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            'Course pour $name',
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.grey700,
+            ),
           ),
         ),
       ],
@@ -3361,937 +3231,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
-  Widget _buildStep2RideMode() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final isVerySmall = ResponsiveHelper.isVerySmallScreen(context);
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final vp = ResponsiveHelper.verticalPadding(context);
-    final sp = ResponsiveHelper.spacing(context);
-    final mediaQuery = MediaQuery.of(context);
-    final bottomInset = mediaQuery.padding.bottom;
-    final keyboardInset = mediaQuery.viewInsets.bottom;
-    final dashboardBottomOffset = widget.embeddedInDashboard
-        ? ResponsiveHelper.bottomNavHeight(context) +
-            ResponsiveHelper.bottomNavPadding(context).vertical +
-            sp
-        : 0.0;
-
-    return SafeArea(
-      top: false,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              hp,
-              vp * 1.2,
-              hp,
-              bottomInset + keyboardInset + dashboardBottomOffset + vp * 1.2,
-            ),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildStep2HeroCard(
-                    isDark: isDark,
-                    secondaryColor: secondaryColor,
-                  ),
-                  SizedBox(height: sp * 1.1),
-                  _buildRideModeLargeCard(
-                    mode: 'solo',
-                    title: 'Mode seul',
-                    subtitle: 'Véhicule privatisé',
-                    details: 'Prix normal x3 • Nuit 00h-05h +30%',
-                    icon: Icons.person_pin_circle_outlined,
-                  ),
-                  SizedBox(height: sp * 1.1),
-                  _buildTripSummaryCard(),
-                  SizedBox(height: sp),
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: 14, vertical: isVerySmall ? 12 : 14),
-                    decoration: BoxDecoration(
-                      color: cardBg,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: borderColor),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Estimation actuelle',
-                          style: GoogleFonts.poppins(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: theme.colorScheme.onSurface,
-                          ),
-                        ),
-                        Flexible(
-                          child: Text(
-                            _estimatedPrice != null
-                                ? '${_estimatedPrice!.toStringAsFixed(0)} FCFA'
-                                : (_estimationError ?? '—'),
-                            textAlign: TextAlign.end,
-                            style: GoogleFonts.poppins(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: _estimatedPrice != null
-                                  ? AppTheme.primaryOrange
-                                  : secondaryColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(height: sp * 1.1),
-                  SizedBox(
-                    height: ResponsiveHelper.primaryButtonHeight(context),
-                    child: ElevatedButton(
-                      onPressed: _isCalculatingRoute
-                          ? null
-                          : () {
-                              HapticFeedbackHelper.medium();
-                              _goToStep3();
-                            },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryOrange,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: _isCalculatingRoute
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor:
-                                    AlwaysStoppedAnimation<Color>(Colors.white),
-                              ),
-                            )
-                          : Text(
-                              'Continuer vers la confirmation',
-                              style: GoogleFonts.poppins(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildStep2HeroCard({
-    required bool isDark,
-    required Color secondaryColor,
-  }) {
-    final baseGradient = isDark
-        ? const [Color(0xFF2D1B0E), Color(0xFF1C1712)]
-        : const [Color(0xFFFFF4EA), Color(0xFFFFFAF4)];
-    final iconBg = isDark
-        ? AppTheme.primaryOrange.withOpacity(0.18)
-        : AppTheme.primaryOrange.withOpacity(0.12);
-    final titleColor = isDark ? Colors.white : AppTheme.primaryBlack;
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: baseGradient,
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppTheme.primaryOrange.withOpacity(isDark ? 0.45 : 0.22),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.tune_rounded,
-                  color: AppTheme.primaryOrange,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Personnalisez votre trajet',
-                      style: GoogleFonts.poppins(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: titleColor,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Choisissez le mode idéal et ajustez vos places en quelques secondes.',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: secondaryColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _buildInfoBadge(
-                icon: Icons.flag_outlined,
-                label: 'Étape 2/3',
-                isDark: isDark,
-              ),
-              _buildInfoBadge(
-                icon: Icons.person_outline,
-                label: 'Mode seul',
-                isDark: isDark,
-              ),
-              _buildInfoBadge(
-                icon: Icons.event_seat_outlined,
-                label: '1 place',
-                isDark: isDark,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoBadge({
-    required IconData icon,
-    required String label,
-    required bool isDark,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withOpacity(0.05)
-            : AppTheme.primaryOrange.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: AppTheme.primaryOrange.withOpacity(isDark ? 0.4 : 0.2),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: AppTheme.primaryOrange),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: GoogleFonts.poppins(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white : AppTheme.primaryBlack,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStep3() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final labelColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey700;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-    final tertiaryColor = isDark ? AppTheme.darkTextTertiary : AppTheme.grey500;
-    final mediaQuery = MediaQuery.of(context);
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final vp = ResponsiveHelper.verticalPadding(context);
-    final sp = ResponsiveHelper.spacing(context);
-    final bottomInset = mediaQuery.padding.bottom;
-    final keyboardInset = mediaQuery.viewInsets.bottom;
-    final dashboardBottomOffset = widget.embeddedInDashboard
-        ? ResponsiveHelper.bottomNavHeight(context) +
-            ResponsiveHelper.bottomNavPadding(context).vertical +
-            sp
-        : 0.0;
-
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          hp,
-          vp * 1.2,
-          hp,
-          bottomInset + keyboardInset + dashboardBottomOffset + vp,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildStep3ModeShortcutCard(
-              isDark: isDark,
-              secondaryColor: secondaryColor,
-            ),
-            SizedBox(height: sp),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _buildPill(
-                  icon: Icons.person_outline,
-                  label: _rideFor == 'me' ? 'Pour moi' : 'Pour quelqu\'un',
-                  onTap: () {
-                    setState(() {
-                      _rideFor = _rideFor == 'me' ? 'other' : 'me';
-                    });
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Type de chauffeur',
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildTaxiCategoryCard(
-                    category: 'simple',
-                    iconPath: 'assets/icons/SIMPLE.png',
-                    label: 'Simple',
-                    desc: 'Économique',
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _buildTaxiCategoryCard(
-                    category: 'standard',
-                    iconPath: 'assets/icons/STANDARD.png',
-                    label: 'Standard',
-                    desc: 'Confort',
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _buildTaxiCategoryCard(
-                    category: 'vip',
-                    iconPath: 'assets/icons/VIP.png',
-                    label: 'VIP',
-                    desc: 'Premium',
-                  ),
-                ),
-              ],
-            ),
-            if (_rideFor == 'other') ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: AppTheme.primaryOrange.withOpacity(0.3)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Informations du passager',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: _pickPassengerFromContacts,
-                      icon: const Icon(Icons.contacts_outlined, size: 20),
-                      label: const Text('Choisir dans mes contacts'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.primaryOrange,
-                        side: const BorderSide(color: AppTheme.primaryOrange),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _passengerNameController,
-                      decoration: InputDecoration(
-                        labelText: 'Nom complet du passager',
-                        hintText: 'Ex: Amadou Diallo',
-                        fillColor: cardBg,
-                        filled: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                        labelStyle: GoogleFonts.poppins(color: labelColor),
-                        hintStyle: GoogleFonts.poppins(color: tertiaryColor),
-                        prefixIcon:
-                            Icon(Icons.person_outline, color: secondaryColor),
-                      ),
-                      style: GoogleFonts.poppins(
-                          color: theme.colorScheme.onSurface),
-                      textCapitalization: TextCapitalization.words,
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _passengerPhoneController,
-                      decoration: InputDecoration(
-                        labelText: 'Téléphone du passager',
-                        hintText: 'Ex: 90123456',
-                        fillColor: cardBg,
-                        filled: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                        labelStyle: GoogleFonts.poppins(color: labelColor),
-                        hintStyle: GoogleFonts.poppins(color: tertiaryColor),
-                        prefixIcon:
-                            Icon(Icons.phone_outlined, color: secondaryColor),
-                      ),
-                      style: GoogleFonts.poppins(
-                          color: theme.colorScheme.onSurface),
-                      keyboardType: TextInputType.phone,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 20),
-            _buildTripSummaryCard(),
-            const SizedBox(height: 24),
-            Text(
-              'Méthode de paiement',
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _paymentChip('wallet', 'Crédit (portefeuille)',
-                Icons.account_balance_wallet_outlined),
-            _paymentChip('cash', 'Espèces', Icons.payments_outlined),
-            _paymentChip('nita', 'NITA', Icons.phone_android),
-            _paymentChip('amana', 'AMANA', Icons.phone_android),
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: borderColor),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Distance',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          color: labelColor,
-                        ),
-                      ),
-                      Text(
-                        _estimatedDistance != null
-                            ? '${_estimatedDistance!.toStringAsFixed(1)} km'
-                            : '—',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Durée estimée',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          color: labelColor,
-                        ),
-                      ),
-                      Text(
-                        _estimatedDuration != null
-                            ? '$_estimatedDuration min'
-                            : '—',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Estimation',
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.onSurface,
-                        ),
-                      ),
-                      Text(
-                        _estimatedPrice != null
-                            ? '${_estimatedPrice!.toStringAsFixed(0)} FCFA'
-                            : (_estimationError ?? '—'),
-                        style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: _estimatedPrice != null
-                              ? AppTheme.primaryOrange
-                              : secondaryColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              height: 48,
-              width: double.infinity,
-              child: Semantics(
-                button: true,
-                label: 'Confirmer la course',
-                child: ElevatedButton(
-                  onPressed: (_isSubmitting || _estimatedPrice == null)
-                      ? null
-                      : () {
-                          HapticFeedbackHelper.medium();
-                          _submitBooking();
-                        },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor:
-                        isDark ? theme.colorScheme.primary : Colors.black,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: _isSubmitting
-                      ? SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(Colors.white),
-                          ),
-                        )
-                      : Text(
-                          'Confirmer la course',
-                          style: GoogleFonts.poppins(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStep3ModeShortcutCard({
-    required bool isDark,
-    required Color secondaryColor,
-  }) {
-    final gradientColors = isDark
-        ? const [Color(0xFF1E1A15), Color(0xFF2B2118)]
-        : const [Color(0xFFFFF8F2), Color(0xFFFFF1E4)];
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: gradientColors,
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppTheme.primaryOrange.withOpacity(isDark ? 0.45 : 0.25),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color:
-                      AppTheme.primaryOrange.withOpacity(isDark ? 0.2 : 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.flash_on_rounded,
-                  color: AppTheme.primaryOrange,
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Raccourci mode et places',
-                  style: GoogleFonts.poppins(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.white : AppTheme.primaryBlack,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Mode seul : véhicule privatisé pour votre trajet.',
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: secondaryColor,
-            ),
-          ),
-          const SizedBox(height: 10),
-          _buildRideModeCompactSelector(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRideModeLargeCard({
-    required String mode,
-    required String title,
-    required String subtitle,
-    required String details,
-    required IconData icon,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final isSelected = _rideMode == mode;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final borderColor = isSelected
-        ? AppTheme.primaryOrange
-        : (isDark ? AppTheme.darkBorder : AppTheme.grey200);
-    final titleColor =
-        isSelected ? AppTheme.primaryOrange : theme.colorScheme.onSurface;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-
-    return InkWell(
-      onTap: () async {
-        HapticFeedbackHelper.light();
-        await _setRideMode(mode);
-      },
-      borderRadius: BorderRadius.circular(14),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isSelected ? AppTheme.primaryOrange.withOpacity(0.1) : cardBg,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: borderColor, width: isSelected ? 1.6 : 1),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? AppTheme.primaryOrange.withOpacity(0.15)
-                    : AppTheme.accentGold.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: AppTheme.primaryOrange, size: 24),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: GoogleFonts.poppins(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: titleColor,
-                          ),
-                        ),
-                      ),
-                      if (isSelected)
-                        const Icon(Icons.check_circle,
-                            color: AppTheme.primaryOrange, size: 20),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    details,
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: secondaryColor,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRideModeCompactSelector() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor, width: 1.2),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.tune_rounded, color: AppTheme.primaryOrange, size: 18),
-              const SizedBox(width: 8),
-              Text(
-                'Mode de course',
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Mode',
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: secondaryColor,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ChoiceChip(
-                label: const Text('Seul'),
-                selected: true,
-                selectedColor: AppTheme.primaryOrange.withOpacity(0.18),
-                onSelected: (_) {},
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Mode seul activé: véhicule privatisé (1 place)',
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              color: secondaryColor,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSeatSelectorCard({
-    required bool compact,
-    required String title,
-    required String subtitle,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : const Color(0xFFFFFBF7);
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey700;
-
-    return Container(
-      padding: EdgeInsets.all(compact ? 10 : 14),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color:
-              isDark ? borderColor : AppTheme.primaryOrange.withOpacity(0.26),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.event_seat_outlined,
-                  color: AppTheme.primaryOrange, size: compact ? 16 : 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: compact ? 12 : 14,
-                    fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  subtitle,
-                  textAlign: TextAlign.right,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                    fontSize: compact ? 12 : 13,
-                    color: secondaryColor,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: List.generate(_maxSeatsNormal, (index) {
-              final seatCount = index + 1;
-              final isSelected = _seatsRequested == seatCount;
-              return SizedBox(
-                width: compact ? 44 : 48,
-                child: ChoiceChip(
-                  label: Text(
-                    '$seatCount',
-                    textAlign: TextAlign.center,
-                  ),
-                  selected: isSelected,
-                  showCheckmark: false,
-                  backgroundColor:
-                      isDark ? AppTheme.darkSurfaceContainer : Colors.white,
-                  selectedColor:
-                      AppTheme.primaryOrange.withOpacity(isDark ? 0.28 : 0.20),
-                  side: BorderSide(
-                    color: isSelected
-                        ? AppTheme.primaryOrange
-                        : (isDark ? AppTheme.darkBorder : AppTheme.grey300),
-                    width: isSelected ? 1.5 : 1,
-                  ),
-                  labelStyle: GoogleFonts.poppins(
-                    fontSize: compact ? 13 : 14,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                    color: isDark ? Colors.white : AppTheme.primaryBlack,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(compact ? 10 : 11),
-                  ),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onSelected: (_) async {
-                    HapticFeedbackHelper.light();
-                    if (_seatsRequested == seatCount) return;
-                    setState(() => _seatsRequested = seatCount);
-                    await _calculateRouteAndPrice();
-                  },
-                ),
-              );
-            }),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// Carte récapitulatif trajet : départ → destination, design soigné + lien « Changer l'itinéraire »
   Widget _buildTaxiCategoryCard({
     required String category,
@@ -4364,221 +3303,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildTripSummaryCard() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-
-    final from = _pickupAddress.isEmpty ? 'Point de départ' : _pickupAddress;
-    final to =
-        _destinationAddress.isEmpty ? 'Destination' : _destinationAddress;
-    return Material(
-      elevation: 0,
-      borderRadius: BorderRadius.circular(16),
-      color: cardBg,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.primaryOrange.withOpacity(0.25)),
-          gradient: isDark
-              ? null
-              : LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    AppTheme.primaryOrange.withOpacity(0.06),
-                    Colors.white,
-                    AppTheme.primaryOrange.withOpacity(0.03),
-                  ],
-                ),
-          color: isDark ? cardBg : null,
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(
-            children: [
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 4,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        AppTheme.primaryOrange,
-                        AppTheme.primaryOrange.withOpacity(0.5),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.route_rounded,
-                          size: 22,
-                          color: AppTheme.primaryOrange,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Votre trajet',
-                          style: GoogleFonts.poppins(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.onSurface,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Column(
-                          children: [
-                            _buildUberPointBadge(
-                              label: 'A',
-                              color: const Color(0xFF34C759),
-                            ),
-                            Container(
-                              width: 2,
-                              height: 28,
-                              margin: const EdgeInsets.symmetric(vertical: 2),
-                              decoration: BoxDecoration(
-                                color: theme.brightness == Brightness.dark
-                                    ? AppTheme.darkBorder
-                                    : AppTheme.grey300,
-                                borderRadius: BorderRadius.circular(1),
-                              ),
-                            ),
-                            _buildUberPointBadge(
-                              label: 'B',
-                              color: const Color(0xFFFF3B30),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                from,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 20),
-                              Text(
-                                to,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _buildSummaryTag(
-                          icon: Icons.tune,
-                          label: 'Mode seul',
-                        ),
-                        _buildSummaryTag(
-                          icon: Icons.event_seat_outlined,
-                          label: '1 place',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Center(
-                      child: TextButton.icon(
-                        onPressed: () {
-                          HapticFeedbackHelper.light();
-                          setState(() => _step = 1);
-                        },
-                        icon: Icon(Icons.edit_location_alt_outlined,
-                            size: 18, color: AppTheme.primaryOrange),
-                        label: Text(
-                          'Changer l\'itinéraire',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.primaryOrange,
-                          ),
-                        ),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSummaryTag({
-    required IconData icon,
-    required String label,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: isDark ? AppTheme.darkCard : AppTheme.grey100,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: AppTheme.primaryOrange),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: theme.colorScheme.onSurface,
-            ),
-          ),
-        ],
       ),
     );
   }

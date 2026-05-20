@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../utils/ride_mode_helper.dart';
+
 class Booking {
   final String? bookingId;
   final String
@@ -122,8 +124,8 @@ class Booking {
       clientLocation: data['clientLocation'],
       serviceType: data['serviceType'],
       taxiCategory: data['taxiCategory'],
-      rideMode: data['rideMode'] as String?,
-      seatsRequested: (data['seatsRequested'] as num?)?.toInt(),
+      rideMode: RideModeHelper.normalize(data['rideMode']),
+      seatsRequested: RideModeHelper.seatsRequested(data['seatsRequested']),
       paymentMethod: data['paymentMethod'],
       paymentTiming: data['paymentTiming'],
       estimatedPrice: (data['estimatedPrice'] as num?)?.toDouble(),
@@ -179,8 +181,8 @@ class Booking {
       if (clientLocation != null) 'clientLocation': clientLocation,
       if (serviceType != null) 'serviceType': serviceType,
       if (taxiCategory != null) 'taxiCategory': taxiCategory,
-      if (rideMode != null) 'rideMode': rideMode,
-      if (seatsRequested != null) 'seatsRequested': seatsRequested,
+      'rideMode': RideModeHelper.solo,
+      'seatsRequested': RideModeHelper.seatsRequested(seatsRequested),
       if (paymentMethod != null) 'paymentMethod': paymentMethod,
       if (paymentTiming != null) 'paymentTiming': paymentTiming,
       if (estimatedPrice != null) 'estimatedPrice': estimatedPrice,

@@ -24,11 +24,11 @@ drebaflutterweb/
 4. Laisser **Build** / **Output** tels que définis dans `vercel.json`.
 5. **Deploy**.
 
-### Firebase (obligatoire après le 1er déploiement)
+### Firebase & Google Cloud (obligatoire après le 1er déploiement)
 
-Console Firebase → **Authentication** → **Authorized domains** → ajouter :
+Voir le guide complet : **[CONFIG-DOMAINES-WEB.md](CONFIG-DOMAINES-WEB.md)** (Auth, OAuth Google, Maps).
 
-- `votre-projet.vercel.app`
+Résumé Firebase Auth → **Authorized domains** → ajouter `votre-projet.vercel.app` (sans `https://`).
 
 ### Lien depuis le site principal
 

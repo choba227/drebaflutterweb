@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../utils/ride_mode_helper.dart';
+
 /// Facture détaillée d'une course - enregistrée pour admin, client, chauffeur
 class RideInvoice {
   final String? invoiceId;
@@ -84,16 +86,6 @@ class RideInvoice {
     return 0;
   }
 
-  static String _normalizeRideMode(dynamic value) {
-    final raw = (value ?? '').toString().trim().toLowerCase();
-    if (raw == 'solo' || raw == 'seul') return 'solo';
-    // Anciennes réservations (normal / partagé) : affichage et factures en mode seul.
-    if (raw.isEmpty || raw == 'normal' || raw == 'partage' || raw == 'shared') {
-      return 'solo';
-    }
-    return 'solo';
-  }
-
   factory RideInvoice.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>? ?? {};
     return RideInvoice(
@@ -102,7 +94,7 @@ class RideInvoice {
       clientId: data['clientId'],
       clientPhone: data['clientPhone'],
       driverId: data['driverId'],
-      rideMode: _normalizeRideMode(data['rideMode']),
+      rideMode: RideModeHelper.normalize(data['rideMode']),
       baseFare: _toDouble(data['baseFare']),
       distanceKm: _toDouble(data['distanceKm']),
       durationMinutes: _toInt(data['durationMinutes']),
@@ -131,7 +123,7 @@ class RideInvoice {
         if (clientId != null) 'clientId': clientId,
         if (clientPhone != null) 'clientPhone': clientPhone,
         if (driverId != null) 'driverId': driverId,
-        'rideMode': _normalizeRideMode(rideMode),
+        'rideMode': RideModeHelper.solo,
         'baseFare': baseFare,
         'distanceKm': distanceKm,
         'durationMinutes': durationMinutes,

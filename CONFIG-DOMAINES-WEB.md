@@ -1,189 +1,203 @@
 # Configurer les domaines Vercel — Firebase & Google Cloud
 
 Projet Firebase : **testvtc-3ba2b**  
-App web Flutter : déployée sur **Vercel** (`drebaflutterweb`).
+App Flutter Web : dépôt **drebaflutterweb** → Vercel.
 
-Remplacez `VOTRE-PROJET` par le nom réel affiché dans Vercel (ex. `dreba-taxi-vtc` → URL `https://dreba-taxi-vtc.vercel.app`).
+Remplacez `VOTRE-PROJET` par le nom réel affiché dans Vercel (ex. `dreba-vtc`, `drebaflutterweb`).
 
 ---
 
-## Étape 0 — Retrouver votre URL Vercel
+## Avant de commencer : récupérer vos URLs
 
-1. [vercel.com](https://vercel.com) → votre projet lié à **drebaflutterweb**
-2. Onglet **Deployments** → ouvrir le dernier déploiement **Ready**
-3. Copier l’URL, par exemple : `https://dreba-taxi-vtc.vercel.app`
-4. Le **domaine** à enregistrer partout est : `dreba-taxi-vtc.vercel.app` (sans `https://`)
+1. [vercel.com](https://vercel.com) → votre projet **drebaflutterweb**
+2. Notez l’URL de production, par exemple :
+   - `https://dreba-vtc.vercel.app`
+3. (Optionnel) Chaque **preview** a une URL du type :
+   - `https://dreba-vtc-git-branche-xxx.vercel.app`
+4. (Optionnel) Domaine perso : `https://app.dreba.ne`
 
-Si vous ajoutez un domaine perso (ex. `app.dreba.ne`), répétez les étapes pour ce domaine aussi.
+Vous ajouterez **chaque URL utilisée** (sans `https://` dans Firebase Auth — voir ci-dessous).
 
 ---
 
 ## 1. Firebase — domaines autorisés (Auth)
 
-Oblatoire pour connexion téléphone, Google, etc. Sans cela : erreur `auth/unauthorized-domain`.
+Sans cette étape : erreur **`auth/unauthorized-domain`** à la connexion.
 
-| Étape | Action |
-|-------|--------|
-| 1 | Ouvrir [console.firebase.google.com](https://console.firebase.google.com) |
-| 2 | Projet **testvtc-3ba2b** |
-| 3 | Menu **Build** → **Authentication** |
-| 4 | Onglet **Settings** (Paramètres) / roue dentée |
-| 5 | Section **Authorized domains** (Domaines autorisés) |
-| 6 | **Add domain** → saisir **exactement** : `dreba-taxi-vtc.vercel.app` |
-| 7 | Si domaine perso : ajouter aussi `app.dreba.ne` (exemple) |
-| 8 | **Save** |
+### Étapes
 
-Déjà présents par défaut (ne pas supprimer) :
+1. Ouvrir [Firebase Console](https://console.firebase.google.com/)
+2. Projet **testvtc-3ba2b**
+3. Menu **Build** → **Authentication**
+4. Onglet **Settings** (Paramètres) → section **Authorized domains**
+5. **Add domain** et ajouter **un domaine par ligne** (pas de `https://`, pas de `/`) :
 
-- `localhost`
-- `testvtc-3ba2b.firebaseapp.com`
-- `testvtc-3ba2b.web.app`
+| À ajouter | Exemple |
+|-----------|---------|
+| Domaine Vercel production | `dreba-vtc.vercel.app` |
+| Domaine personnalisé (si configuré) | `app.dreba.ne` |
+| Local (souvent déjà présent) | `localhost` |
 
-> **Note :** Firebase **n’accepte pas** les wildcards du type `*.vercel.app`. Chaque URL de preview Vercel (`xxx-git-branche-xxx.vercel.app`) doit être ajoutée **à la main** si vous testez dessus. Pour la prod, le domaine principal `.vercel.app` suffit.
+**Important :** Firebase **n’accepte pas** les wildcards (`*.vercel.app`).  
+Pour les déploiements **preview**, ajoutez le domaine exact affiché par Vercel, ou utilisez un **domaine personnalisé** stable pour tous les environnements.
 
-### Firestore & Storage
+6. **Save** — effet en général **immédiat** (rechargez la page web en navigation privée).
 
-- **Firestore** : pas de liste « domaines » ; les **règles** (`firestore.rules`) contrôlent l’accès.
-- **Storage** : idem via `storage.rules`.
-- Aucune config domaine supplémentaire pour le web client.
+### Vérification
 
----
-
-## 2. Google Cloud — clé API Maps (carte + géocodage)
-
-La clé utilisée dans l’app est celle de `web/index.html` / `GOOGLE_MAPS_API_KEY` (projet lié à Firebase).
-
-| Étape | Action |
-|-------|--------|
-| 1 | [console.cloud.google.com](https://console.cloud.google.com) |
-| 2 | Sélectionner le projet **testvtc-3ba2b** (ou le projet lié à votre clé Maps) |
-| 3 | **APIs & Services** → **Credentials** (Identifiants) |
-| 4 | Cliquer sur la clé API **Browser** / **Web** utilisée par Flutter Web |
-| 5 | **Application restrictions** → **HTTP referrers (web sites)** |
-| 6 | **Add an item** et ajouter **une ligne par referrer** : |
-
-```
-https://dreba-taxi-vtc.vercel.app/*
-https://*.vercel.app/*
-http://localhost/*
-http://127.0.0.1/*
-https://testvtc-3ba2b.web.app/*
-https://testvtc-3ba2b.firebaseapp.com/*
-```
-
-| 7 | **API restrictions** → limiter aux APIs utiles (recommandé) : |
-|     | - Maps JavaScript API |
-|     | - Geocoding API |
-|     | - Directions API |
-|     | - Places API (si autocomplete adresses) |
-| 8 | **Save** — attendre **2 à 5 minutes** avant de retester |
-
-Carte grise ou « This page can't load Google Maps » → referrer manquant ou API non activée.
-
-### Activer les APIs (si pas déjà fait)
-
-**APIs & Services** → **Library** → rechercher et **Enable** :
-
-- Maps JavaScript API
-- Geocoding API
-- Directions API
+- Ouvrir l’app Vercel → connexion téléphone / Google
+- Console navigateur : plus de `unauthorized-domain`
 
 ---
 
-## 3. Google Cloud — connexion Google (optionnel)
+## 2. Google Cloud — connexion Google (OAuth Web)
 
-Si les clients se connectent avec **Google** :
+Uniquement si vous utilisez **« Continuer avec Google »** sur le web.
 
-| Étape | Action |
-|-------|--------|
-| 1 | **APIs & Services** → **Credentials** |
-| 2 | **OAuth 2.0 Client IDs** → client type **Web application** |
-| 3 | **Authorized JavaScript origins** → **Add URI** : |
+### 2.1 Trouver le bon projet Google
+
+1. [Google Cloud Console](https://console.cloud.google.com/)
+2. Sélecteur de projet en haut → choisir le projet lié à Firebase **testvtc-3ba2b**  
+   (souvent même ID ou nom « Firebase app »)
+
+### 2.2 Client OAuth « Web »
+
+1. **APIs & Services** → **Credentials** (Identifiants)
+2. Section **OAuth 2.0 Client IDs**
+3. Ouvrir le client de type **Web application** (celui utilisé par Firebase / Flutter web)  
+   - Sinon : **Create Credentials** → **OAuth client ID** → Application type **Web application**
+
+### 2.3 Origines JavaScript autorisées
+
+Dans **Authorized JavaScript origins**, ajouter (avec `https://`) :
 
 ```
-https://dreba-taxi-vtc.vercel.app
+https://dreba-vtc.vercel.app
+https://app.dreba.ne
 http://localhost
-http://localhost:5000
+http://localhost:3000
 ```
 
-| 4 | **Authorized redirect URIs** (si utilisé) : |
+Pour chaque URL de **preview** Vercel que vous testez, ajoutez aussi :
 
 ```
-https://dreba-taxi-vtc.vercel.app
+https://dreba-vtc-git-ma-branche-xxx.vercel.app
+```
+
+### 2.4 URI de redirection (si demandé)
+
+Firebase gère souvent la redirection. Si vous avez un champ **Authorized redirect URIs**, ajoutez au minimum :
+
+```
 https://testvtc-3ba2b.firebaseapp.com/__/auth/handler
 ```
 
-| 5 | Copier le **Client ID** (`xxx.apps.googleusercontent.com`) |
-| 6 | Vercel → projet → **Settings** → **Environment Variables** |
+(Copié depuis Firebase → Authentication → Sign-in method → Google → configuration.)
 
-| Nom | Valeur | Environnements |
-|-----|--------|----------------|
-| `GOOGLE_SIGNIN_CLIENT_ID` | votre Client ID | Production, Preview, Development |
+### 2.5 Variable sur Vercel (recommandé)
 
-| 7 | **Redeploy** le projet Vercel après avoir ajouté la variable |
+Vercel → projet → **Settings** → **Environment Variables** :
 
----
+| Nom | Valeur |
+|-----|--------|
+| `GOOGLE_SIGNIN_CLIENT_ID` | `xxxxx.apps.googleusercontent.com` (ID client Web OAuth) |
 
-## 4. Vercel — variables d’environnement (optionnel)
-
-Par défaut, `lib/core/config/firebase_options.dart` contient déjà les valeurs **testvtc-3ba2b**. Pour les surcharger :
-
-**Settings** → **Environment Variables** :
-
-| Variable | Exemple |
-|----------|---------|
-| `FIREBASE_WEB_API_KEY` | `AIzaSy...` |
-| `FIREBASE_WEB_APP_ID` | `1:586452104652:web:...` |
-| `FIREBASE_WEB_AUTH_DOMAIN` | `testvtc-3ba2b.firebaseapp.com` |
-| `FIREBASE_WEB_PROJECT_ID` | `testvtc-3ba2b` |
-| `FIREBASE_WEB_STORAGE_BUCKET` | `testvtc-3ba2b.firebasestorage.app` |
-| `FIREBASE_WEB_MESSAGING_SENDER_ID` | `586452104652` |
-| `FIREBASE_WEB_MEASUREMENT_ID` | `G-...` |
-| `GOOGLE_MAPS_API_KEY` | clé Maps (si build injecte la clé) |
-
-Puis **Deployments** → dernier déploiement → **⋯** → **Redeploy**.
+Cochez **Production**, **Preview**, **Development** → **Redeploy**.
 
 ---
 
-## 5. Site vitrine testvtc — lien vers l’app
+## 3. Google Cloud — Google Maps (carte + géocodage)
+
+Sans cette étape : carte grise, autocomplete adresses vide.
+
+### 3.1 APIs à activer
+
+**APIs & Services** → **Library** → activer :
+
+- **Maps JavaScript API**
+- **Places API** (autocomplete)
+- **Geocoding API** (adresses)
+- **Directions API** (itinéraires, si utilisé)
+
+### 3.2 Clé API Maps
+
+1. **Credentials** → clé du type **API key** utilisée dans l’app  
+   (voir `web/index.html` et `lib/core/config/google_maps_config.dart` — projet **testvtc-3ba2b**)
+
+2. Cliquer sur la clé → **Application restrictions** :
+
+   - Choisir **HTTP referrers (web sites)**
+
+3. **Website restrictions** — ajouter :
+
+```
+https://dreba-vtc.vercel.app/*
+https://*.vercel.app/*
+https://testvtc-3ba2b.web.app/*
+https://testvtc-3ba2b.firebaseapp.com/*
+http://localhost/*
+http://127.0.0.1/*
+```
+
+`https://*.vercel.app/*` couvre la plupart des previews Vercel (autorisé côté **Maps**, contrairement à Firebase Auth).
+
+4. **API restrictions** (recommandé) : limiter à Maps JavaScript, Places, Geocoding, Directions.
+
+5. **Save** — attendre **1 à 5 minutes** avant de retester.
+
+### 3.3 Facturation
+
+Google Maps exige un **compte de facturation** actif sur le projet GCP (crédit gratuit possible).
+
+---
+
+## 4. Vercel — rappel projet Flutter
+
+| Paramètre | Valeur |
+|-----------|--------|
+| Repo | `drebaflutterweb` |
+| Root Directory | `drebaflutter/Dreba Taxi VTC` **ou** racine repo si `vercel.json` à la racine |
+| Build | `bash scripts/vercel_build.sh` (défini dans `vercel.json`) |
+| Output | `build/web` (ou chemin dans `vercel.json` racine) |
+
+Après chaque push : **Deployments** → attendre **Ready** → tester en navigation privée.
+
+---
+
+## 5. Lier le site vitrine (testvtc)
 
 Dans `testvtc/index.html`, bouton « Utiliser l’app en ligne » :
 
 ```html
-<a href="https://dreba-taxi-vtc.vercel.app" target="_blank" rel="noopener">
+<a href="https://dreba-vtc.vercel.app" target="_blank" rel="noopener">
   Utiliser l'app en ligne (iPhone / PC)
 </a>
 ```
 
-Firebase Hosting (alternative) : `https://testvtc-3ba2b.web.app/app/`
+Firebase Hosting (optionnel) : `https://testvtc-3ba2b.web.app/app/` — ajouter aussi `testvtc-3ba2b.web.app` dans Auth + Maps si vous l’utilisez.
 
 ---
 
-## Checklist rapide
+## 6. Checklist rapide
 
-- [ ] URL Vercel prod notée (`xxx.vercel.app`)
-- [ ] Domaine ajouté dans **Firebase → Authentication → Authorized domains**
-- [ ] Referrers Maps ajoutés sur la **clé API** Google Cloud
-- [ ] Maps JavaScript + Geocoding API activées
-- [ ] (Si Google Sign-In) Origines OAuth + variable `GOOGLE_SIGNIN_CLIENT_ID` sur Vercel
-- [ ] Redeploy Vercel après changement de variables
-- [ ] Test en navigation privée : login + carte + « Réserver une course »
-
----
-
-## Dépannage
-
-| Message / symptôme | Cause probable | Action |
-|--------------------|----------------|--------|
-| `auth/unauthorized-domain` | Domaine Vercel absent dans Firebase Auth | Ajouter `xxx.vercel.app` (étape 1) |
-| Carte blanche / grise | Referrer ou API Maps | Étapes 2 + activer APIs |
-| `RefererNotAllowedMapError` | Referrer HTTP manquant | Ajouter `https://xxx.vercel.app/*` |
-| Connexion Google échoue | OAuth origins | Étape 3 |
-| Preview Vercel ne marche pas | Sous-domaine preview non listé | Ajouter ce sous-domaine exact dans Firebase Auth |
+- [ ] URL Vercel notée
+- [ ] Firebase Auth → **Authorized domains** → `xxx.vercel.app` (+ domaine perso)
+- [ ] Google OAuth → **JavaScript origins** → `https://xxx.vercel.app`
+- [ ] Google Maps → **HTTP referrers** → `https://xxx.vercel.app/*` et `https://*.vercel.app/*`
+- [ ] APIs Maps / Places / Geocoding activées
+- [ ] Redéploiement Vercel fait après variables d’env.
+- [ ] Test : login + « Réserver une course » + carte
 
 ---
 
-## Alignement des dépôts
+## 7. Dépannage
 
-- **Source de vérité app Flutter :** `drebaflutterweb`
-- **Copie synchronisée :** `testvtc/drebaflutter/Dreba Taxi VTC` (voir `SYNC-DREBAFLUTTER.md`)
+| Symptôme | Action |
+|----------|--------|
+| `auth/unauthorized-domain` | Domaine exact manquant dans Firebase Auth (pas de `*`) |
+| Google Sign-In bloqué | Origines JavaScript OAuth + `GOOGLE_SIGNIN_CLIENT_ID` sur Vercel |
+| Carte grise | Referrers Maps + APIs activées + facturation GCP |
+| 404 au refresh | `vercel.json` rewrites (déjà dans le repo) |
+| Firestore assertion failed (web) | Redéployer dernière version (correctifs bannières / persistance) |
+
+Guide déploiement : `drebaflutter/Dreba Taxi VTC/DEPLOY-VERCEL.md`

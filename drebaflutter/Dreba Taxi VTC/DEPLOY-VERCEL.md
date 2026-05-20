@@ -23,11 +23,15 @@ URL typique : `https://votre-projet.vercel.app`
 
 ## 2. Firebase — domaines autorisés
 
+Guide détaillé avec captures logiques : **`CONFIG-DOMAINES-WEB.md`** (racine du repo).
+
 Console Firebase → **Authentication** → **Settings** → **Authorized domains** :
 
-- `votre-projet.vercel.app`
+- `votre-projet.vercel.app` (sans `https://`, un domaine par ligne)
 - `votre-domaine.com` (si domaine personnalisé)
 - `localhost` (déjà présent pour les tests)
+
+**Pas de wildcard** (`*.vercel.app` n’est pas accepté par Firebase Auth).
 
 ## 3. Google Sign-In (optionnel)
 

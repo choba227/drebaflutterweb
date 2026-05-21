@@ -26,6 +26,8 @@ class Booking {
   final String? paymentMethod; // nita, amana, cash
   final String? paymentTiming; // now, after
   final double? estimatedPrice;
+  /// Prix final enregistré à la clôture de course (prioritaire pour parrainage / compta).
+  final double? finalPrice;
   final double? estimatedDistance;
   final int? estimatedDuration;
   final List<List<double>>? routeCoordinates;
@@ -78,6 +80,7 @@ class Booking {
     this.paymentMethod,
     this.paymentTiming,
     this.estimatedPrice,
+    this.finalPrice,
     this.estimatedDistance,
     this.estimatedDuration,
     this.routeCoordinates,
@@ -129,6 +132,7 @@ class Booking {
       paymentMethod: data['paymentMethod'],
       paymentTiming: data['paymentTiming'],
       estimatedPrice: (data['estimatedPrice'] as num?)?.toDouble(),
+      finalPrice: (data['finalPrice'] as num?)?.toDouble(),
       estimatedDistance: (data['estimatedDistance'] as num?)?.toDouble(),
       estimatedDuration: data['estimatedDuration'] as int?,
       routeCoordinates: data['routeCoordinates'] != null

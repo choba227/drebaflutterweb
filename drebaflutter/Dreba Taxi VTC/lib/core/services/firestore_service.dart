@@ -298,13 +298,8 @@ class FirestoreService {
       });
     }
 
-    // Vérifier si cette course déclenche une récompense de parrainage.
     try {
-      if (booking != null &&
-          booking.clientId != null &&
-          (booking.status == 'completed')) {
-        await _maybeRewardReferralForCompletedBooking(booking);
-      }
+      await triggerReferralRewardForCompletedBooking(bookingId);
     } catch (e) {
       debugPrint('Erreur récompense parrainage: $e');
     }
@@ -322,11 +317,19 @@ class FirestoreService {
     }
   }
 
+  double _completedRidePriceForReferral(Booking booking) {
+    final finalP = booking.finalPrice;
+    if (finalP != null && finalP > 0) return finalP;
+    final estimated = booking.estimatedPrice;
+    if (estimated != null && estimated > 0) return estimated;
+    return 0.0;
+  }
+
   Future<void> _maybeRewardReferralForCompletedBooking(
       Booking booking) async {
     final clientId = booking.clientId;
     if (clientId == null || clientId.isEmpty) return;
-    final price = booking.estimatedPrice ?? 0.0;
+    final price = _completedRidePriceForReferral(booking);
     final config = await getReferralConfig();
     if (config['enabled'] != true) return;
     final minRidePrice = config['minRidePrice'] as double? ?? 0.0;

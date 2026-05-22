@@ -27,6 +27,7 @@ Future<void> initializeFirebaseApp() async {
   if (_isNativeMobile()) {
     try {
       await Firebase.initializeApp();
+      _configureFirestore();
       return;
     } catch (_) {
       // Fallback explicite ci-dessous (options Dart).
@@ -45,14 +46,21 @@ Future<void> initializeFirebaseApp() async {
   }
 
   await Firebase.initializeApp(options: options);
+  _configureFirestore();
+}
 
-  // Web : persistance locale désactivée par défaut (cache mémoire) — ne pas appeler
-  // enablePersistence(). Android/iOS : optionnel via la propriété `settings`.
-  if (_isNativeMobile()) {
-    try {
+void _configureFirestore() {
+  try {
+    if (kIsWeb) {
+      // Cache mémoire + long polling : limite les INTERNAL ASSERTION (watch ca9) sur web.
+      FirebaseFirestore.instance.settings = const Settings(
+        persistenceEnabled: false,
+        webExperimentalForceLongPolling: true,
+      );
+    } else if (_isNativeMobile()) {
       FirebaseFirestore.instance.settings = const Settings(
         persistenceEnabled: true,
       );
-    } catch (_) {}
-  }
+    }
+  } catch (_) {}
 }

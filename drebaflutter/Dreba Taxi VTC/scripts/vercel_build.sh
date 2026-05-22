@@ -50,6 +50,12 @@ _add_define FIREBASE_WEB_STORAGE_BUCKET
 _add_define FIREBASE_WEB_AUTH_DOMAIN
 _add_define FIREBASE_WEB_MEASUREMENT_ID
 _add_define SENTRY_DSN
+_add_define GOOGLE_MAPS_API_KEY
+
+if [ -n "${GOOGLE_MAPS_API_KEY:-}" ] && [ -f web/index.html ]; then
+  echo ">> Injection clé Google Maps dans web/index.html"
+  sed -i "s|key=[A-Za-z0-9_-]*|key=${GOOGLE_MAPS_API_KEY}|g" web/index.html || true
+fi
 
 echo ">> flutter build web --release --base-href /"
 flutter build web --release --base-href / "${DART_DEFINES[@]}"

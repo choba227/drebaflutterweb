@@ -11,8 +11,8 @@ import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/session_service.dart';
-import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/wallet_service.dart';
+import '../../../../core/utils/firestore_stream_cache.dart';
 import '../../../../core/services/client_scoring_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -53,6 +53,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
   /// Dernière liste de réservations affichée (évite écran de chargement au refresh / reconnexion stream).
   List<Booking>? _cachedBookings;
+
+  Stream<List<Booking>>? _bookingsStream;
+  Stream<ClientWalletSnapshot>? _walletSnapshotStream;
+  String? _streamsPhoneKey;
+  String? _streamsClientIdKey;
 
   ModalRoute<void>? _currentRoute;
 
@@ -116,6 +121,31 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
           (phone8 != null && phone8.isNotEmpty ? phone8 : null);
       _isLoadingSession = false;
     });
+    _bindFirestoreStreams();
+  }
+
+  void _bindFirestoreStreams() {
+    final phone = _clientPhoneE164;
+    if (phone == null || phone.isEmpty) return;
+
+    final clientId = _clientId ??
+        phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
+
+    if (_streamsPhoneKey != phone) {
+      _streamsPhoneKey = phone;
+      _bookingsStream = FirestoreStreamCache.getOrCreate(
+        'client_bookings:$phone',
+        () => _firestore.watchClientBookingsByPhone(phone),
+      );
+    }
+
+    if (clientId.isNotEmpty && _streamsClientIdKey != clientId) {
+      _streamsClientIdKey = clientId;
+      _walletSnapshotStream = FirestoreStreamCache.getOrCreate(
+        'client_wallet:$clientId',
+        () => WalletService.watchClientWalletSnapshot(clientId),
+      );
+    }
   }
 
   void _onTabTap(int index) {
@@ -232,7 +262,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                             )
                           : StreamBuilder<List<Booking>>(
                               key: ValueKey(phone),
-                              stream:
+                              stream: _bookingsStream ??
                                   _firestore.watchClientBookingsByPhone(phone),
                               builder: (context, snapshot) {
                                 if (!snapshot.hasData &&
@@ -324,7 +354,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 ),
               ),
               const RepaintBoundary(child: FavoritesPage(embeddedInTab: true)),
-              _buildWalletTab(),
+              if (_tabController.index == 2) _buildWalletTab() else const SizedBox.shrink(),
               _buildBookingsTab(bookings),
               RepaintBoundary(
                 child: LostItemsPage(
@@ -2371,17 +2401,18 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
     WalletService.ensureClientWallet(clientId);
 
+    final walletStream = _walletSnapshotStream ??
+        WalletService.watchClientWalletSnapshot(clientId);
+
     return RepaintBoundary(
-      child: StreamBuilder<double>(
-        stream: WalletService.watchClientBalance(clientId),
+      child: StreamBuilder<ClientWalletSnapshot>(
+        stream: walletStream,
         builder: (context, snapshot) {
-          final balance = snapshot.data ?? 0.0;
+          final wallet = snapshot.data ?? const ClientWalletSnapshot();
+          final balance = wallet.balance;
+          final outstanding = wallet.outstandingAmount;
           final isNegative = balance < 0;
-          return StreamBuilder<double>(
-            stream: ClientOutstandingService.watchOutstandingAmount(clientId),
-            builder: (context, outstandingSnap) {
-              final outstanding = outstandingSnap.data ?? 0.0;
-              return SingleChildScrollView(
+          return SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: ResponsiveHelper.containerPadding(context),
             child: Column(
@@ -2586,8 +2617,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 ),
               ],
             ),
-          );
-            },
           );
         },
       ),

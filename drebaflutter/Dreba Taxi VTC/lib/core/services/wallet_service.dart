@@ -1,6 +1,17 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+/// État portefeuille client (solde + régularisation sur prochaine facture).
+class ClientWalletSnapshot {
+  const ClientWalletSnapshot({
+    this.balance = 0.0,
+    this.outstandingAmount = 0.0,
+  });
+
+  final double balance;
+  final double outstandingAmount;
+}
+
 import 'client_outstanding_service.dart';
 
 /// Service de gestion des portefeuilles (client, chauffeur).
@@ -47,13 +58,28 @@ class WalletService {
     }
   }
 
-  /// Stream solde client (temps réel)
-  static Stream<double> watchClientBalance(String clientId) {
+  /// Solde + montant à régulariser (un seul listener Firestore par client).
+  static Stream<ClientWalletSnapshot> watchClientWalletSnapshot(String clientId) {
+    if (clientId.isEmpty) {
+      return Stream.value(const ClientWalletSnapshot());
+    }
     return FirebaseFirestore.instance
         .collection(_clientWalletsCollection)
         .doc(clientId)
         .snapshots()
-        .map((doc) => _balanceFromData(doc.data()));
+        .map((doc) {
+      final data = doc.data();
+      return ClientWalletSnapshot(
+        balance: _balanceFromData(data),
+        outstandingAmount:
+            (data?['outstandingAmount'] as num?)?.toDouble() ?? 0.0,
+      );
+    });
+  }
+
+  /// Stream solde client (temps réel)
+  static Stream<double> watchClientBalance(String clientId) {
+    return watchClientWalletSnapshot(clientId).map((s) => s.balance);
   }
 
   /// Créer/mettre à jour portefeuille client

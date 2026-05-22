@@ -1,12 +1,13 @@
 #!/bin/sh
 # This is a generated file; do not edit or check into version control.
-export "FLUTTER_ROOT=C:\Users\T460s\Documents\flutter"
-export "FLUTTER_APPLICATION_PATH=C:\Users\T460s\Documents\GitHub\testvtc\drebaflutter\dreba Taxi VTC"
+export "FLUTTER_ROOT=C:\Users\T460s\Downloads\flutter"
+export "FLUTTER_APPLICATION_PATH=C:\Users\T460s\Documents\GitHub\drebaflutterweb\drebaflutter\Dreba Taxi VTC"
+export "FLUTTER_FRAMEWORK_SWIFT_PACKAGE_PATH=C:\Users\T460s\Documents\GitHub\drebaflutterweb\drebaflutter\Dreba Taxi VTC\ios\Flutter\ephemeral\Packages\.packages\FlutterFramework"
 export "COCOAPODS_PARALLEL_CODE_SIGN=true"
 export "FLUTTER_TARGET=lib\main.dart"
 export "FLUTTER_BUILD_DIR=build"
 export "FLUTTER_BUILD_NAME=2.0.1"
-export "FLUTTER_BUILD_NUMBER=1"
+export "FLUTTER_BUILD_NUMBER=9"
 export "DART_OBFUSCATION=false"
 export "TRACK_WIDGET_CREATION=true"
 export "TREE_SHAKE_ICONS=false"

@@ -46,11 +46,12 @@ Future<void> initializeFirebaseApp() async {
 
   await Firebase.initializeApp(options: options);
 
-  // Web : désactiver la persistance locale (réduit les erreurs INTERNAL ASSERTION du SDK JS).
-  if (kIsWeb) {
+  // Web : persistance locale désactivée par défaut (cache mémoire) — ne pas appeler
+  // enablePersistence(). Android/iOS : optionnel via la propriété `settings`.
+  if (_isNativeMobile()) {
     try {
-      await FirebaseFirestore.instance.setSettings(
-        const Settings(persistenceEnabled: false),
+      FirebaseFirestore.instance.settings = const Settings(
+        persistenceEnabled: true,
       );
     } catch (_) {}
   }

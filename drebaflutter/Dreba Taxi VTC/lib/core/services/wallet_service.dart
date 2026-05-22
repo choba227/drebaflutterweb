@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import 'client_outstanding_service.dart';
+
 /// Service de gestion des portefeuilles (client, chauffeur).
 /// Admin: côté web (commission perçue).
 class WalletService {
@@ -8,18 +10,19 @@ class WalletService {
   static const String _driverCreditsCollection = 'driverCredits';
   static const String _transactionsCollection = 'transactions';
 
-  /// À partir de -2000 FCFA de solde, les services Dréba sont refusés jusqu'au paiement.
-  static const double debtLimitFCFA = 2000.0;
-
-  /// Solde minimum pour passer en ligne et recevoir des demandes de course.
+  /// Solde minimum pour passer en ligne et recevoir des demandes de course (chauffeur).
   static const double minBalanceToOperateFCFA = 2000.0;
 
-  /// True si le solde est en dessous du seuil de dette (services refusés).
-  static bool isServiceBlockedByDebt(double balance) => balance < -debtLimitFCFA;
+  /// Conservé pour compatibilité chauffeur : solde très négatif (legacy).
+  static const double debtLimitFCFA = 2000.0;
 
-  /// True si le solde permet de recevoir des courses.
+  /// Clients : plus de blocage « dette » — frais reportés sur la prochaine facture.
+  @Deprecated('Utiliser ClientOutstandingService')
+  static bool isServiceBlockedByDebt(double balance) => false;
+
+  /// True si le solde permet de recevoir des courses (chauffeur).
   static bool canOperateWithBalance(double balance) =>
-      balance >= minBalanceToOperateFCFA && !isServiceBlockedByDebt(balance);
+      balance >= minBalanceToOperateFCFA;
 
   static double _balanceFromData(Map<String, dynamic>? data) {
     if (data == null || !data.containsKey('balance')) return 0.0;
@@ -206,8 +209,7 @@ class WalletService {
     return 0.0;
   }
 
-  /// Appliquer une pénalité d'annulation client (débit même si solde insuffisant)
-  /// Calcule automatiquement le montant selon les règles
+  /// Frais d'annulation client : ajoutés aux montants à régulariser (prochaine facture).
   static Future<void> applyClientCancellationPenalty({
     required String clientId,
     required String bookingId,
@@ -216,64 +218,48 @@ class WalletService {
     String? description,
   }) async {
     try {
-      // Calculer le montant automatiquement
       final amount = _calculateClientPenaltyAmount(
         acceptedAt: acceptedAt,
         rideStatus: rideStatus,
       );
 
       if (amount <= 0) {
-        debugPrint('WalletService: Aucune pénalité appliquée (annulation avant acceptation)');
+        debugPrint('WalletService: Aucun frais (annulation avant acceptation)');
         return;
       }
 
-      final ref = FirebaseFirestore.instance
-          .collection(_clientWalletsCollection)
-          .doc(clientId);
-
-      String penaltyDescription = description ?? 'Pénalité annulation course';
+      var penaltyLabel = description ?? 'Frais annulation course';
       if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
-        penaltyDescription = 'Pénalité annulation après arrivée du chauffeur';
+        penaltyLabel = 'Frais annulation après arrivée du chauffeur';
       } else if (acceptedAt != null) {
-        final minutesSinceAcceptance = DateTime.now().difference(acceptedAt).inMinutes;
-        penaltyDescription = 'Pénalité annulation après acceptation ($minutesSinceAcceptance min)';
+        final minutesSinceAcceptance =
+            DateTime.now().difference(acceptedAt).inMinutes;
+        penaltyLabel =
+            'Frais annulation après acceptation ($minutesSinceAcceptance min)';
       }
 
-      await FirebaseFirestore.instance.runTransaction((tx) async {
-        final snap = await tx.get(ref);
-        final balance = (snap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
-        final newBalance = balance - amount;
+      await ClientOutstandingService.addOutstandingCharge(
+        clientId: clientId,
+        amount: amount,
+        label: penaltyLabel,
+        sourceBookingId: bookingId,
+        type: rideStatus == 'arrived' || rideStatus == 'driver_arrived'
+            ? 'cancellation_after_arrival'
+            : 'cancellation_after_acceptance',
+      );
 
-        tx.set(
-            ref,
-            {
-              'balance': newBalance,
-              'updatedAt': FieldValue.serverTimestamp(),
-            },
-            SetOptions(merge: true));
-
-        await _recordWalletTransaction(
-          tx: tx,
-          clientId: clientId,
-          type: 'debit',
-          amount: -amount,
-          bookingId: bookingId,
-          description: penaltyDescription,
-        );
-      });
-
-      // Enregistrer la pénalité dans une collection dédiée pour historique admin
       await FirebaseFirestore.instance.collection('clientPenalties').add({
         'clientId': clientId,
         'bookingId': bookingId,
         'amount': amount,
+        'billingMode': 'outstanding_on_next_ride',
         'type': rideStatus == 'arrived' || rideStatus == 'driver_arrived'
             ? 'cancellation_after_arrival'
             : 'cancellation_after_acceptance',
-        'description': penaltyDescription,
+        'description': penaltyLabel,
         'acceptedAt': acceptedAt,
         'rideStatus': rideStatus,
-        'status': 'applied',
+        'status': 'pending_settlement',
         'createdAt': FieldValue.serverTimestamp(),
       });
     } catch (e) {

@@ -73,11 +73,12 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
               backgroundColor: AppTheme.primaryOrange,
             ),
           );
-          // Sur le web : pas d'accès au compte, redirection vers l'accueil (téléchargement app / appel)
-          if (kIsWeb) {
-            context.go('/welcome');
-          } else if (ProfileCompletionHelper.isClientProfileComplete(client)) {
-            context.pushReplacement('/hello/client');
+          if (ProfileCompletionHelper.isClientProfileComplete(client)) {
+            if (kIsWeb) {
+              context.go('/client-dashboard');
+            } else {
+              context.pushReplacement('/hello/client');
+            }
           } else {
             context.pushReplacement('/client-profile-edit?required=1');
           }

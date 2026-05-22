@@ -14,7 +14,9 @@ import '../../../../core/services/batch_matching_service.dart'
     show BatchMatchingService, BatchMatchingState, BatchMatchingStatus;
 import '../../../../core/services/matching_service.dart' show DriverMatch;
 import '../../../../core/services/location_service.dart';
+import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/payment_service.dart';
+import '../../../../core/services/wallet_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -211,16 +213,45 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         value: draft.estimatedPrice,
       );
 
-      // Enregistrer la transaction de paiement si nécessaire
-      if (draft.paymentTiming == 'now' &&
-          draft.paymentMethod != null &&
-          draft.paymentMethod != 'cash') {
-        await _paymentService.recordPaymentTransaction(
-          bookingId: _bookingId!,
-          paymentMethod: draft.paymentMethod!,
-          status: 'pending',
-          amount: draft.estimatedPrice,
-        );
+      if (draft.paymentTiming == 'now' && draft.clientId != null) {
+        final clientId = draft.clientId!;
+        final rideEst = draft.estimatedPrice ?? 0.0;
+        final outstanding =
+            await ClientOutstandingService.getOutstandingAmount(clientId);
+        final totalDue = rideEst + outstanding;
+        if (draft.paymentMethod == 'wallet') {
+          final ok = await WalletService.debitClientWallet(
+            clientId: clientId,
+            amount: totalDue,
+            bookingId: _bookingId!,
+            description: outstanding > 0
+                ? 'Réservation + régularisation (${outstanding.toStringAsFixed(0)} F)'
+                : 'Paiement immédiat réservation',
+          );
+          if (!ok) {
+            await _firestoreService.updateBooking(_bookingId!, {
+              'status': 'cancelled',
+              'cancelReason': 'wallet_debit_failed',
+              'cancelledBy': 'system',
+            });
+            throw Exception(
+                'Débit portefeuille impossible. Rechargez votre solde.');
+          }
+          if (outstanding > 0) {
+            await ClientOutstandingService.settleAllPendingForClient(
+              clientId: clientId,
+              settlementBookingId: _bookingId!,
+            );
+          }
+        } else if (draft.paymentMethod != null &&
+            draft.paymentMethod != 'cash') {
+          await _paymentService.recordPaymentTransaction(
+            bookingId: _bookingId!,
+            paymentMethod: draft.paymentMethod!,
+            status: 'pending',
+            amount: totalDue,
+          );
+        }
       }
 
       if (!mounted) return;

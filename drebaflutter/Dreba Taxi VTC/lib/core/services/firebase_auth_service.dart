@@ -184,9 +184,27 @@ class FirebaseAuthService {
       }
 
       final doc = querySnapshot.docs.first;
+      final data = doc.data();
       final driver = Driver.fromFirestore(doc);
 
       if (driver.isBlocked) throw Exception('Votre compte est bloqué.');
+
+      final pinHash = hashPin(pin);
+      final storedPinHash = data['pinHash'] as String?;
+      final oldPin = data['pin'] as String?;
+      var pinValid = false;
+      if (storedPinHash != null) {
+        pinValid = storedPinHash == pinHash;
+      } else if (oldPin != null) {
+        pinValid = oldPin == pin;
+        if (pinValid) {
+          await doc.reference.update({
+            'pinHash': pinHash,
+            'pin': FieldValue.delete(),
+          });
+        }
+      }
+      if (!pinValid) throw Exception('Code PIN incorrect.');
 
       return driver;
     } catch (e) {

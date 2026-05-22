@@ -19,6 +19,7 @@ import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/route_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/saved_places_service.dart';
+import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
@@ -124,6 +125,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   double? _estimatedDistance;
   int? _estimatedDuration;
   double? _walletBalance;
+  double _outstandingAmount = 0;
+  List<Map<String, dynamic>> _outstandingLines = [];
   bool _isLoadingWalletBalance = false;
   bool _isSubmitting = false;
   bool _isCalculatingRoute = false;
@@ -297,8 +300,16 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
     try {
       final balance = await WalletService.getClientBalance(clientId);
+      final outstanding =
+          await ClientOutstandingService.getOutstandingAmount(clientId);
+      final lines =
+          await ClientOutstandingService.getPendingCharges(clientId);
       if (!mounted) return;
-      setState(() => _walletBalance = balance);
+      setState(() {
+        _walletBalance = balance;
+        _outstandingAmount = outstanding;
+        _outstandingLines = lines;
+      });
     } catch (_) {
       // Le flux reste fonctionnel même si le solde n'est pas récupéré.
     } finally {
@@ -318,16 +329,24 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     return 'Solde: ${_walletBalance!.toStringAsFixed(0)} FCFA';
   }
 
+  double get _walletTotalDue {
+    final est = _estimatedPrice ?? 0.0;
+    return est + _outstandingAmount;
+  }
+
   bool _isWalletInsufficientForCurrentEstimate() {
     if (_walletBalance == null || _estimatedPrice == null) return false;
-    return _walletBalance! < _estimatedPrice!;
+    return _walletBalance! < _walletTotalDue;
   }
 
   String? _step2WalletWarningText() {
     if (_estimatedPrice == null || !_isWalletInsufficientForCurrentEstimate()) {
       return null;
     }
-    return 'Solde insuffisant pour cette course (${_estimatedPrice!.toStringAsFixed(0)} FCFA).';
+    final extra = _outstandingAmount > 0
+        ? ' (course ${_estimatedPrice!.toStringAsFixed(0)} + régularisation ${_outstandingAmount.toStringAsFixed(0)} F)'
+        : '';
+    return 'Solde insuffisant${_walletTotalDue > 0 ? ' : ${_walletTotalDue.toStringAsFixed(0)} FCFA requis$extra' : ''}.';
   }
 
   Future<void> _selectPaymentMethod(String value) async {
@@ -1157,30 +1176,38 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationLocation == null) return;
     if (_paymentMethod == 'wallet') {
       final balance = await WalletService.getClientBalance(effectiveClientId);
-      if (WalletService.isServiceBlockedByDebt(balance) && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Les services Dréba vous sont refusés jusqu\'au paiement de votre solde (${balance.toStringAsFixed(0)} FCFA). Rechargez votre portefeuille.',
-            ),
-            backgroundColor: AppTheme.errorRed,
-          ),
-        );
-        return;
-      }
+      final outstanding =
+          await ClientOutstandingService.getOutstandingAmount(effectiveClientId);
       final price = _estimatedPrice ?? 0.0;
-      if (balance < price) {
+      final totalDue = price + outstanding;
+      if (_paymentTiming == 'now' && balance < totalDue) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Solde insuffisant. Vous avez ${balance.toStringAsFixed(0)} FCFA.',
+                outstanding > 0
+                    ? 'Solde insuffisant (${balance.toStringAsFixed(0)} F). Course ${price.toStringAsFixed(0)} F + régularisation ${outstanding.toStringAsFixed(0)} F = ${totalDue.toStringAsFixed(0)} F.'
+                    : 'Solde insuffisant. Vous avez ${balance.toStringAsFixed(0)} FCFA, ${totalDue.toStringAsFixed(0)} F requis.',
               ),
               backgroundColor: AppTheme.errorRed,
             ),
           );
         }
         return;
+      }
+      if (_paymentTiming == 'after' && balance < totalDue) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                outstanding > 0
+                    ? 'À la fin de course, le portefeuille devra couvrir ${totalDue.toStringAsFixed(0)} F (dont ${outstanding.toStringAsFixed(0)} F à régulariser). Solde actuel : ${balance.toStringAsFixed(0)} F.'
+                    : 'À la fin de course, prévoyez ${totalDue.toStringAsFixed(0)} F sur le portefeuille (solde : ${balance.toStringAsFixed(0)} F).',
+              ),
+              backgroundColor: AppTheme.primaryOrange,
+            ),
+          );
+        }
       }
     }
     final active = await _firestore.getActiveClientBooking(effectiveClientId);
@@ -2299,6 +2326,70 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     cardBg: cardBg,
                     borderColor: borderColor,
                   ),
+                  if (_outstandingAmount > 0) ...[
+                    SizedBox(height: sp * 0.8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryOrange.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppTheme.primaryOrange.withOpacity(0.35),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Montants à régulariser',
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primaryOrange,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${_outstandingAmount.toStringAsFixed(0)} FCFA seront ajoutés à la facture de cette course (annulation précédente).',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              color: sectionTitleColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  SizedBox(height: sp * 1.2),
+                  Text(
+                    'Quand payer ?',
+                    style: GoogleFonts.poppins(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: sectionTitleColor,
+                    ),
+                  ),
+                  SizedBox(height: sp * 0.6),
+                  _buildPaymentTimingChip(
+                    value: 'after',
+                    title: 'À la fin de la course',
+                    subtitle: 'Paiement au chauffeur ou portefeuille en fin de trajet',
+                    selected: _paymentTiming == 'after',
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                  ),
+                  SizedBox(height: sp * 0.5),
+                  _buildPaymentTimingChip(
+                    value: 'now',
+                    title: 'Payer maintenant',
+                    subtitle: _paymentMethod == 'wallet'
+                        ? 'Débit portefeuille dès la confirmation'
+                        : 'Enregistrement du paiement à la réservation',
+                    selected: _paymentTiming == 'now',
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                  ),
                 ],
               ),
             ),
@@ -2438,6 +2529,72 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 color: passiveSubtextColor,
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPaymentTimingChip({
+    required String value,
+    required String title,
+    required String subtitle,
+    required bool selected,
+    required Color cardBg,
+    required Color borderColor,
+  }) {
+    return InkWell(
+      onTap: () {
+        if (_paymentTiming == value) return;
+        HapticFeedbackHelper.selection();
+        setState(() => _paymentTiming = value);
+      },
+      borderRadius: BorderRadius.circular(12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppTheme.primaryOrange.withOpacity(0.12)
+              : cardBg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? AppTheme.primaryOrange : borderColor,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              value == 'now'
+                  ? Icons.flash_on_rounded
+                  : Icons.schedule_rounded,
+              color: selected ? AppTheme.primaryOrange : AppTheme.grey600,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      color: AppTheme.grey600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (selected)
+              const Icon(Icons.check_circle, color: AppTheme.primaryOrange),
           ],
         ),
       ),
@@ -2907,7 +3064,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                 ),
                               ),
                               Text(
-                                _paymentMethod.toUpperCase(),
+                                '${_paymentMethod.toUpperCase()} • ${_paymentTiming == 'now' ? 'Payer maintenant' : 'À la fin'}',
                                 style: GoogleFonts.poppins(
                                   fontSize: 12,
                                   color: mutedColor,

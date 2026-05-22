@@ -18,7 +18,10 @@ import '../../../../core/models/driver_model.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
+import '../../../../core/models/ride_invoice_model.dart';
+import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/ride_completion_service.dart';
+import '../../../../core/widgets/ride_invoice_breakdown_widget.dart';
 import '../../../../core/services/route_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/security_service.dart';
@@ -69,6 +72,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   bool _showArrivalSummaryBeforePayment = true;
   bool _showCompletionSuccessStage = false;
   double? _completedFinalPrice;
+  double _outstandingTotal = 0;
+  List<Map<String, dynamic>> _outstandingLines = [];
   final TextEditingController _successCommentController =
       TextEditingController();
 
@@ -178,6 +183,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         _showCompletionSuccessStage = false;
       }
     });
+    final clientId = booking.clientId ?? '';
+    if (clientId.isNotEmpty &&
+        (newStatus == 'arrived_destination' || booking.status == 'in_progress')) {
+      _loadOutstandingPreview(clientId);
+    }
     if (prevStatus != newStatus) {
       _previousRideStatus = newStatus;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -525,6 +535,52 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         ),
       );
     }
+  }
+
+  Future<void> _loadOutstandingPreview(String clientId) async {
+    try {
+      final total =
+          await ClientOutstandingService.getOutstandingAmount(clientId);
+      final lines =
+          await ClientOutstandingService.getPendingCharges(clientId);
+      if (!_isDisposed && mounted) {
+        setState(() {
+          _outstandingTotal = total;
+          _outstandingLines = lines;
+        });
+      }
+    } catch (e) {
+      debugPrint('ActiveRidePage _loadOutstandingPreview: $e');
+    }
+  }
+
+  RideInvoice _previewInvoiceForEndOfRide() {
+    final b = _booking!;
+    final rideFare = b.estimatedPrice ?? 0.0;
+    final distKm = b.estimatedDistance != null
+        ? (b.estimatedDistance! > 100
+            ? b.estimatedDistance! / 1000
+            : b.estimatedDistance!)
+        : 0.0;
+    return RideInvoice(
+      bookingId: b.bookingId ?? widget.bookingId,
+      clientId: b.clientId,
+      baseFare: rideFare * 0.3,
+      distanceKm: distKm,
+      durationMinutes: 0,
+      distanceAmount: rideFare * 0.7,
+      durationAmount: 0,
+      subtotal: rideFare,
+      promoDiscount: 0,
+      totalBeforeCommission: rideFare,
+      commissionTotal: rideFare * 0.2,
+      taxesAmount: rideFare * 0.05,
+      drebaAmount: rideFare * 0.15,
+      finalPrice: rideFare,
+      rideFareAmount: rideFare,
+      clientTotalCharged: rideFare + _outstandingTotal + (_tipAmount ?? 0),
+      driverEarnings: rideFare * 0.8,
+    );
   }
 
   void _onSharePosition() async {
@@ -2191,8 +2247,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   Widget _buildEndOfRidePanel() {
-    final price = _booking?.estimatedPrice ?? 0.0;
-
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
@@ -2259,8 +2313,28 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               ],
             ),
             const SizedBox(height: 16),
-            _buildInvoiceRow('Total', '${price.toStringAsFixed(0)} FCFA',
-                isTotal: true),
+            if (_booking != null)
+              RideInvoiceBreakdownWidget(
+                invoice: _previewInvoiceForEndOfRide(),
+                outstandingLines: _outstandingLines,
+                outstandingTotal: _outstandingTotal,
+                tipAmount: _tipAmount ?? 0,
+              ),
+            if (_outstandingTotal > 0 &&
+                (_effectivePaymentMethod() == 'cash' ||
+                    _effectivePaymentMethod() == 'nita' ||
+                    _effectivePaymentMethod() == 'amana'))
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  'Remettez au chauffeur le total indiqué (course + régularisation ${_outstandingTotal.toStringAsFixed(0)} F).',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: AppTheme.primaryOrange,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             const SizedBox(height: 14),
             Text(
               'Mode de paiement en fin de course',

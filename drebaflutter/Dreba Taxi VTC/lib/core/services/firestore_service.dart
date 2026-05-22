@@ -452,6 +452,7 @@ class FirestoreService {
     required double driverLng,
     double radiusKm = 10.0,
     String? serviceType,
+    String? excludeDriverId,
   }) {
     return watchPendingBookings(serviceType).map((list) {
       final nearby = <Booking>[];
@@ -459,6 +460,11 @@ class FirestoreService {
         // Ne montrer que les vraies demandes : pending et pas encore acceptées (pas de driverId)
         if (b.status != 'pending') continue;
         if (b.driverId != null && b.driverId!.trim().isNotEmpty) continue;
+        if (excludeDriverId != null &&
+            excludeDriverId.isNotEmpty &&
+            b.rejectedByDriverIds.contains(excludeDriverId)) {
+          continue;
+        }
         final pickup = b.pickupLocation;
         if (pickup.isEmpty) continue;
         final lat = pickup['lat'] ?? pickup['latitude'];
@@ -649,18 +655,21 @@ class FirestoreService {
     required String driverId,
   }) async {
     await _ensureAuth();
-    await updateBooking(bookingId, {
-      'status': 'rejected',
-      'rejectedBy': driverId,
-      'rejectedAt': FieldValue.serverTimestamp(),
-    });
-
-    await _firestore.collection('drivers').doc(driverId).update({
-      'isOccupied': false,
-      'currentBookingId': null,
-      'currentBookingStatus': 'rejected',
+    await _firestore.collection('bookings').doc(bookingId).update({
+      'rejectedByDriverIds': FieldValue.arrayUnion([driverId]),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    final driverRef = _firestore.collection('drivers').doc(driverId);
+    final driverSnap = await driverRef.get();
+    if (driverSnap.exists &&
+        (driverSnap.data()?['currentBookingId'] == bookingId)) {
+      await driverRef.update({
+        'isOccupied': false,
+        'currentBookingId': null,
+        'currentBookingStatus': null,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
   }
 
   /// Met à jour le statut détaillé de la course (driver_approaching, arrived, departed, en_route, arrived_destination).

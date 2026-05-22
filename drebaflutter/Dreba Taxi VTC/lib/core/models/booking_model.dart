@@ -57,6 +57,9 @@ class Booking {
   /// Référence affichée type N°1-130125 (N° du jour + DDMMYY)
   final String? referenceCode;
 
+  /// Chauffeurs ayant refusé cette demande (refus local, la course reste visible aux autres).
+  final List<String> rejectedByDriverIds;
+
   Booking({
     this.bookingId,
     required this.status,
@@ -103,6 +106,7 @@ class Booking {
     this.rideStatus,
     this.rideStartedAt,
     this.referenceCode,
+    this.rejectedByDriverIds = const [],
   });
 
   factory Booking.fromFirestore(DocumentSnapshot doc) {
@@ -163,6 +167,9 @@ class Booking {
       rideStatus: data['rideStatus'],
       rideStartedAt: (data['rideStartedAt'] as Timestamp?)?.toDate(),
       referenceCode: data['referenceCode'] as String?,
+      rejectedByDriverIds: data['rejectedByDriverIds'] != null
+          ? List<String>.from(data['rejectedByDriverIds'])
+          : const [],
     );
   }
 

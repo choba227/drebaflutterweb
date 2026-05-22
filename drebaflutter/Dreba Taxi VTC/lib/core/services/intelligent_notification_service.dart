@@ -102,8 +102,7 @@ class IntelligentNotificationService {
       
       final rejections = await _firestore
           .collection('bookings')
-          .where('driverId', isEqualTo: driverId)
-          .where('status', isEqualTo: 'rejected')
+          .where('rejectedByDriverIds', arrayContains: driverId)
           .where('updatedAt', isGreaterThan: Timestamp.fromDate(thirtyMinutesAgo))
           .get();
 
@@ -121,9 +120,7 @@ class IntelligentNotificationService {
   }) async {
     try {
       await _firestore.collection('bookings').doc(bookingId).update({
-        'status': 'rejected',
-        'rejectedBy': driverId,
-        'rejectedAt': FieldValue.serverTimestamp(),
+        'rejectedByDriverIds': FieldValue.arrayUnion([driverId]),
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (e) {

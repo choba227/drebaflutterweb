@@ -11,6 +11,7 @@ import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/services/client_scoring_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
@@ -2376,9 +2377,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         builder: (context, snapshot) {
           final balance = snapshot.data ?? 0.0;
           final isNegative = balance < 0;
-          final debtBlocked = WalletService.isServiceBlockedByDebt(balance);
-
-          return SingleChildScrollView(
+          return StreamBuilder<double>(
+            stream: ClientOutstandingService.watchOutstandingAmount(clientId),
+            builder: (context, outstandingSnap) {
+              final outstanding = outstandingSnap.data ?? 0.0;
+              return SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: ResponsiveHelper.containerPadding(context),
             child: Column(
@@ -2393,23 +2396,23 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   ),
                 ),
                 SizedBox(height: ResponsiveHelper.sectionSpacing(context)),
-                if (debtBlocked)
+                if (outstanding > 0)
                   Container(
                     padding: const EdgeInsets.all(12),
                     margin: const EdgeInsets.only(bottom: 16),
                     decoration: BoxDecoration(
-                      color: AppTheme.errorRed.withOpacity(0.12),
+                      color: AppTheme.primaryOrange.withOpacity(0.12),
                       borderRadius: BorderRadius.circular(12),
-                      border:
-                          Border.all(color: AppTheme.errorRed.withOpacity(0.5)),
+                      border: Border.all(
+                          color: AppTheme.primaryOrange.withOpacity(0.5)),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.block, color: AppTheme.errorRed),
+                        Icon(Icons.receipt_long, color: AppTheme.primaryOrange),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'Les services Dréba vous sont refusés jusqu\'au paiement de votre solde (${balance.toStringAsFixed(0)} FCFA). Rechargez pour débloquer.',
+                            '${outstanding.toStringAsFixed(0)} FCFA à régulariser : ce montant sera ajouté automatiquement sur la facture de votre prochaine course (annulation précédente).',
                             style: GoogleFonts.poppins(
                                 fontSize: 13,
                                 color: Theme.of(context).colorScheme.onSurface),
@@ -2583,6 +2586,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 ),
               ],
             ),
+          );
+            },
           );
         },
       ),

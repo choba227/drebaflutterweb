@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../models/ride_invoice_model.dart';
 import '../utils/ride_label_helper.dart';
+import 'client_outstanding_service.dart';
 import 'pricing_service.dart';
 import 'wallet_service.dart';
 import 'firestore_service.dart';
@@ -65,14 +66,27 @@ class RideCompletionService {
       ),
     );
 
-    // Pré-vérification solde wallet : évite de marquer la course "completed" puis échouer au débit
-    if (effectivePaymentMethod == 'wallet' && booking.clientId != null) {
-      final balance = await WalletService.getClientBalance(booking.clientId!);
-      if (balance < priceResult.finalPrice) {
+    final rideFare = priceResult.finalPrice;
+    final tip = tipAmount ?? 0.0;
+    final clientId = booking.clientId;
+    List<Map<String, dynamic>> outstandingLines = [];
+    var outstandingTotal = 0.0;
+    if (clientId != null && clientId.isNotEmpty) {
+      outstandingLines =
+          await ClientOutstandingService.getPendingCharges(clientId);
+      outstandingTotal =
+          await ClientOutstandingService.getOutstandingAmount(clientId);
+    }
+    final clientTotalCharged = rideFare + outstandingTotal + tip;
+
+    if (effectivePaymentMethod == 'wallet' && clientId != null) {
+      final balance = await WalletService.getClientBalance(clientId);
+      if (balance < clientTotalCharged) {
         return RideCompletionResult(
           success: false,
           error:
-              'Solde portefeuille insuffisant (${balance.toStringAsFixed(0)} FCFA). Rechargez votre portefeuille.',
+              'Solde insuffisant (${balance.toStringAsFixed(0)} FCFA). Total à payer : ${clientTotalCharged.toStringAsFixed(0)} FCFA'
+              '${outstandingTotal > 0 ? ' (dont ${outstandingTotal.toStringAsFixed(0)} F à régulariser)' : ''}.',
         );
       }
     }
@@ -94,7 +108,12 @@ class RideCompletionService {
       commissionTotal: priceResult.commissionTotal,
       taxesAmount: priceResult.taxesAmount,
       drebaAmount: priceResult.drebaAmount,
-      finalPrice: priceResult.finalPrice,
+      finalPrice: rideFare,
+      rideFareAmount: rideFare,
+      outstandingSettledAmount:
+          outstandingTotal > 0 ? outstandingTotal : null,
+      clientTotalCharged: clientTotalCharged,
+      outstandingBreakdown: outstandingLines,
       driverEarnings: priceResult.driverEarnings,
       tipAmount: tipAmount,
       paymentMethod: effectivePaymentMethod,
@@ -114,7 +133,9 @@ class RideCompletionService {
           'status': 'completed',
           'completedAt': FieldValue.serverTimestamp(),
           'rideStatus': 'arrived_destination',
-          'finalPrice': priceResult.finalPrice,
+          'finalPrice': rideFare,
+          'clientTotalCharged': clientTotalCharged,
+          if (outstandingTotal > 0) 'outstandingSettledAmount': outstandingTotal,
           'actualDistanceKm': actualDistanceKm,
           'actualDurationMinutes': actualDurationMinutes,
           if (completedBy != null) 'completedBy': completedBy,
@@ -134,28 +155,26 @@ class RideCompletionService {
       });
 
       final paymentMethodNorm = effectivePaymentMethod;
-      final clientId = booking.clientId;
       final driverId = booking.driverId;
-      final finalPrice = priceResult.finalPrice;
-      final driverEarningsNet = priceResult.driverEarnings + (tipAmount ?? 0);
+      final driverEarningsNet = priceResult.driverEarnings + tip;
       final commissionAlreadyCharged = (booking.commissionDeducted ?? 0) > 0;
       final commissionDeducted = booking.commissionDeducted ?? 0.0;
       final commissionAdjustment =
           priceResult.commissionTotal - commissionDeducted;
       final driverCreditAmount = commissionAlreadyCharged
-          ? (finalPrice + (tipAmount ?? 0) - commissionAdjustment)
+          ? (rideFare + tip - commissionAdjustment)
           : driverEarningsNet;
 
       if (clientId != null && driverId != null) {
-        // 1. CLIENT : débit uniquement si wallet (pas pour cash, nita, amana)
-        // NITA/AMANA sont des paiements externes - le client paie via l'app externe
         if (paymentMethodNorm == 'wallet') {
+          final debitDesc = outstandingTotal > 0
+              ? 'Course + régularisation (${outstandingTotal.toStringAsFixed(0)} F)'
+              : 'Paiement ${RideLabelHelper.rideNameFromId(bookingId)}';
           final debited = await WalletService.debitClientWallet(
             clientId: clientId,
-            amount: finalPrice,
+            amount: clientTotalCharged,
             bookingId: bookingId,
-            description:
-                'Paiement ${RideLabelHelper.rideNameFromId(bookingId)}',
+            description: debitDesc,
           );
           if (!debited) {
             await _updateInvoicePaymentStatus(bookingId, 'failed',
@@ -169,7 +188,14 @@ class RideCompletionService {
             return RideCompletionResult(
               success: false,
               error:
-                  'Solde portefeuille insuffisant. Rechargez votre portefeuille puis réessayez.',
+                  'Solde portefeuille insuffisant pour le total (${clientTotalCharged.toStringAsFixed(0)} FCFA). Rechargez puis réessayez.',
+            );
+          }
+          if (outstandingTotal > 0) {
+            await ClientOutstandingService.settleAllPendingForClient(
+              clientId: clientId,
+              settlementBookingId: bookingId,
+              invoiceId: invoiceRef.id,
             );
           }
         }
@@ -197,8 +223,14 @@ class RideCompletionService {
             paymentMethod: paymentMethodNorm,
           );
         }
-        // Pour NITA/AMANA : pas de crédit immédiat
-        // Le chauffeur sera crédité seulement après confirmation du paiement externe
+        if (outstandingTotal > 0 &&
+            paymentMethodNorm != 'wallet') {
+          await ClientOutstandingService.settleAllPendingForClient(
+            clientId: clientId,
+            settlementBookingId: bookingId,
+            invoiceId: invoiceRef.id,
+          );
+        }
 
         // 3. ADMIN : commission
         await _recordAdminCommission(
@@ -216,7 +248,7 @@ class RideCompletionService {
             invoiceId: invoiceRef.id,
             clientId: clientId,
             driverId: driverId,
-            finalPrice: finalPrice,
+            finalPrice: clientTotalCharged,
             driverEarnings: driverEarningsNet,
             commissionTotal: priceResult.commissionTotal,
             paymentMethod: paymentMethodNorm,
@@ -239,8 +271,9 @@ class RideCompletionService {
 
       return RideCompletionResult(
         success: true,
-        finalPrice: finalPrice,
+        finalPrice: clientTotalCharged,
         driverEarnings: driverEarningsNet,
+        invoiceId: invoiceRef.id,
       );
     } catch (e) {
       debugPrint('RideCompletionService completeRide: $e');
@@ -270,6 +303,13 @@ class RideCompletionService {
       'taxesAmount': inv.taxesAmount,
       'drebaAmount': inv.drebaAmount,
       'finalPrice': inv.finalPrice,
+      if (inv.rideFareAmount != null) 'rideFareAmount': inv.rideFareAmount,
+      if (inv.outstandingSettledAmount != null)
+        'outstandingSettledAmount': inv.outstandingSettledAmount,
+      if (inv.clientTotalCharged != null)
+        'clientTotalCharged': inv.clientTotalCharged,
+      if (inv.outstandingBreakdown.isNotEmpty)
+        'outstandingBreakdown': inv.outstandingBreakdown,
       'driverEarnings': inv.driverEarnings,
       'tipAmount': inv.tipAmount ?? 0.0,
       if (inv.paymentMethod != null) 'paymentMethod': inv.paymentMethod,

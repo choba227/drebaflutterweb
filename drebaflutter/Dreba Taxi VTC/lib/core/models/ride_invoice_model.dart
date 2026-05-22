@@ -24,6 +24,11 @@ class RideInvoice {
   final double taxesAmount;
   final double drebaAmount;
   final double finalPrice;
+  /// Tarif course seul (hors régularisation / pourboire).
+  final double? rideFareAmount;
+  final double? outstandingSettledAmount;
+  final double? clientTotalCharged;
+  final List<Map<String, dynamic>> outstandingBreakdown;
   final double driverEarnings;
   final double? tipAmount;
 
@@ -54,6 +59,10 @@ class RideInvoice {
     required this.taxesAmount,
     required this.drebaAmount,
     required this.finalPrice,
+    this.rideFareAmount,
+    this.outstandingSettledAmount,
+    this.clientTotalCharged,
+    this.outstandingBreakdown = const [],
     required this.driverEarnings,
     this.tipAmount,
     this.paymentMethod,
@@ -107,6 +116,17 @@ class RideInvoice {
       taxesAmount: _toDouble(data['taxesAmount']),
       drebaAmount: _toDouble(data['drebaAmount']),
       finalPrice: _toDouble(data['finalPrice']),
+      rideFareAmount: _toDoubleOrNull(data['rideFareAmount']),
+      outstandingSettledAmount:
+          _toDoubleOrNull(data['outstandingSettledAmount']),
+      clientTotalCharged: _toDoubleOrNull(data['clientTotalCharged']),
+      outstandingBreakdown: data['outstandingBreakdown'] != null
+          ? List<Map<String, dynamic>>.from(
+              (data['outstandingBreakdown'] as List).map(
+                (e) => Map<String, dynamic>.from(e as Map),
+              ),
+            )
+          : const [],
       driverEarnings: _toDouble(data['driverEarnings']),
       tipAmount: _toDoubleOrNull(data['tipAmount']),
       paymentMethod: data['paymentMethod'],
@@ -136,6 +156,12 @@ class RideInvoice {
         'taxesAmount': taxesAmount,
         'drebaAmount': drebaAmount,
         'finalPrice': finalPrice,
+        if (rideFareAmount != null) 'rideFareAmount': rideFareAmount,
+        if (outstandingSettledAmount != null)
+          'outstandingSettledAmount': outstandingSettledAmount,
+        if (clientTotalCharged != null) 'clientTotalCharged': clientTotalCharged,
+        if (outstandingBreakdown.isNotEmpty)
+          'outstandingBreakdown': outstandingBreakdown,
         'driverEarnings': driverEarnings,
         if (tipAmount != null) 'tipAmount': tipAmount,
         if (paymentMethod != null) 'paymentMethod': paymentMethod,

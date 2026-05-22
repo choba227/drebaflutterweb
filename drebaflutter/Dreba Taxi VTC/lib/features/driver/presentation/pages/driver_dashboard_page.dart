@@ -1391,6 +1391,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         driverLng: _currentPosition!.longitude,
         radiusKm: _radiusKm,
         serviceType: _serviceType,
+        excludeDriverId: _driverId,
       ),
       builder: (context, snapshot) {
         final items = snapshot.data ?? [];
@@ -1767,6 +1768,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         driverLng: _currentPosition!.longitude,
         radiusKm: _radiusKm,
         serviceType: _serviceType,
+        excludeDriverId: _driverId,
       ),
       builder: (context, snapshot) {
         final items = snapshot.data ?? [];

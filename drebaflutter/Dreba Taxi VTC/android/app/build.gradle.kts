@@ -86,15 +86,13 @@ android {
 
     buildTypes {
         release {
-            if (!hasReleaseSigningConfig) {
-                throw GradleException(
-                    "Release signing non configuré. " +
-                        "Ajoutez android/key.properties avec keyAlias/keyPassword/storeFile/storePassword " +
-                        "et assurez-vous que la clé a bien ses SHA-1/SHA-256 enregistrés dans Firebase " +
-                        "pour le package com.dreba.taxivtc."
-                )
+            // Sans key.properties : APK release signé en debug (tests locaux uniquement).
+            // Play Store : android/create_keystore.ps1 + android/key.properties
+            signingConfig = if (hasReleaseSigningConfig) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
             }
-            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

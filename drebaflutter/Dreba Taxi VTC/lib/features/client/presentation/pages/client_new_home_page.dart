@@ -38,6 +38,9 @@ class ClientNewHomePage extends StatefulWidget {
   /// Panneau bus / food / bannières (depuis l'accueil carte) : fermer au lieu d'ouvrir /reservation.
   final bool partnersPanelOnly;
 
+  /// Contrôleur partagé avec [DraggableScrollableSheet] (modal partenaires).
+  final ScrollController? scrollController;
+
   const ClientNewHomePage({
     super.key,
     required this.bookings,
@@ -46,6 +49,7 @@ class ClientNewHomePage extends StatefulWidget {
     required this.onShowBookingDetail,
     this.onReserveRide,
     this.partnersPanelOnly = false,
+    this.scrollController,
   });
 
   @override
@@ -222,6 +226,26 @@ class _ClientNewHomePageState extends State<ClientNewHomePage>
     }
   }
 
+  Widget _buildMainScroll(bool isDark, double hp, Color scaffoldBg) {
+    return CustomScrollView(
+      controller: widget.scrollController,
+      physics: widget.scrollController != null
+          ? const ClampingScrollPhysics()
+          : null,
+      slivers: [
+        if (!widget.partnersPanelOnly)
+          SliverToBoxAdapter(child: _buildHeader(isDark, hp)),
+        if (!widget.partnersPanelOnly)
+          SliverToBoxAdapter(child: _buildBannerSection(isDark, hp)),
+        SliverToBoxAdapter(child: _buildServicesSection(isDark, hp)),
+        SliverToBoxAdapter(child: _buildFoodPartnersSection(isDark, hp)),
+        if (!widget.partnersPanelOnly)
+          SliverToBoxAdapter(child: _buildActivitySection(isDark, hp)),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -230,19 +254,17 @@ class _ClientNewHomePageState extends State<ClientNewHomePage>
     final hp = ResponsiveHelper.horizontalPadding(context);
     final scaffoldBg = isDark ? _backgroundDark : _backgroundLight;
 
+    if (widget.partnersPanelOnly) {
+      return ColoredBox(
+        color: scaffoldBg,
+        child: _buildMainScroll(isDark, hp, scaffoldBg),
+      );
+    }
+
     return Scaffold(
       backgroundColor: scaffoldBg,
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(child: _buildHeader(isDark, hp)),
-            SliverToBoxAdapter(child: _buildBannerSection(isDark, hp)),
-            SliverToBoxAdapter(child: _buildServicesSection(isDark, hp)),
-            SliverToBoxAdapter(child: _buildFoodPartnersSection(isDark, hp)),
-            SliverToBoxAdapter(child: _buildActivitySection(isDark, hp)),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
-          ],
-        ),
+        child: _buildMainScroll(isDark, hp, scaffoldBg),
       ),
     );
   }

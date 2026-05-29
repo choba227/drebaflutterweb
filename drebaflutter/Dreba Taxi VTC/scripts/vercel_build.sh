@@ -50,9 +50,23 @@ _add_define FIREBASE_WEB_STORAGE_BUCKET
 _add_define FIREBASE_WEB_AUTH_DOMAIN
 _add_define FIREBASE_WEB_MEASUREMENT_ID
 _add_define SENTRY_DSN
+# Clé Maps dédiée (2e entrée api_key dans android/app/google-services.json) — PAS la clé Firebase Web.
+_DEFAULT_MAPS_KEY="AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU"
+if [ -n "${GOOGLE_MAPS_API_KEY:-}" ] && [ -n "${FIREBASE_WEB_API_KEY:-}" ]; then
+  if [ "${GOOGLE_MAPS_API_KEY}" = "${FIREBASE_WEB_API_KEY}" ]; then
+    echo ">> ERREUR CONFIG: GOOGLE_MAPS_API_KEY = FIREBASE_WEB_API_KEY sur Vercel."
+    echo ">> La clé Firebase (AIzaSyBavv...) ne sert pas à Maps JavaScript."
+    echo ">> Correction auto: utilisation de la clé Maps Android (${_DEFAULT_MAPS_KEY:0:12}...)."
+    export GOOGLE_MAPS_API_KEY="$_DEFAULT_MAPS_KEY"
+  fi
+fi
+if [ -z "${GOOGLE_MAPS_API_KEY:-}" ]; then
+  export GOOGLE_MAPS_API_KEY="$_DEFAULT_MAPS_KEY"
+fi
+
 _add_define GOOGLE_MAPS_API_KEY
 
-if [ -n "${GOOGLE_MAPS_API_KEY:-}" ] && [ -f web/index.html ]; then
+if [ -f web/index.html ]; then
   echo ">> Injection clé Google Maps dans web/index.html"
   sed -i "s|key=[A-Za-z0-9_-]*|key=${GOOGLE_MAPS_API_KEY}|g" web/index.html || true
 fi

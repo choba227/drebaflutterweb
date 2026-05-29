@@ -72,12 +72,10 @@ class BatchMatchingService {
           ? effectivePrice * (_kCommissionPercentOnAccept / 100)
           : 0.0;
 
-      // 3. Mettre à jour le booking avec le surge pricing
+      // 3. Enregistrer le surge sans modifier le prix convenu à la réservation
       if (booking.bookingId != null && surgeMultiplier > 1.0) {
-        final updatedPrice = effectivePrice;
         await _firestoreService.updateBooking(booking.bookingId!, {
           'surgeMultiplier': surgeMultiplier,
-          'estimatedPrice': updatedPrice,
         });
       }
 

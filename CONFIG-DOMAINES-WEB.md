@@ -11,9 +11,10 @@ Remplacez `VOTRE-PROJET` par le nom réel affiché dans Vercel (ex. `dreba-vtc`,
 
 1. [vercel.com](https://vercel.com) → votre projet **drebaflutterweb**
 2. Notez l’URL de production, par exemple :
-   - `https://dreba-vtc.vercel.app`
+   - `https://dreba.vercel.app` (domaine actuel)
+   - ou `https://dreba-vtc.vercel.app` selon le projet Vercel
 3. (Optionnel) Chaque **preview** a une URL du type :
-   - `https://dreba-vtc-git-branche-xxx.vercel.app`
+   - `https://drebaflutterweb-git-branche-xxx.vercel.app`
 4. (Optionnel) Domaine perso : `https://app.dreba.ne`
 
 Vous ajouterez **chaque URL utilisée** (sans `https://` dans Firebase Auth — voir ci-dessous).
@@ -34,7 +35,7 @@ Sans cette étape : erreur **`auth/unauthorized-domain`** à la connexion.
 
 | À ajouter | Exemple |
 |-----------|---------|
-| Domaine Vercel production | `dreba-vtc.vercel.app` |
+| Domaine Vercel production | `dreba.vercel.app` (ou votre domaine Vercel exact) |
 | Domaine personnalisé (si configuré) | `app.dreba.ne` |
 | Local (souvent déjà présent) | `localhost` |
 
@@ -119,10 +120,23 @@ Sans cette étape : carte grise, autocomplete adresses vide.
 - **Geocoding API** (adresses)
 - **Directions API** (itinéraires, si utilisé)
 
-### 3.2 Clé API Maps
+### 3.2 Clé API Maps (⚠️ pas la clé Firebase)
 
-1. **Credentials** → clé du type **API key** utilisée dans l’app  
-   (voir `web/index.html` et `lib/core/config/google_maps_config.dart` — projet **testvtc-3ba2b**)
+**Erreur fréquente :** sur Vercel, `GOOGLE_MAPS_API_KEY` a été remplie avec la même valeur que `FIREBASE_WEB_API_KEY` (`AIzaSyBavv...`). Cette clé sert à **Firebase**, pas à la carte. La carte reste grise même si le domaine est autorisé sur une autre clé.
+
+| Usage | Clé (projet testvtc-3ba2b) |
+|-------|----------------------------|
+| Firebase / Auth web | `AIzaSyBavvSTTFFCODF8_YLVVsfKaXgJXhbv3PA` → variable `FIREBASE_WEB_API_KEY` uniquement |
+| **Google Maps** (carte, Places, Directions) | `AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU` → variable `GOOGLE_MAPS_API_KEY` |
+
+**Vercel** → Settings → Environment Variables :
+
+- `GOOGLE_MAPS_API_KEY` = clé Maps ci-dessus (pas la clé Firebase)
+- Puis **Redeploy** (navigation privée pour tester)
+
+Vérification rapide : ouvrir `https://dreba.vercel.app/index.html` → la balise script Maps doit contenir `AIzaSyDEtdj...`, **pas** `AIzaSyBavv...`.
+
+1. **Credentials** → ouvrir la clé **Maps** (`AIzaSyDEtdj...`, pas `AIzaSyBavv...`)
 
 2. Cliquer sur la clé → **Application restrictions** :
 
@@ -131,6 +145,7 @@ Sans cette étape : carte grise, autocomplete adresses vide.
 3. **Website restrictions** — ajouter :
 
 ```
+https://dreba.vercel.app/*
 https://dreba-vtc.vercel.app/*
 https://*.vercel.app/*
 https://testvtc-3ba2b.web.app/*
@@ -138,6 +153,8 @@ https://testvtc-3ba2b.firebaseapp.com/*
 http://localhost/*
 http://127.0.0.1/*
 ```
+
+Ajoutez **exactement** le domaine affiché dans la barre d’adresse du navigateur (avec `https://` et `/*` à la fin).
 
 `https://*.vercel.app/*` couvre la plupart des previews Vercel (autorisé côté **Maps**, contrairement à Firebase Auth).
 

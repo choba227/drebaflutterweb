@@ -7,7 +7,9 @@
 
 param(
     [string]$FlutterRoot = $env:FLUTTER_ROOT,
-    [string]$AndroidSdk = $env:ANDROID_HOME
+    [string]$AndroidSdk = $env:ANDROID_HOME,
+    [switch]$Debug,
+    [switch]$AcceptLicenses
 )
 
 $ErrorActionPreference = "Stop"
@@ -63,16 +65,36 @@ if (Test-Path $localProps) {
     Set-Content -Path $localProps -Value $sdkDirLine
 }
 
+if ($AcceptLicenses) {
+    Write-Host ">> flutter doctor --android-licenses" -ForegroundColor Cyan
+    $yes = ("y`n" * 80) -join ""
+    try {
+        $yes | & $flutterBat doctor --android-licenses 2>&1 | Out-Host
+    } catch {
+        Write-Host "Licences non acceptees automatiquement (cmdline-tools manquant ?). Continuation du build..." -ForegroundColor Yellow
+    }
+}
+
+$keyProps = Join-Path $ProjectRoot "android\key.properties"
+if (-not $Debug -and -not (Test-Path $keyProps)) {
+    Write-Host ""
+    Write-Host "android/key.properties absent : APK release signe en mode DEBUG (tests locaux)." -ForegroundColor Yellow
+    Write-Host "Pour le Play Store : android\CREER_KEYSTORE.bat puis copier key.properties.example -> key.properties" -ForegroundColor Yellow
+    Write-Host ""
+}
+
 Set-Location $ProjectRoot
 Write-Host ">> flutter pub get" -ForegroundColor Cyan
 & $flutterBat pub get
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host ">> flutter build apk --release" -ForegroundColor Cyan
-& $flutterBat build apk --release
+$buildMode = if ($Debug) { "debug" } else { "release" }
+Write-Host ">> flutter build apk --$buildMode" -ForegroundColor Cyan
+& $flutterBat build apk "--$buildMode"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$apk = Join-Path $ProjectRoot "build\app\outputs\flutter-apk\app-release.apk"
+$apkName = if ($Debug) { "app-debug.apk" } else { "app-release.apk" }
+$apk = Join-Path $ProjectRoot "build\app\outputs\flutter-apk\$apkName"
 if (Test-Path $apk) {
     Write-Host ""
     Write-Host "APK ready:" -ForegroundColor Green

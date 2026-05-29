@@ -136,6 +136,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _isCalculatingRoute = false;
   String? _estimationError;
 
+  /// Devis verrouillé après la première estimation (évite recalculs API/Haversine aux étapes suivantes).
+  bool _priceQuoteLocked = false;
+  DateTime? _quotedRideDateTime;
+  String? _quotedRouteKey;
+
   /// Médiane orange pickup → destination (étape 1)
   Set<Polyline> _routePolylines = {};
   Timer? _routeDebounce;
@@ -978,7 +983,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _estimationError = null;
     });
     try {
-      await _calculateRouteAndPrice();
+      await _calculateRouteAndPrice(forceRecalculatePrice: true);
     } finally {
       if (mounted) {
         setState(() {
@@ -1076,41 +1081,35 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       );
       return;
     }
-    setState(() {
-      _isCalculatingRoute = true;
-      _estimationError = null;
-    });
-    try {
-      await _calculateRouteAndPrice();
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isCalculatingRoute = false;
-          _step = 3;
-        });
-      }
-    }
+    setState(() => _step = 3);
   }
 
   Future<void> _goToStep4() async {
-    setState(() {
-      _isCalculatingRoute = true;
-      _estimationError = null;
-    });
-    try {
-      await _calculateRouteAndPrice();
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isCalculatingRoute = false;
-          _step = 4;
-        });
-      }
-    }
+    setState(() => _step = 4);
   }
 
-  Future<void> _calculateRouteAndPrice() async {
+  String _currentQuoteKey() {
+    if (_pickupLocation == null || _destinationLocation == null) return '';
+    final p = _pickupLocation!;
+    final d = _destinationLocation!;
+    return '${p.latitude},${p.longitude}|${d.latitude},${d.longitude}|$_taxiCategory';
+  }
+
+  void _lockPriceQuote() {
+    _priceQuoteLocked = true;
+    _quotedRouteKey = _currentQuoteKey();
+    _quotedRideDateTime ??= DateTime.now();
+  }
+
+  Future<void> _calculateRouteAndPrice({bool forceRecalculatePrice = false}) async {
     if (_pickupLocation == null || _destinationLocation == null) return;
+
+    final quoteKey = _currentQuoteKey();
+    if (_priceQuoteLocked &&
+        !forceRecalculatePrice &&
+        _quotedRouteKey == quoteKey) {
+      return;
+    }
     final startLat = _pickupLocation!.latitude;
     final startLng = _pickupLocation!.longitude;
     final endLat = _destinationLocation!.latitude;
@@ -1144,11 +1143,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final durationMinutes = (durationSec / 60).ceil().clamp(1, 999);
 
     try {
+      if (forceRecalculatePrice) {
+        _quotedRideDateTime = DateTime.now();
+      }
       final priceResult = await PricingService.calculatePrice(
         distanceKm: distanceKm,
         durationMinutes: durationMinutes,
         serviceCategory: _taxiCategory,
         rideMode: 'solo',
+        rideDateTime: _quotedRideDateTime ?? DateTime.now(),
         isAirportTrip: PricingService.isAirportRideFromAddresses(
           pickupAddress: _pickupAddress,
           destinationAddress: _destinationAddress,
@@ -1161,6 +1164,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _estimatedDuration = durationMinutes;
           _estimationError = null;
         });
+        _lockPriceQuote();
       }
     } catch (e) {
       if (mounted) {

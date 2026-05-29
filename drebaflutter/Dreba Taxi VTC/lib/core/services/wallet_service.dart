@@ -1,17 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
-/// État portefeuille client (solde + régularisation sur prochaine facture).
-class ClientWalletSnapshot {
-  const ClientWalletSnapshot({
-    this.balance = 0.0,
-    this.outstandingAmount = 0.0,
-  });
-
-  final double balance;
-  final double outstandingAmount;
-}
-
+import '../models/client_wallet_snapshot.dart';
 import 'client_outstanding_service.dart';
 
 /// Service de gestion des portefeuilles (client, chauffeur).

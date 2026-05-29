@@ -1,8 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
-import 'wallet_service.dart';
-
 /// Montants à régulariser (ex. frais d'annulation) — réglés sur la prochaine facture course.
 /// Plus de solde négatif / blocage « dette » : tout est visible sur la facture.
 class ClientOutstandingService {
@@ -27,8 +25,11 @@ class ClientOutstandingService {
 
   static Stream<double> watchOutstandingAmount(String clientId) {
     if (clientId.isEmpty) return Stream.value(0.0);
-    return WalletService.watchClientWalletSnapshot(clientId)
-        .map((s) => s.outstandingAmount);
+    return FirebaseFirestore.instance
+        .collection(_walletsCollection)
+        .doc(clientId)
+        .snapshots()
+        .map((d) => (d.data()?['outstandingAmount'] as num?)?.toDouble() ?? 0.0);
   }
 
   /// Lignes en attente (affichage facture / admin).

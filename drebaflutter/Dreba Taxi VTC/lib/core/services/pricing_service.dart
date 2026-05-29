@@ -20,7 +20,7 @@ class PricingService {
   static const double _minimumBillableKm = 1.0;
   static const double _billableKmStep = 0.5;
   static const double _nightSurchargeSoloPercent = 30.0;
-  static const double _soloMultiplier = 3.0;
+  static const double _soloMultiplier = 2.0;
   static const double _airportSurcharge = 1000.0;
 
   static PricingConfig _cachedConfig = const PricingConfig();

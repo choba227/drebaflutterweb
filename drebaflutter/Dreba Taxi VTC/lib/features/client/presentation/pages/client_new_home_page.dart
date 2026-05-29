@@ -35,6 +35,9 @@ class ClientNewHomePage extends StatefulWidget {
   final void Function(Booking b) onShowBookingDetail;
   final VoidCallback? onReserveRide;
 
+  /// Panneau bus / food / bannières (depuis l'accueil carte) : fermer au lieu d'ouvrir /reservation.
+  final bool partnersPanelOnly;
+
   const ClientNewHomePage({
     super.key,
     required this.bookings,
@@ -42,6 +45,7 @@ class ClientNewHomePage extends StatefulWidget {
     required this.onViewAllHistory,
     required this.onShowBookingDetail,
     this.onReserveRide,
+    this.partnersPanelOnly = false,
   });
 
   @override
@@ -141,6 +145,11 @@ class _ClientNewHomePageState extends State<ClientNewHomePage>
         ..take(3);
 
   Future<void> _goToReservation() async {
+    if (widget.partnersPanelOnly) {
+      HapticFeedbackHelper.medium();
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     try {
       final phone = await SessionService.getClientPhoneE164();
       if (phone != null) {

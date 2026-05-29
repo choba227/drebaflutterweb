@@ -15,7 +15,7 @@ void main() {
   });
 
   group('PricingService - mode seul uniquement', () {
-    test('tarif standard jour (x3)', () async {
+    test('tarif standard jour (x2)', () async {
       final result = await PricingService.calculatePrice(
         distanceKm: 3.0,
         durationMinutes: 10,
@@ -23,7 +23,7 @@ void main() {
         rideDateTime: DateTime(2026, 1, 1, 10, 0),
       );
 
-      expect(result.finalPrice, 3300);
+      expect(result.finalPrice, 2200);
     });
 
     test('ancien rideMode normal est ignoré (même tarif solo)', () async {
@@ -35,7 +35,7 @@ void main() {
         rideDateTime: DateTime(2026, 1, 1, 10, 0),
       );
 
-      expect(result.finalPrice, 3300);
+      expect(result.finalPrice, 2200);
     });
 
     test('majoration nuit 00h-05h +30%', () async {
@@ -46,7 +46,7 @@ void main() {
         rideDateTime: DateTime(2026, 1, 1, 2, 0),
       );
 
-      expect(result.finalPrice, 4300);
+      expect(result.finalPrice, 2900);
     });
 
     test('hors plage nuit à 05h30', () async {
@@ -57,10 +57,10 @@ void main() {
         rideDateTime: DateTime(2026, 1, 1, 5, 30),
       );
 
-      expect(result.finalPrice, 3300);
+      expect(result.finalPrice, 2200);
     });
 
-    test('aéroport +1000 FCFA après x3', () async {
+    test('aeroport +1000 FCFA apres x2', () async {
       final result = await PricingService.calculatePrice(
         distanceKm: 3.0,
         durationMinutes: 10,
@@ -69,7 +69,7 @@ void main() {
         rideDateTime: DateTime(2026, 1, 1, 10, 0),
       );
 
-      expect(result.finalPrice, 4300);
+      expect(result.finalPrice, 3200);
     });
   });
 }

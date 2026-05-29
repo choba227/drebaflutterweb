@@ -9,7 +9,7 @@ Document de référence produit (mars 2026). Priorisation suggérée : **P0** (b
 | Action | Pourquoi |
 |--------|----------|
 | Afficher **prix estimé + fourchette** avant confirmation (distance palier 0,5 km déjà en place) | Réduit les abandons et litiges |
-| Rappeler sur l'écran récap : **mode seul x3**, **nuit 00h–05h +30 %**, **aéroport +1000** | Aligné avec le barème actuel |
+| Rappeler sur l'écran récap : **mode seul x2**, **nuit 00h–05h +30 %**, **aéroport +1000** | Aligné avec le barème actuel |
 | Facture PDF / écran fin de course avec **détail ligne par ligne** (base, km, majorations, commission) | Déjà partiel via `RideInvoice` — généraliser côté client |
 | Promo admin **horodatée et plafonnée** | Évite les abus et protège la marge |
 
@@ -90,7 +90,7 @@ Document de référence produit (mars 2026). Priorisation suggérée : **P0** (b
 
 Checklist manuelle (Android 15 gesture + 3-button, petit écran, clavier formulaire) :
 
-- [ ] Réservation solo → prix cohérent (x3 + nuit si applicable)
+- [ ] Réservation solo → prix cohérent (x2 + nuit si applicable)
 - [ ] Client : attente chauffeur, partage trajet, chat
 - [ ] Chauffeur : wallet < 2000 → pas d'acceptation ; blocage overlay
 - [ ] Web Vercel : login, carte, une réservation test

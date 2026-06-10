@@ -20,6 +20,10 @@ val hasReleaseSigningConfig = keystorePropertiesFile.exists() &&
     listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
         .all { !keystoreProperties.getProperty(it).isNullOrBlank() }
 
+val isPlayStoreBundleTask = gradle.startParameter.taskNames.any { task ->
+    task.contains("bundle", ignoreCase = true)
+}
+
 fun decodeDartDefines(): Map<String, String> {
     val encoded = project.findProperty("dart-defines") as? String ?: return emptyMap()
     if (encoded.isBlank()) return emptyMap()
@@ -49,8 +53,7 @@ val mapsApiKey = dartDefines["GOOGLE_MAPS_API_KEY"]
 android {
     namespace = "com.dreba.taxivtc"
     compileSdk = flutter.compileSdkVersion
-    // Utiliser le NDK 29 installé (28.2 était corrompu). Remplacer par flutter.ndkVersion si tu réinstalles le NDK 28.
-    ndkVersion = "29.0.14206865"
+    ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -86,8 +89,13 @@ android {
 
     buildTypes {
         release {
+            if (isPlayStoreBundleTask && !hasReleaseSigningConfig) {
+                throw GradleException(
+                    "Signature release obligatoire pour Google Play. " +
+                        "Lancez scripts\\setup_play_signing.ps1 puis scripts\\build_play_store.ps1"
+                )
+            }
             // Sans key.properties : APK release signé en debug (tests locaux uniquement).
-            // Play Store : android/create_keystore.ps1 + android/key.properties
             signingConfig = if (hasReleaseSigningConfig) {
                 signingConfigs.getByName("release")
             } else {

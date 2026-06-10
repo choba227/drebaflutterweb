@@ -63,3 +63,4 @@ app.*.map.json
 **/key.properties
 **/upload-keystore.jks
 **/*.jks
+**/PLAY_STORE_SIGNING_NOTES.local.txt

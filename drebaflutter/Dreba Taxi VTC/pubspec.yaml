@@ -1,7 +1,7 @@
 name: dreba_taxi_vtc
 description: Taxi Dreba - Réservation taxi/VTC
 publish_to: 'none'
-version: 3.0.1+9
+version: 3.0.1+10
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

@@ -54,17 +54,27 @@ L’app utilise le package **`com.dreba.taxivtc`**. Les fichiers `android/app/go
 
 Google Play exige le format **App Bundle** (.aab), pas l'APK.
 
+**Script tout-en-un (recommandé)** — double-clic ou terminal :
+
 ```powershell
 cd "Dreba Taxi VTC"
-flutter clean
-flutter pub get
-flutter build appbundle --release
+.\build_play_store.bat
 ```
 
-Le fichier généré se trouve ici :
+Ou manuellement :
+
+```powershell
+.\scripts\setup_play_signing.ps1          # première fois uniquement
+.\scripts\build_play_store.ps1 -SkipClean
+```
+
+Le fichier généré :
+
 ```
 build/app/outputs/bundle/release/app-release.aab
 ```
+
+**Version actuelle** : voir `pubspec.yaml` (`version: x.y.z+code`). Incrémentez le `+code` à chaque upload Play Store.
 
 ---
 

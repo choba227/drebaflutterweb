@@ -13,12 +13,10 @@ import '../../../../core/utils/responsive_helper.dart';
 /// Clé pour marquer l'onboarding comme vu (nouveaux utilisateurs uniquement).
 const String _kOnboardingCompleted = 'onboarding_completed';
 
-/// Chemins des assets onboarding (design blanc, illustrations DREBA).
-const String _kImagePage1 = 'assets/icons/onboarding_sans bouton1.png';
-const String _kImagePage2 = 'assets/icons/onboarding_sans bouton2.png';
+const String _kOutboardingImage = 'assets/icons/outboarding.png';
 const String _kButtonAsset = 'assets/icons/onboarding_bouton1.png';
 
-/// Page d'onboarding en 3 écrans — fond blanc, illustrations, catégories taxi, bouton PNG.
+/// Onboarding : écran hero (Outboarding) + catégories taxi.
 class OnboardingPage extends StatefulWidget {
   const OnboardingPage({super.key});
 
@@ -48,7 +46,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   void _onNext() {
-    if (_currentPage < 2) {
+    if (_currentPage < 1) {
       _pageController.nextPage(
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeInOut,
@@ -225,7 +223,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final vp = ResponsiveHelper.verticalPadding(context);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFFBC02D),
       body: SafeArea(
         child: Stack(
           children: [
@@ -233,22 +231,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
               controller: _pageController,
               onPageChanged: (i) {
                 setState(() => _currentPage = i);
-                if (i == 2 && _hasConnectivity == null && !_isCheckingConnectivity) {
+                if (i == 1 && _hasConnectivity == null && !_isCheckingConnectivity) {
                   _checkConnectivity();
                 }
               },
-              children: [
-                _OnboardingSlide(
-                  imagePath: _kImagePage1,
-                  title: 'DREBA TAXI',
-                  tagline: 'Trouve un chauffeur en quelques secondes.',
-                ),
-                _OnboardingSlide(
-                  imagePath: _kImagePage2,
-                  title: 'DREBA TAXI',
-                  tagline:
-                      'Des véhicules autour de toi, une prise en charge rapide, un prix clair.',
-                ),
+              children: const [
+                _OnboardingHeroSlide(imagePath: _kOutboardingImage),
                 _OnboardingCategoriesSlide(),
               ],
             ),
@@ -257,7 +245,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               top: vp * 2,
               right: hp * 1.5,
               child: TextButton(
-                onPressed: _currentPage == 2
+                onPressed: _currentPage == 1
                     ? _validateFinalStepAndComplete
                     : _completeOnboarding,
                 child: Text(
@@ -270,7 +258,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 ),
               ),
             ),
-            if (_currentPage == 2)
+            if (_currentPage == 1)
               Positioned(
                 left: hp * 1.5,
                 right: hp * 1.5,
@@ -435,7 +423,9 @@ class _OnboardingCategoriesSlide extends StatelessWidget {
     final titleSize = (22 * scaleW).clamp(18.0, 26.0);
     final bodySize = (14 * scaleW).clamp(12.0, 16.0);
 
-    return SingleChildScrollView(
+    return ColoredBox(
+      color: Colors.white,
+      child: SingleChildScrollView(
       padding: EdgeInsets.symmetric(
         horizontal: 28 * scaleW,
         vertical: 48,
@@ -496,6 +486,7 @@ class _OnboardingCategoriesSlide extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }
@@ -567,97 +558,29 @@ class _CategoryRow extends StatelessWidget {
   }
 }
 
-/// Slide onboarding : texte centré en haut, illustration en bas. Responsive.
-class _OnboardingSlide extends StatelessWidget {
+/// Écran hero plein écran (remplace les anciens onboarding 1 et 2).
+class _OnboardingHeroSlide extends StatelessWidget {
   final String imagePath;
-  final String title;
-  final String tagline;
 
-  const _OnboardingSlide({
-    required this.imagePath,
-    required this.title,
-    required this.tagline,
-  });
+  const _OnboardingHeroSlide({required this.imagePath});
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    const double designWidth = 393;
-    const double designHeight = 852;
-    final scaleW = size.width / designWidth;
-    final scaleH = size.height / designHeight;
-    // Responsive : tailles adaptées à l'écran
-    final titleSize = (24 * scaleW).clamp(20.0, 28.0);
-    final taglineSize = (16 * scaleW).clamp(14.0, 18.0);
-
-    return LayoutBuilder(
-      builder: (context, _) {
-        return SizedBox(
-          width: size.width,
-          height: size.height,
-          child: Column(
-            mainAxisSize: MainAxisSize.max,
-            children: [
-              // Espace haut
-              SizedBox(height: 32 * scaleH),
-              // Texte — centré en haut (remonté vers le centre de l'écran)
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 28 * scaleW),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Text(
-                      title,
-                      style: GoogleFonts.inter(
-                        fontSize: titleSize,
-                        fontWeight: FontWeight.w700,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    SizedBox(height: 10 * scaleH),
-                    Text(
-                      tagline,
-                      style: GoogleFonts.inter(
-                        fontSize: taglineSize,
-                        fontWeight: FontWeight.w400,
-                        color: AppTheme.grey600,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(height: 24 * scaleH),
-              // Illustration — occupe le reste
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 20 * scaleW),
-                  child: Image.asset(
-                    imagePath,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => _buildPlaceholder(size),
-                  ),
-                ),
-              ),
-              SizedBox(height: 100 * scaleH),
-            ],
+    return ColoredBox(
+      color: const Color(0xFFFBC02D),
+      child: SizedBox.expand(
+        child: Image.asset(
+          imagePath,
+          fit: BoxFit.cover,
+          alignment: Alignment.topCenter,
+          errorBuilder: (_, __, ___) => const Center(
+            child: Icon(
+              Icons.image_not_supported,
+              size: 48,
+              color: AppTheme.grey700,
+            ),
           ),
-        );
-      },
-    );
-  }
-
-  Widget _buildPlaceholder(Size size) {
-    return Container(
-      width: double.infinity,
-      height: double.infinity,
-      color: AppTheme.grey100,
-      child: const Icon(
-        Icons.image_not_supported,
-        size: 48,
-        color: AppTheme.grey500,
+        ),
       ),
     );
   }

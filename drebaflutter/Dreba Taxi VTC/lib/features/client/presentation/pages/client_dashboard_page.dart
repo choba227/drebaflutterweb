@@ -28,7 +28,6 @@ import '../../../../core/widgets/minimized_booking_bubble.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/utils/ride_label_helper.dart';
-import 'client_new_home_page.dart';
 import '../../../reservation/presentation/pages/reservation_uber_flow_page.dart';
 import 'lost_items_page.dart';
 
@@ -333,8 +332,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 child: ReservationUberFlowPage(
                   embeddedInDashboard: true,
                   onNotificationsPressed: () => _showNotifications(context),
-                  onPartnersPressed: () =>
-                      _showPartnersPanel(context, bookings),
                 ),
               ),
               const RepaintBoundary(child: FavoritesPage(embeddedInTab: true)),
@@ -1477,98 +1474,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               ],
             ),
           ),
-        );
-      },
-    );
-  }
-
-  void _showPartnersPanel(BuildContext context, List<Booking> bookings) {
-    final theme = Theme.of(context);
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: true,
-      enableDrag: true,
-      useRootNavigator: true,
-      barrierColor: Colors.black54,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.88,
-          minChildSize: 0.45,
-          maxChildSize: 0.95,
-          expand: false,
-          builder: (_, scrollController) {
-            return Material(
-              color: theme.scaffoldBackgroundColor,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(20)),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          tooltip: 'Fermer',
-                          icon: const Icon(Icons.close),
-                          onPressed: () => Navigator.of(sheetContext).pop(),
-                        ),
-                        Expanded(
-                          child: Center(
-                            child: Container(
-                              width: 40,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: theme.dividerColor,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 48),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: ClientNewHomePage(
-                      scrollController: scrollController,
-                      partnersPanelOnly: true,
-                      bookings: bookings,
-                      onNotificationsPressed: () {
-                        Navigator.of(sheetContext).pop();
-                        _showNotifications(context);
-                      },
-                      onViewAllHistory: () {
-                        Navigator.of(sheetContext).pop();
-                        _onTabTap(3);
-                      },
-                      onShowBookingDetail: (b) {
-                        Navigator.of(sheetContext).pop();
-                        final status = (b.status).toLowerCase();
-                        final canCancel = status == 'pending' ||
-                            status == 'accepted' ||
-                            status == 'in_progress';
-                        Color statusColor = AppTheme.grey500;
-                        if (status == 'completed') {
-                          statusColor = AppTheme.primaryOrange;
-                        } else if (status == 'cancelled') {
-                          statusColor = AppTheme.errorRed;
-                        } else if (status == 'in_progress') {
-                          statusColor = AppTheme.accentOrange;
-                        } else if (status == 'accepted') {
-                          statusColor = AppTheme.primaryOrange;
-                        }
-                        _showBookingDetailSheet(
-                            context, b, statusColor, canCancel);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
         );
       },
     );

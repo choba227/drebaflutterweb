@@ -1,7 +1,7 @@
 name: dreba_taxi_vtc
-description: Dréba VTC - Réservation taxi/VTC (Android, Web, PWA)
+description: Taxi Dreba - Réservation taxi/VTC
 publish_to: 'none'
-version: 2.0.1+9
+version: 3.0.1+9
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -114,6 +114,7 @@ flutter:
     - assets/icons/onboarding_sans bouton1.png
     - assets/icons/onboarding_sans bouton2.png
     - assets/icons/onboarding_bouton1.png
+    - assets/icons/outboarding.png
     - sonneries/
     - sonneries/dreba_taxi_arrived.mp3
     - sonneries/dreba_destination_arrived.mp3

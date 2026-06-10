@@ -44,9 +44,6 @@ class ReservationUberFlowPage extends StatefulWidget {
   /// Appelé au clic sur déconnexion dans l'AppBar quand embedded.
   final VoidCallback? onLogoutPressed;
 
-  /// Bus, food, bannières (partenariats) — accueil client sans quitter la carte.
-  final VoidCallback? onPartnersPressed;
-
   const ReservationUberFlowPage({
     super.key,
     this.initialPlace,
@@ -55,7 +52,6 @@ class ReservationUberFlowPage extends StatefulWidget {
     this.initialPickup,
     this.onNotificationsPressed,
     this.onLogoutPressed,
-    this.onPartnersPressed,
   });
 
   @override
@@ -1344,15 +1340,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ),
         actions: [
           if (_step == 1) ...[
-            if (widget.embeddedInDashboard && widget.onPartnersPressed != null)
-              IconButton(
-                tooltip: 'Bus, food et offres',
-                icon: Icon(Icons.apps_rounded, color: appBarFg),
-                onPressed: () {
-                  HapticFeedbackHelper.light();
-                  widget.onPartnersPressed!();
-                },
-              ),
             const ThemeShortcutButton(),
             IconButton(
               icon: Icon(Icons.notifications_outlined, color: appBarFg),

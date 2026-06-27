@@ -22,6 +22,7 @@ class Driver {
   final String? profilePhotoUrl;
   final String? vehiclePhotoUrl;
   final String? licensePhotoUrl;
+  final String? identityCardPhotoUrl;
   final String? nitaQrCode; // QR code du compte NITA du chauffeur
   final String? amanaQrCode; // QR code du compte AMANA du chauffeur
   final String? firebaseUid;
@@ -55,6 +56,7 @@ class Driver {
     this.profilePhotoUrl,
     this.vehiclePhotoUrl,
     this.licensePhotoUrl,
+    this.identityCardPhotoUrl,
     this.nitaQrCode,
     this.amanaQrCode,
     this.firebaseUid,
@@ -92,6 +94,7 @@ class Driver {
       profilePhotoUrl: data['profilePhotoUrl']?.toString(),
       vehiclePhotoUrl: data['vehiclePhotoUrl']?.toString(),
       licensePhotoUrl: data['licensePhotoUrl']?.toString(),
+      identityCardPhotoUrl: data['identityCardPhotoUrl']?.toString(),
       nitaQrCode: data['nitaQrCode']?.toString(),
       amanaQrCode: data['amanaQrCode']?.toString(),
       firebaseUid: data['firebaseUid']?.toString(),
@@ -124,6 +127,7 @@ class Driver {
       if (profilePhotoUrl != null) 'profilePhotoUrl': profilePhotoUrl,
       if (vehiclePhotoUrl != null) 'vehiclePhotoUrl': vehiclePhotoUrl,
       if (licensePhotoUrl != null) 'licensePhotoUrl': licensePhotoUrl,
+      if (identityCardPhotoUrl != null) 'identityCardPhotoUrl': identityCardPhotoUrl,
       if (nitaQrCode != null) 'nitaQrCode': nitaQrCode,
       if (amanaQrCode != null) 'amanaQrCode': amanaQrCode,
       if (firebaseUid != null) 'firebaseUid': firebaseUid,

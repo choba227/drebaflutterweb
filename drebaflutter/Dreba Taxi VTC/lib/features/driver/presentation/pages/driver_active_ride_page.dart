@@ -13,6 +13,7 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/ride_completion_service.dart';
 import '../../../../core/services/route_service.dart';
+import '../../../../core/services/security_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
@@ -44,6 +45,7 @@ class DriverActiveRidePage extends StatefulWidget {
 
 class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   final FirestoreService _firestore = FirestoreService();
+  final SecurityService _securityService = SecurityService();
   StreamSubscription<Booking?>? _bookingSubscription;
   Booking? _booking;
   Client? _clientDetails;
@@ -184,6 +186,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           bookingId: widget.bookingId,
           lat: pos.latitude,
           lng: pos.longitude,
+          heading: pos.heading,
+          speedKmh: pos.speed >= 0 ? pos.speed * 3.6 : null,
         );
       }
       if (_isDisposed || !mounted) return;
@@ -446,6 +450,65 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       senderPhone: sessionDriverPhone ?? booking.driverPhone,
       text: 'Je suis arrivé au point de prise en charge.',
     );
+  }
+
+  Future<void> _onSOS() async {
+    if (_booking == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('SOS — Urgence'),
+        content: const Text(
+          'Envoyer une alerte SOS à l\'administration Dréba avec votre position et le détail de la course ?\n\nEn cas de danger immédiat, appelez le 17.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.errorRed),
+            child: const Text('Envoyer SOS'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final position = await LocationService.getCurrentPosition();
+      if (position == null) throw Exception('Position indisponible');
+      final driverId = _booking!.driverId ??
+          (await SessionService.getDriverId())?.trim() ??
+          '';
+      if (driverId.isEmpty) throw Exception('Chauffeur non identifié');
+
+      await _securityService.triggerSOS(
+        bookingId: widget.bookingId,
+        triggeredBy: 'driver',
+        actorId: driverId,
+        clientId: _booking!.clientId,
+        driverId: driverId,
+        location: position,
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Alerte SOS envoyée — administration notifiée'),
+          backgroundColor: AppTheme.errorRed,
+          duration: Duration(seconds: 5),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Erreur SOS: $e'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+    }
   }
 
   Future<void> _onArrivedAtPickup() async {
@@ -732,6 +795,11 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           },
         ),
         actions: [
+          IconButton(
+            icon: Icon(Icons.emergency_rounded, color: AppTheme.errorRed),
+            tooltip: 'SOS',
+            onPressed: _onSOS,
+          ),
           IconButton(
             icon:
                 Icon(Icons.chat_bubble_outline_rounded, color: appBarIconColor),

@@ -187,4 +187,8 @@ class StorageService {
   Future<String> uploadDriverLicensePhoto(String driverId, File file) async {
     return uploadImage(file, 'drivers/$driverId/license.jpg');
   }
+
+  Future<String> uploadDriverIdentityCardPhoto(String driverId, File file) async {
+    return uploadImage(file, 'drivers/$driverId/identity_card.jpg');
+  }
 }

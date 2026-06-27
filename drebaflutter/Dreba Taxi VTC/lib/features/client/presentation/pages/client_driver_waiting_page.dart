@@ -16,6 +16,7 @@ import '../../../../core/services/driver_scoring_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/route_service.dart';
+import '../../../../core/services/security_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
@@ -42,11 +43,10 @@ class ClientDriverWaitingPage extends StatefulWidget {
 
 class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   static const bool _useDriverWaitingRefonte = true;
-  static const double _kAutoArrivalMeters = 15.0; // Fenêtre demandée 5..20m
-  static const Duration _routeRefreshThrottle = Duration(seconds: 20);
-  static const Duration _autoArrivalCooldown = Duration(seconds: 10);
+  static const Duration _routeRefreshThrottle = Duration(seconds: 12);
 
   final FirestoreService _firestore = FirestoreService();
+  final SecurityService _securityService = SecurityService();
   StreamSubscription<Booking?>? _bookingSubscription;
 
   Booking? _booking;
@@ -55,14 +55,14 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   double? _driverRating;
   bool _isLoadingDriverDetails = false;
   bool _isCancelling = false;
-  bool _isAutoMarkingArrived = false;
   bool _isNotifyingComingOut = false;
   bool _isDisposed = false;
   bool _redirectedToLegacy = false;
   bool _isBottomPanelCollapsed = false;
+  String? _lastDriverLocationKey;
+  bool _routeRefreshInFlight = false;
 
   DateTime? _lastRouteRefresh;
-  DateTime? _lastAutoArrivalAttempt;
   List<LatLng>? _routePoints;
   double? _etaDistanceKm;
   int? _etaMinutes;
@@ -88,13 +88,37 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
 
   void _onBookingUpdate(Booking? booking) {
     if (_isDisposed || !mounted) return;
-    setState(() => _booking = booking);
-    if (booking == null) return;
+    if (booking == null) {
+      setState(() => _booking = null);
+      return;
+    }
+
+    final locationChanged = _markDriverLocationIfChanged(booking);
+    final statusChanged = _booking?.rideStatus != booking.rideStatus ||
+        _booking?.status != booking.status;
+
+    if (locationChanged || statusChanged || _booking == null) {
+      setState(() => _booking = booking);
+    } else {
+      _booking = booking;
+    }
 
     _handleRedirects(booking);
     _ensureDriverDetailsLoaded(booking.driverId);
-    _refreshRouteAndEtaIfNeeded();
-    _tryAutoMarkArrived();
+    if (locationChanged) _lastRouteRefresh = null;
+    _refreshRouteAndEtaIfNeeded(force: locationChanged);
+  }
+
+  bool _markDriverLocationIfChanged(Booking booking) {
+    final loc = booking.driverLocation;
+    if (loc == null) return false;
+    final lat = loc['lat'] ?? loc['latitude'];
+    final lng = loc['lng'] ?? loc['longitude'] ?? loc['lon'];
+    if (lat == null || lng == null) return false;
+    final key = '${lat}_${lng}';
+    if (key == _lastDriverLocationKey) return false;
+    _lastDriverLocationKey = key;
+    return true;
   }
 
   void _handleRedirects(Booking booking) {
@@ -161,10 +185,11 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     }
   }
 
-  Future<void> _refreshRouteAndEtaIfNeeded() async {
+  Future<void> _refreshRouteAndEtaIfNeeded({bool force = false}) async {
     final booking = _booking;
-    if (booking == null) return;
-    if (_lastRouteRefresh != null &&
+    if (booking == null || _routeRefreshInFlight) return;
+    if (!force &&
+        _lastRouteRefresh != null &&
         DateTime.now().difference(_lastRouteRefresh!) < _routeRefreshThrottle) {
       return;
     }
@@ -172,6 +197,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     final pickup = _getPickupLatLng();
     if (driver == null || pickup == null) return;
 
+    _routeRefreshInFlight = true;
     _lastRouteRefresh = DateTime.now();
     try {
       final route = await RouteService.calculateRoute(
@@ -197,53 +223,23 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
         _etaMinutes =
             durationS != null ? (durationS / 60).ceil().clamp(1, 999) : null;
       });
-    } catch (_) {}
-  }
-
-  Future<void> _tryAutoMarkArrived() async {
-    final booking = _booking;
-    if (booking == null || _isAutoMarkingArrived) return;
-    final rideStatus = booking.rideStatus ?? 'driver_approaching';
-    if (rideStatus != 'driver_approaching') return;
-    if (_lastAutoArrivalAttempt != null &&
-        DateTime.now().difference(_lastAutoArrivalAttempt!) <
-            _autoArrivalCooldown) {
-      return;
-    }
-
-    final driver = _getDriverLatLng();
-    final pickup = _getPickupLatLng();
-    if (driver == null || pickup == null) return;
-
-    final distanceMeters = RouteService.calculateDistance(
-      driver.latitude,
-      driver.longitude,
-      pickup.latitude,
-      pickup.longitude,
-    );
-    if (distanceMeters > _kAutoArrivalMeters) return;
-
-    _isAutoMarkingArrived = true;
-    _lastAutoArrivalAttempt = DateTime.now();
-    try {
-      await _firestore.updateRideStatus(
-        bookingId: widget.bookingId,
-        rideStatus: 'arrived',
-      );
-      if (!_isDisposed && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content:
-                Text('Le chauffeur est arrivé au point de prise en charge.'),
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: AppTheme.primaryGreen,
-          ),
-        );
-      }
     } catch (_) {
-      // Le bouton chauffeur "Je suis arrivé" peut aussi déclencher le statut.
+      // Fallback instantané sans bloquer l'UI (distance à vol d'oiseau)
+      if (!_isDisposed && mounted) {
+        final distanceM = RouteService.calculateDistance(
+          driver.latitude,
+          driver.longitude,
+          pickup.latitude,
+          pickup.longitude,
+        );
+        setState(() {
+          _etaDistanceKm = distanceM / 1000;
+          _etaMinutes = ((distanceM / 1000) / 0.45).ceil().clamp(1, 999);
+          _routePoints ??= [driver, pickup];
+        });
+      }
     } finally {
-      _isAutoMarkingArrived = false;
+      _routeRefreshInFlight = false;
     }
   }
 
@@ -281,10 +277,16 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
 
   String _vehicleLabel() {
     final vehicleBrand = _driverDetails?.vehicleBrand?.trim();
+    final vehicleColor = _driverDetails?.vehicleColor?.trim();
     final plate = _driverDetails?.plate?.trim();
+    final service = _driverDetails?.serviceType?.trim();
     final parts = <String>[];
+    if (service != null && service.isNotEmpty) parts.add(service);
     if (vehicleBrand != null && vehicleBrand.isNotEmpty) {
       parts.add(vehicleBrand);
+    }
+    if (vehicleColor != null && vehicleColor.isNotEmpty) {
+      parts.add(vehicleColor);
     }
     if (plate != null && plate.isNotEmpty) parts.add(plate.toUpperCase());
     if (parts.isNotEmpty) return parts.join(' • ');
@@ -387,12 +389,73 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     }
   }
 
-  Future<void> _callDriver() async {
-    final phone = (_booking?.driverPhone ?? _driverDetails?.phone ?? '').trim();
-    if (phone.isEmpty) return;
-    final uri = Uri.parse('tel:$phone');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
+  Future<void> _onSOS() async {
+    final booking = _booking;
+    if (booking == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('SOS — Urgence'),
+        content: const Text(
+          'Envoyer une alerte SOS à l\'équipe Dréba avec votre position et les détails de la course ?\n\nEn cas de danger immédiat, appelez aussi le 17.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.errorRed),
+            child: const Text('Envoyer SOS'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    try {
+      final position = await LocationService.getCurrentPosition();
+      if (position == null) {
+        throw Exception('Position indisponible');
+      }
+      var clientId = booking.clientId ?? '';
+      if (clientId.isEmpty) {
+        clientId = (await SessionService.getClientId())?.trim() ?? '';
+      }
+      if (clientId.isEmpty) {
+        final phone = await SessionService.getClientPhoneE164();
+        if (phone != null && phone.isNotEmpty) clientId = phone;
+      }
+      if (clientId.isEmpty) {
+        throw Exception('Client non identifié');
+      }
+
+      await _securityService.triggerSOS(
+        bookingId: widget.bookingId,
+        triggeredBy: 'client',
+        actorId: clientId,
+        clientId: clientId,
+        driverId: booking.driverId,
+        location: position,
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Alerte SOS envoyée — l\'administration a été notifiée'),
+          backgroundColor: AppTheme.errorRed,
+          duration: Duration(seconds: 5),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Erreur SOS: $e'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
     }
   }
 
@@ -565,8 +628,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
     final secondaryColor =
         isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-    final phone =
-        (_booking?.driverPhone ?? _driverDetails?.phone ?? '--').trim();
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -618,15 +679,8 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                     ),
                   ),
                   _topCircleButton(
-                    icon: Icons.help_outline,
-                    onTap: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                              'Contactez le support Dreba en cas de besoin.'),
-                        ),
-                      );
-                    },
+                    icon: Icons.emergency_rounded,
+                    onTap: _onSOS,
                   ),
                 ],
               ),
@@ -777,29 +831,12 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                                     color: secondaryColor,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Tél: $phone',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 12,
-                                    color: secondaryColor,
-                                  ),
-                                ),
                               ],
                             ),
                           ),
-                          Row(
-                            children: [
-                              _iconActionCircle(
-                                icon: Icons.chat_bubble_outline,
-                                onTap: _openRideChat,
-                              ),
-                              const SizedBox(width: 8),
-                              _iconActionCircle(
-                                icon: Icons.call,
-                                onTap: _callDriver,
-                              ),
-                            ],
+                          _iconActionCircle(
+                            icon: Icons.chat_bubble_outline,
+                            onTap: _openRideChat,
                           ),
                         ],
                       ),
@@ -898,8 +935,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
     final secondaryColor =
         isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-    final phone =
-        (_booking?.driverPhone ?? _driverDetails?.phone ?? '--').trim();
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -1064,30 +1099,13 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    phone,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 11,
-                                      color: secondaryColor,
-                                    ),
-                                  ),
                                 ],
                               ),
                             ),
-                            Row(
-                              children: [
-                                _iconActionCircle(
-                                  icon: Icons.call,
-                                  onTap: _callDriver,
-                                ),
-                                const SizedBox(width: 8),
-                                _iconActionCircle(
-                                  icon: Icons.chat,
-                                  onTap: _openRideChat,
-                                ),
-                              ],
-                            )
+                            _iconActionCircle(
+                              icon: Icons.chat,
+                              onTap: _openRideChat,
+                            ),
                           ],
                         ),
                       ),
@@ -1505,18 +1523,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'Tél: ${(_booking?.driverPhone ?? _driverDetails?.phone ?? '--').trim()}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 12,
-                                      color: isDark
-                                          ? AppTheme.darkTextSecondary
-                                          : AppTheme.grey600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
                                     _distanceLabel(),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -1549,15 +1555,13 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: FilledButton.tonalIcon(
-                                onPressed: _callDriver,
-                                icon: const Icon(Icons.call_rounded),
-                                label: const Text('Appeler'),
+                                onPressed: _onSOS,
+                                icon: const Icon(Icons.emergency_rounded),
+                                label: const Text('SOS'),
                                 style: FilledButton.styleFrom(
-                                  backgroundColor: isDark
-                                      ? AppTheme.grey800
-                                      : AppTheme.grey100,
-                                  foregroundColor:
-                                      Theme.of(context).colorScheme.onSurface,
+                                  backgroundColor: AppTheme.errorRed
+                                      .withValues(alpha: 0.12),
+                                  foregroundColor: AppTheme.errorRed,
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 14),
                                 ),

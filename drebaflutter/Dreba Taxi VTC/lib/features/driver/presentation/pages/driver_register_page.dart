@@ -1,12 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'dart:convert';
-import 'dart:io';
-import 'package:crypto/crypto.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../../core/services/driver_document_photo_analysis_service.dart';
+import '../../../../core/services/driver_registration_verification_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/services/session_service.dart';
@@ -14,6 +17,7 @@ import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../widgets/driver_verification_indicator.dart';
 
 class DriverRegisterPage extends StatefulWidget {
   const DriverRegisterPage({super.key});
@@ -25,6 +29,8 @@ class DriverRegisterPage extends StatefulWidget {
 class _DriverRegisterPageState extends State<DriverRegisterPage> {
   final _firestoreService = FirestoreService();
   final _storageService = StorageService();
+  final _verificationService = DriverRegistrationVerificationService();
+  final _photoAnalysisService = DriverDocumentPhotoAnalysisService();
 
   int _currentStep = 0;
   final int _totalSteps = 5;
@@ -47,27 +53,56 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
   bool _obscureConfirmPin = true;
   bool _isSubmitting = false;
 
-  // Validation states
-  bool _licenseChecking = false;
-  bool _licenseAvailable = false;
-  String? _licenseError;
-  bool _plateChecking = false;
-  bool _plateAvailable = false;
-  String? _plateError;
-  bool _phoneError = false;
+  // Vérifications réelles (voyants)
+  DriverVerificationState _phoneVerification = DriverVerificationState.idle;
+  String? _phoneVerificationMessage;
+  DriverVerificationState _nameVerification = DriverVerificationState.idle;
+  String? _nameVerificationMessage;
+  DriverVerificationState _licenseVerification = DriverVerificationState.idle;
+  String? _licenseVerificationMessage;
+  DriverVerificationState _plateVerification = DriverVerificationState.idle;
+  String? _plateVerificationMessage;
+
+  Timer? _phoneDebounce;
+  Timer? _licenseDebounce;
+  Timer? _plateDebounce;
 
   // Image upload states
   File? _profilePhoto;
+  File? _identityCardPhoto;
   File? _vehiclePhoto;
   File? _licensePhoto;
   String? _profilePhotoUrl;
+  String? _identityCardPhotoUrl;
   String? _vehiclePhotoUrl;
   String? _licensePhotoUrl;
+  bool _uploadingProfile = false;
+  bool _uploadingIdentity = false;
   bool _uploadingVehicle = false;
   bool _uploadingLicense = false;
 
+  final Map<String, DriverDocumentPhotoAnalysisResult?> _photoAnalysis = {};
+  final Map<String, bool> _photoAnalyzing = {
+    'profile': false,
+    'identity': false,
+    'license': false,
+    'vehicle': false,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _firstNameController.addListener(_updateNameVerification);
+    _lastNameController.addListener(_updateNameVerification);
+  }
+
   @override
   void dispose() {
+    _phoneDebounce?.cancel();
+    _licenseDebounce?.cancel();
+    _plateDebounce?.cancel();
+    _firstNameController.removeListener(_updateNameVerification);
+    _lastNameController.removeListener(_updateNameVerification);
     _firstNameController.dispose();
     _lastNameController.dispose();
     _emailController.dispose();
@@ -87,49 +122,216 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
     return digest.toString();
   }
 
-  String _normalizePhone(String phone) {
-    final digits = phone.replaceAll(RegExp(r'\D'), '');
-    if (digits.length == 11 && digits.startsWith('227')) {
-      return digits.substring(3);
-    }
-    if (digits.length == 8) {
-      return digits;
-    }
-    return digits.length > 8 ? digits.substring(digits.length - 8) : digits;
-  }
+  String _normalizePhone(String phone) =>
+      _verificationService.normalizePhone(phone);
 
-  Future<void> _checkLicense(String license) async {
-    if (license.length < 6) {
+  void _updateNameVerification() {
+    final first = _firstNameController.text.trim();
+    final last = _lastNameController.text.trim();
+    if (first.isEmpty && last.isEmpty) {
       setState(() {
-        _licenseChecking = false;
-        _licenseAvailable = false;
-        _licenseError = null;
+        _nameVerification = DriverVerificationState.idle;
+        _nameVerificationMessage = null;
       });
       return;
     }
-
+    final valid = _verificationService.verifyIdentityNames(first, last);
     setState(() {
-      _licenseChecking = true;
-      _licenseAvailable = false;
-      _licenseError = null;
+      _nameVerification = valid
+          ? DriverVerificationState.valid
+          : DriverVerificationState.invalid;
+      _nameVerificationMessage = valid
+          ? 'Identité conforme (prénom et nom renseignés).'
+          : 'Prénom et nom requis (minimum 2 caractères chacun).';
     });
+  }
 
-    try {
-      // Simulate check - in real app, query Firestore
-      await Future.delayed(const Duration(milliseconds: 500));
-      // For now, assume available if length >= 6
+  void _schedulePhoneCheck(String phone) {
+    _phoneDebounce?.cancel();
+    final normalized = _normalizePhone(phone);
+    if (normalized.length < 8) {
       setState(() {
-        _licenseChecking = false;
-        _licenseAvailable = true;
-        _licenseError = null;
+        _phoneVerification = DriverVerificationState.idle;
+        _phoneVerificationMessage = null;
       });
-    } catch (e) {
-      setState(() {
-        _licenseChecking = false;
-        _licenseAvailable = false;
-        _licenseError = 'Erreur de vérification';
-      });
+      return;
     }
+    setState(() {
+      _phoneVerification = DriverVerificationState.checking;
+      _phoneVerificationMessage = 'Contrôle du numéro sur la plateforme…';
+    });
+    _phoneDebounce = Timer(const Duration(milliseconds: 450), () {
+      _checkPhone(normalized);
+    });
+  }
+
+  Future<void> _checkPhone(String phone) async {
+    final result = await _verificationService.verifyPhone(phone);
+    if (!mounted) return;
+    setState(() {
+      if (result.isValid) {
+        _phoneVerification = DriverVerificationState.valid;
+      } else if (result.message.contains('connexion') ||
+          result.message.contains('impossible')) {
+        _phoneVerification = DriverVerificationState.error;
+      } else {
+        _phoneVerification = DriverVerificationState.invalid;
+      }
+      _phoneVerificationMessage = result.message;
+    });
+  }
+
+  void _scheduleLicenseCheck(String license) {
+    _licenseDebounce?.cancel();
+    final normalized = _verificationService.normalizeLicense(license);
+    if (normalized.length < 6) {
+      setState(() {
+        _licenseVerification = DriverVerificationState.idle;
+        _licenseVerificationMessage = null;
+      });
+      return;
+    }
+    setState(() {
+      _licenseVerification = DriverVerificationState.checking;
+      _licenseVerificationMessage = 'Vérification du permis sur la plateforme…';
+    });
+    _licenseDebounce = Timer(const Duration(milliseconds: 450), () {
+      _checkLicense(normalized);
+    });
+  }
+
+  Future<void> _checkLicense(String license) async {
+    final result = await _verificationService.verifyLicense(license);
+    if (!mounted) return;
+    setState(() {
+      if (result.isValid) {
+        _licenseVerification = DriverVerificationState.valid;
+      } else if (result.message.contains('impossible')) {
+        _licenseVerification = DriverVerificationState.error;
+      } else {
+        _licenseVerification = DriverVerificationState.invalid;
+      }
+      _licenseVerificationMessage = result.message;
+    });
+  }
+
+  void _schedulePlateCheck(String plate) {
+    _plateDebounce?.cancel();
+    final normalized = _verificationService.normalizePlate(plate);
+    if (normalized.length < 5) {
+      setState(() {
+        _plateVerification = DriverVerificationState.idle;
+        _plateVerificationMessage = null;
+      });
+      return;
+    }
+    setState(() {
+      _plateVerification = DriverVerificationState.checking;
+      _plateVerificationMessage = 'Vérification de la plaque sur la plateforme…';
+    });
+    _plateDebounce = Timer(const Duration(milliseconds: 450), () {
+      _checkPlate(normalized);
+    });
+  }
+
+  Future<void> _checkPlate(String plate) async {
+    final result = await _verificationService.verifyPlate(plate);
+    if (!mounted) return;
+    setState(() {
+      if (result.isValid) {
+        _plateVerification = DriverVerificationState.valid;
+      } else if (result.message.contains('impossible')) {
+        _plateVerification = DriverVerificationState.error;
+      } else {
+        _plateVerification = DriverVerificationState.invalid;
+      }
+      _plateVerificationMessage = result.message;
+    });
+  }
+
+  bool get _hasProfilePhoto =>
+      _profilePhoto != null || (_profilePhotoUrl?.isNotEmpty ?? false);
+
+  bool get _hasIdentityPhoto =>
+      _identityCardPhoto != null ||
+      (_identityCardPhotoUrl?.isNotEmpty ?? false);
+
+  bool get _hasLicensePhoto =>
+      _licensePhoto != null || (_licensePhotoUrl?.isNotEmpty ?? false);
+
+  bool get _hasVehiclePhoto =>
+      _vehiclePhoto != null || (_vehiclePhotoUrl?.isNotEmpty ?? false);
+
+  DriverDocumentPhotoType _photoTypeFromKey(String type) {
+    switch (type) {
+      case 'profile':
+        return DriverDocumentPhotoType.profile;
+      case 'identity':
+        return DriverDocumentPhotoType.identityCard;
+      case 'license':
+        return DriverDocumentPhotoType.license;
+      default:
+        return DriverDocumentPhotoType.vehicle;
+    }
+  }
+
+  Future<void> _analyzePhoto(File file, String type) async {
+    setState(() => _photoAnalyzing[type] = true);
+    try {
+      final result = await _photoAnalysisService.analyze(
+        file,
+        _photoTypeFromKey(type),
+      );
+      if (mounted) {
+        setState(() {
+          _photoAnalysis[type] = result;
+          _photoAnalyzing[type] = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _photoAnalysis[type] =
+              DriverDocumentPhotoAnalysisResult.unavailable(
+            _photoTypeFromKey(type),
+            'Analyse indisponible — validation manuelle admin.',
+          );
+          _photoAnalyzing[type] = false;
+        });
+      }
+    }
+  }
+
+  DriverVerificationState _photoAnalysisState(String type) {
+    if (_photoAnalyzing[type] == true) {
+      return DriverVerificationState.checking;
+    }
+    final result = _photoAnalysis[type];
+    if (result == null) {
+      return DriverVerificationState.idle;
+    }
+    if (result.level == DriverPhotoAnalysisLevel.unavailable) {
+      return DriverVerificationState.error;
+    }
+    if (result.looksValid) {
+      return DriverVerificationState.valid;
+    }
+    return DriverVerificationState.invalid;
+  }
+
+  String _photoAnalysisHint(String type) {
+    if (_photoAnalyzing[type] == true) {
+      return 'Analyse qualité et lisibilité en cours…';
+    }
+    final result = _photoAnalysis[type];
+    if (result == null) {
+      return 'Galerie ou caméra — la photo sera analysée puis envoyée sur ImgBB.';
+    }
+    final scorePart = result.score > 0 ? ' Score ${result.score}/100.' : '';
+    if (result.warnings.isNotEmpty) {
+      return '${result.summary}$scorePart ${result.warnings.first}';
+    }
+    return '${result.summary}$scorePart';
   }
 
   Future<void> _pickAndUploadImage(ImageSource source, String type) async {
@@ -146,14 +348,15 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
 
       final file = File(image.path);
 
-      // Générer un ID temporaire pour le chemin
-      final tempId = DateTime.now().millisecondsSinceEpoch.toString();
-      String path;
-      String? url;
-
       setState(() {
+        _photoAnalysis.remove(type);
+        _photoAnalyzing[type] = true;
         if (type == 'profile') {
           _profilePhoto = file;
+          _uploadingProfile = true;
+        } else if (type == 'identity') {
+          _identityCardPhoto = file;
+          _uploadingIdentity = true;
         } else if (type == 'vehicle') {
           _vehiclePhoto = file;
           _uploadingVehicle = true;
@@ -163,20 +366,32 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
         }
       });
 
+      // Analyse locale (non bloquante) + upload ImgBB en parallèle
+      final tempId = DateTime.now().millisecondsSinceEpoch.toString();
+      late final String path;
       if (type == 'profile') {
         path = 'drivers/temp/$tempId/profile.jpg';
+      } else if (type == 'identity') {
+        path = 'drivers/temp/$tempId/identity_card.jpg';
       } else if (type == 'vehicle') {
         path = 'drivers/temp/$tempId/vehicle.jpg';
       } else {
         path = 'drivers/temp/$tempId/license.jpg';
       }
 
-      url = await _storageService.uploadImage(file, path);
+      final analysisFuture = _analyzePhoto(file, type);
+      final uploadFuture = _storageService.uploadImage(file, path);
+      final results = await Future.wait([analysisFuture, uploadFuture]);
+      final url = results[1] as String;
 
       if (mounted) {
         setState(() {
           if (type == 'profile') {
             _profilePhotoUrl = url;
+            _uploadingProfile = false;
+          } else if (type == 'identity') {
+            _identityCardPhotoUrl = url;
+            _uploadingIdentity = false;
           } else if (type == 'vehicle') {
             _vehiclePhotoUrl = url;
             _uploadingVehicle = false;
@@ -187,9 +402,15 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
         });
 
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Image uploadée avec succès'),
-            backgroundColor: AppTheme.primaryOrange,
+          SnackBar(
+            content: Text(
+              _photoAnalysis[type]?.looksValid == false
+                  ? 'Photo enregistrée — qualité à améliorer si possible (validation admin).'
+                  : 'Photo analysée et enregistrée avec succès',
+            ),
+            backgroundColor: _photoAnalysis[type]?.looksValid == false
+                ? AppTheme.primaryOrange
+                : AppTheme.primaryGreen,
           ),
         );
       }
@@ -198,13 +419,22 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
         setState(() {
           if (type == 'profile') {
             _profilePhoto = null;
+            _uploadingProfile = false;
+            _photoAnalyzing[type] = false;
+          } else if (type == 'identity') {
+            _identityCardPhoto = null;
+            _uploadingIdentity = false;
+            _photoAnalyzing[type] = false;
           } else if (type == 'vehicle') {
             _uploadingVehicle = false;
             _vehiclePhoto = null;
+            _photoAnalyzing[type] = false;
           } else if (type == 'license') {
             _uploadingLicense = false;
             _licensePhoto = null;
+            _photoAnalyzing[type] = false;
           }
+          _photoAnalysis.remove(type);
         });
 
         ScaffoldMessenger.of(context).showSnackBar(
@@ -218,12 +448,20 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
   }
 
   Widget _buildImageUploadWidget(
-      String type, String label, File? file, String? url, bool uploading) {
+    String type,
+    String label, {
+    required File? file,
+    required String? url,
+    required bool uploading,
+    bool required = false,
+  }) {
+    final displayLabel = required ? '$label *' : label;
+    final isBusy = uploading || (_photoAnalyzing[type] ?? false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          label,
+          displayLabel,
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
@@ -272,23 +510,23 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
           children: [
             Expanded(
               child: ElevatedButton.icon(
-                onPressed: uploading
+                onPressed: isBusy
                     ? null
                     : () => _pickAndUploadImage(ImageSource.gallery, type),
-                icon: uploading
+                icon: isBusy
                     ? const SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.photo_library),
-                label: Text(uploading ? 'Upload...' : 'Galerie'),
+                label: Text(isBusy ? 'Traitement…' : 'Galerie'),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: ElevatedButton.icon(
-                onPressed: uploading
+                onPressed: isBusy
                     ? null
                     : () => _pickAndUploadImage(ImageSource.camera, type),
                 icon: const Icon(Icons.camera_alt),
@@ -297,63 +535,66 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
             ),
           ],
         ),
+        if (file != null || url != null) ...[
+          const SizedBox(height: 10),
+          DriverVerificationIndicator(
+            state: _photoAnalysisState(type),
+            message: _photoAnalysisHint(type),
+            idleHint:
+                'Analyse qualité en cours ou en attente après capture.',
+          ),
+          if (_photoAnalysis[type]?.looksValid == false)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Vous pouvez continuer : l\'équipe admin validera manuellement.',
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  color: AppTheme.grey600,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ),
+        ],
       ],
     );
-  }
-
-  Future<void> _checkPlate(String plate) async {
-    if (plate.length < 5) {
-      setState(() {
-        _plateChecking = false;
-        _plateAvailable = false;
-        _plateError = null;
-      });
-      return;
-    }
-
-    setState(() {
-      _plateChecking = true;
-      _plateAvailable = false;
-      _plateError = null;
-    });
-
-    try {
-      await Future.delayed(const Duration(milliseconds: 500));
-      setState(() {
-        _plateChecking = false;
-        _plateAvailable = true;
-        _plateError = null;
-      });
-    } catch (e) {
-      setState(() {
-        _plateChecking = false;
-        _plateAvailable = false;
-        _plateError = 'Erreur de vérification';
-      });
-    }
   }
 
   bool _validateStep(int step) {
     switch (step) {
       case 0:
-        if (_firstNameController.text.trim().isEmpty ||
-            _lastNameController.text.trim().isEmpty) {
+        if (_nameVerification != DriverVerificationState.valid) {
+          _updateNameVerification();
           return false;
         }
         final phone = _normalizePhone(_phoneController.text);
-        if (phone.length != 8) {
-          setState(() => _phoneError = true);
+        if (phone.length != 8 ||
+            _phoneVerification != DriverVerificationState.valid) {
+          if (phone.length == 8 &&
+              _phoneVerification != DriverVerificationState.checking) {
+            _checkPhone(phone);
+          }
           return false;
         }
-        setState(() => _phoneError = false);
+        if (!_hasProfilePhoto || !_hasIdentityPhoto) {
+          return false;
+        }
+        if (_uploadingProfile || _uploadingIdentity) {
+          return false;
+        }
         return true;
       case 1:
-        return _licenseController.text.trim().length >= 6 && _licenseAvailable;
+        return _licenseController.text.trim().length >= 6 &&
+            _licenseVerification == DriverVerificationState.valid &&
+            _hasLicensePhoto &&
+            !_uploadingLicense;
       case 2:
         return _plateController.text.trim().length >= 5 &&
-            _plateAvailable &&
+            _plateVerification == DriverVerificationState.valid &&
             _serviceType != null &&
-            _vehicleBrandController.text.trim().isNotEmpty;
+            _vehicleBrandController.text.trim().isNotEmpty &&
+            _hasVehiclePhoto &&
+            !_uploadingVehicle;
       case 3:
         final pin = _pinController.text;
         final confirmPin = _confirmPinController.text;
@@ -389,40 +630,41 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
 
       // Uploader les images vers le dossier final du driver si elles existent
       String? finalProfileUrl = _profilePhotoUrl;
+      String? finalIdentityUrl = _identityCardPhotoUrl;
       String? finalVehicleUrl = _vehiclePhotoUrl;
       String? finalLicenseUrl = _licensePhotoUrl;
 
       if (_profilePhoto != null && _profilePhotoUrl == null) {
-        try {
-          finalProfileUrl = await _storageService.uploadImage(
-              _profilePhoto!, 'drivers/$tempDriverId/profile.jpg');
-        } catch (e) {
-          debugPrint('Erreur upload photo profil: $e');
-        }
+        finalProfileUrl = await _storageService.uploadImage(
+            _profilePhoto!, 'drivers/$tempDriverId/profile.jpg');
+      }
+      if (_identityCardPhoto != null && _identityCardPhotoUrl == null) {
+        finalIdentityUrl = await _storageService.uploadImage(
+            _identityCardPhoto!, 'drivers/$tempDriverId/identity_card.jpg');
       }
       if (_vehiclePhoto != null && _vehiclePhotoUrl == null) {
-        try {
-          finalVehicleUrl = await _storageService.uploadImage(
-              _vehiclePhoto!, 'drivers/$tempDriverId/vehicle.jpg');
-        } catch (e) {
-          debugPrint('Erreur upload photo véhicule: $e');
-        }
+        finalVehicleUrl = await _storageService.uploadImage(
+            _vehiclePhoto!, 'drivers/$tempDriverId/vehicle.jpg');
       }
       if (_licensePhoto != null && _licensePhotoUrl == null) {
-        try {
-          finalLicenseUrl = await _storageService.uploadImage(
-              _licensePhoto!, 'drivers/$tempDriverId/license.jpg');
-        } catch (e) {
-          debugPrint('Erreur upload photo permis: $e');
-        }
+        finalLicenseUrl = await _storageService.uploadImage(
+            _licensePhoto!, 'drivers/$tempDriverId/license.jpg');
       }
+
+      final photoAnalysisReport =
+          DriverDocumentPhotoAnalysisService.buildReport({
+        DriverDocumentPhotoType.profile: _photoAnalysis['profile'],
+        DriverDocumentPhotoType.identityCard: _photoAnalysis['identity'],
+        DriverDocumentPhotoType.license: _photoAnalysis['license'],
+        DriverDocumentPhotoType.vehicle: _photoAnalysis['vehicle'],
+      });
 
       final driverId = await _firestoreService.registerDriver(
         firstName: _firstNameController.text.trim(),
         lastName: _lastNameController.text.trim(),
         phone: normalizedPhone,
-        license: _licenseController.text.trim().toUpperCase(),
-        plate: _plateController.text.trim().toUpperCase(),
+        license: _licenseController.text.trim(),
+        plate: _plateController.text.trim(),
         serviceType: _serviceType!,
         vehicleBrand: _vehicleBrandController.text.trim(),
         pinHash: pinHash,
@@ -433,9 +675,11 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
         vehicleColor: _vehicleColorController.text.trim().isEmpty
             ? null
             : _vehicleColorController.text.trim(),
-        profilePhotoUrl: finalProfileUrl,
-        vehiclePhotoUrl: finalVehicleUrl,
-        licensePhotoUrl: finalLicenseUrl,
+        profilePhotoUrl: finalProfileUrl!,
+        identityCardPhotoUrl: finalIdentityUrl!,
+        vehiclePhotoUrl: finalVehicleUrl!,
+        licensePhotoUrl: finalLicenseUrl!,
+        photoAnalysisReport: photoAnalysisReport,
       );
 
       if (!mounted) return;
@@ -848,21 +1092,53 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _phoneController,
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     labelText: 'Numéro de téléphone Niger *',
-                    border: const OutlineInputBorder(),
+                    border: OutlineInputBorder(),
                     prefixText: '+227 ',
-                    errorText: _phoneError ? '8 chiffres requis' : null,
                   ),
                   keyboardType: TextInputType.phone,
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(8),
                   ],
+                  onChanged: _schedulePhoneCheck,
+                ),
+                const SizedBox(height: 12),
+                DriverVerificationIndicator(
+                  state: _nameVerification,
+                  message: _nameVerificationMessage,
+                  idleHint:
+                      'Saisissez prénom et nom pour vérifier votre identité.',
+                ),
+                const SizedBox(height: 8),
+                DriverVerificationIndicator(
+                  state: _phoneVerification,
+                  message: _phoneVerificationMessage,
+                  idleHint:
+                      'Saisissez 8 chiffres pour vérifier la disponibilité du numéro.',
+                ),
+                const SizedBox(height: 24),
+                _buildImageUploadWidget(
+                  'profile',
+                  'Photo du chauffeur (visage visible)',
+                  file: _profilePhoto,
+                  url: _profilePhotoUrl,
+                  uploading: _uploadingProfile,
+                  required: true,
+                ),
+                const SizedBox(height: 20),
+                _buildImageUploadWidget(
+                  'identity',
+                  'Photo de la carte d\'identité nationale',
+                  file: _identityCardPhoto,
+                  url: _identityCardPhotoUrl,
+                  uploading: _uploadingIdentity,
+                  required: true,
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  '8 chiffres requis',
+                  'Photos obligatoires pour la sécurité des passagers.',
                   style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],
@@ -941,65 +1217,28 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 const SizedBox(height: 24),
                 TextFormField(
                   controller: _licenseController,
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     labelText: 'Numéro de permis nigérien *',
-                    border: const OutlineInputBorder(),
-                    suffixIcon: _licenseChecking
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: Padding(
-                              padding: EdgeInsets.all(12),
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          )
-                        : _licenseAvailable
-                            ? const Icon(Icons.check_circle,
-                                color: AppTheme.primaryOrange)
-                            : null,
-                    errorText: _licenseError,
+                    border: OutlineInputBorder(),
                   ),
                   textCapitalization: TextCapitalization.characters,
-                  onChanged: (value) {
-                    if (value.length >= 6) {
-                      _checkLicense(value);
-                    } else {
-                      setState(() {
-                        _licenseChecking = false;
-                        _licenseAvailable = false;
-                        _licenseError = null;
-                      });
-                    }
-                  },
+                  onChanged: _scheduleLicenseCheck,
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Minimum 6 caractères',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                DriverVerificationIndicator(
+                  state: _licenseVerification,
+                  message: _licenseVerificationMessage,
+                  idleHint:
+                      'Saisissez le numéro de permis pour vérifier son unicité.',
                 ),
-                if (_licenseAvailable && !_licenseChecking)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_circle,
-                            color: AppTheme.primaryOrange, size: 16),
-                        SizedBox(width: 8),
-                        Text(
-                          'Ce numéro de permis est disponible',
-                          style: TextStyle(
-                              fontSize: 12, color: AppTheme.primaryOrange),
-                        ),
-                      ],
-                    ),
-                  ),
                 const SizedBox(height: 24),
                 _buildImageUploadWidget(
                   'license',
-                  'Scan du permis de conduire (optionnel)',
-                  _licensePhoto,
-                  _licensePhotoUrl,
-                  _uploadingLicense,
+                  'Scan du permis de conduire',
+                  file: _licensePhoto,
+                  url: _licensePhotoUrl,
+                  uploading: _uploadingLicense,
+                  required: true,
                 ),
               ],
             ),
@@ -1080,58 +1319,25 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 const SizedBox(height: 24),
                 TextFormField(
                   controller: _plateController,
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     labelText: 'Plaque d\'immatriculation *',
-                    border: const OutlineInputBorder(),
-                    suffixIcon: _plateChecking
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: Padding(
-                              padding: EdgeInsets.all(12),
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          )
-                        : _plateAvailable
-                            ? const Icon(Icons.check_circle,
-                                color: AppTheme.primaryOrange)
-                            : null,
-                    errorText: _plateError,
+                    border: OutlineInputBorder(),
                   ),
                   textCapitalization: TextCapitalization.characters,
-                  onChanged: (value) {
-                    if (value.length >= 5) {
-                      _checkPlate(value);
-                    } else {
-                      setState(() {
-                        _plateChecking = false;
-                        _plateAvailable = false;
-                        _plateError = null;
-                      });
-                    }
-                  },
+                  onChanged: _schedulePlateCheck,
                 ),
                 const SizedBox(height: 8),
                 const Text(
                   'Format: 43A 36A.82',
                   style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
-                if (_plateAvailable && !_plateChecking)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_circle,
-                            color: AppTheme.primaryOrange, size: 16),
-                        SizedBox(width: 8),
-                        Text(
-                          'Cette plaque est disponible',
-                          style: TextStyle(
-                              fontSize: 12, color: AppTheme.primaryOrange),
-                        ),
-                      ],
-                    ),
-                  ),
+                const SizedBox(height: 8),
+                DriverVerificationIndicator(
+                  state: _plateVerification,
+                  message: _plateVerificationMessage,
+                  idleHint:
+                      'Saisissez la plaque pour vérifier sa disponibilité.',
+                ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
                   initialValue: _serviceType,
@@ -1174,10 +1380,11 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 const SizedBox(height: 24),
                 _buildImageUploadWidget(
                   'vehicle',
-                  'Photo du véhicule (optionnel)',
-                  _vehiclePhoto,
-                  _vehiclePhotoUrl,
-                  _uploadingVehicle,
+                  'Photo du véhicule (plaque visible si possible)',
+                  file: _vehiclePhoto,
+                  url: _vehiclePhotoUrl,
+                  uploading: _uploadingVehicle,
+                  required: true,
                 ),
               ],
             ),

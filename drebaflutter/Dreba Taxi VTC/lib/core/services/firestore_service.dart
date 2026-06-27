@@ -2,6 +2,7 @@
 
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'driver_registration_verification_service.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/booking_model.dart';
@@ -683,6 +684,9 @@ class FirestoreService {
       'rideStatus': rideStatus,
       'updatedAt': FieldValue.serverTimestamp(),
     };
+    if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
+      updates['arrivedAt'] = FieldValue.serverTimestamp();
+    }
     if (rideStatus == 'departed' || rideStatus == 'en_route') {
       updates['rideStartedAt'] = FieldValue.serverTimestamp();
       if (rideStatus == 'en_route') {
@@ -696,11 +700,25 @@ class FirestoreService {
     required String bookingId,
     required double lat,
     required double lng,
+    double? heading,
+    double? speedKmh,
   }) async {
     await _ensureAuth();
+    final trailPoint = <String, dynamic>{
+      'lat': lat,
+      'lng': lng,
+      'recordedAtMs': DateTime.now().millisecondsSinceEpoch,
+      if (heading != null) 'heading': heading,
+      if (speedKmh != null) 'speedKmh': speedKmh,
+    };
     await updateBooking(bookingId, {
-      'driverLocation': {'lat': lat, 'lng': lng},
+      'driverLocation': {
+        'lat': lat,
+        'lng': lng,
+        if (heading != null) 'heading': heading,
+      },
       'driverLocationUpdatedAt': FieldValue.serverTimestamp(),
+      'rideLocationTrail': FieldValue.arrayUnion([trailPoint]),
     });
   }
 
@@ -2449,31 +2467,41 @@ class FirestoreService {
     required String vehicleBrand,
     required String pinHash,
     required bool locationSharingAccepted,
+    required String profilePhotoUrl,
+    required String vehiclePhotoUrl,
+    required String licensePhotoUrl,
+    required String identityCardPhotoUrl,
     String? email,
     String? vehicleColor,
-    String? profilePhotoUrl,
-    String? vehiclePhotoUrl,
-    String? licensePhotoUrl,
+    Map<String, dynamic>? photoAnalysisReport,
   }) async {
-    final normalizedPhone = phone.replaceAll(RegExp(r'\D'), '');
+    final verifier = DriverRegistrationVerificationService(firestore: _firestore);
+    final normalizedPhone = verifier.normalizePhone(phone);
+    final normalizedLicense = verifier.normalizeLicense(license);
+    final normalizedPlate = verifier.normalizePlate(plate);
 
-    // Vérification anti-double compte : vérifier si téléphone existe déjà comme chauffeur
-    final existingDriverQuery = await _firestore
-        .collection('drivers')
-        .where('phone', isEqualTo: normalizedPhone)
-        .limit(1)
-        .get();
-    if (existingDriverQuery.docs.isNotEmpty) {
-      throw Exception(
-          'Ce numéro de téléphone est déjà utilisé comme compte chauffeur. Connectez-vous avec votre code PIN.');
+    void requirePhoto(String label, String? url) {
+      if (url == null || url.trim().isEmpty) {
+        throw Exception('$label obligatoire pour l\'inscription chauffeur.');
+      }
     }
 
-    // Vérification croisée : vérifier si téléphone existe comme client
-    final existingClientDoc =
-        await _firestore.collection('clients').doc(normalizedPhone).get();
-    if (existingClientDoc.exists) {
-      throw Exception(
-          'Ce numéro de téléphone est déjà utilisé comme compte client. Un numéro ne peut pas être utilisé pour les deux types de comptes.');
+    requirePhoto('Photo du chauffeur', profilePhotoUrl);
+    requirePhoto('Photo du véhicule', vehiclePhotoUrl);
+    requirePhoto('Photo du permis', licensePhotoUrl);
+    requirePhoto('Photo de la carte d\'identité', identityCardPhotoUrl);
+
+    final phoneCheck = await verifier.verifyPhone(normalizedPhone);
+    if (!phoneCheck.isValid) {
+      throw Exception(phoneCheck.message);
+    }
+    final licenseCheck = await verifier.verifyLicense(normalizedLicense);
+    if (!licenseCheck.isValid) {
+      throw Exception(licenseCheck.message);
+    }
+    final plateCheck = await verifier.verifyPlate(normalizedPlate);
+    if (!plateCheck.isValid) {
+      throw Exception(plateCheck.message);
     }
 
     final driverId =
@@ -2485,8 +2513,8 @@ class FirestoreService {
       'lastName': lastName.trim(),
       'phone': normalizedPhone,
       'status': 'pending',
-      'license': license.toUpperCase().trim(),
-      'plate': plate.toUpperCase().trim(),
+      'license': normalizedLicense,
+      'plate': normalizedPlate,
       'serviceType': serviceType,
       'vehicleBrand': vehicleBrand.trim(),
       'pinHash': pinHash,
@@ -2497,9 +2525,18 @@ class FirestoreService {
       'vehicleColor': vehicleColor != null && vehicleColor.trim().isNotEmpty
           ? vehicleColor.trim()
           : null,
-      'profilePhotoUrl': profilePhotoUrl,
-      'vehiclePhotoUrl': vehiclePhotoUrl,
-      'licensePhotoUrl': licensePhotoUrl,
+      'profilePhotoUrl': profilePhotoUrl.trim(),
+      'vehiclePhotoUrl': vehiclePhotoUrl.trim(),
+      'licensePhotoUrl': licensePhotoUrl.trim(),
+      'identityCardPhotoUrl': identityCardPhotoUrl.trim(),
+      'registrationVerification': {
+        'phoneVerified': true,
+        'licenseUnique': true,
+        'plateUnique': true,
+        'photosComplete': true,
+        'verifiedAt': FieldValue.serverTimestamp(),
+        if (photoAnalysisReport != null) 'photoAnalysis': photoAnalysisReport,
+      },
       'isOnline': false,
       'isBlocked': false,
       'createdAt': FieldValue.serverTimestamp(),

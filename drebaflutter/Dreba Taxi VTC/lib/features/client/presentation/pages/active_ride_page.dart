@@ -471,6 +471,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         // Déclencher SOS via le service
         await _securityService.triggerSOS(
           bookingId: _booking!.bookingId ?? '',
+          triggeredBy: 'client',
+          actorId: clientId,
           clientId: clientId,
           driverId: _booking!.driverId,
           location: position,
@@ -1692,19 +1694,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           ),
           SizedBox(width: sp * 0.5),
           Material(
-            color: AppTheme.primaryOrange.withOpacity(0.15),
-            borderRadius: BorderRadius.circular(14),
-            child: IconButton(
-              onPressed: () {
-                final phone = _booking?.driverPhone;
-                if (phone != null) launchUrl(Uri.parse('tel:$phone'));
-              },
-              icon: const Icon(Icons.phone_rounded,
-                  color: AppTheme.primaryOrange),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Material(
             color:
                 (isDark ? AppTheme.grey800 : AppTheme.grey100).withOpacity(0.9),
             borderRadius: BorderRadius.circular(12),
@@ -1723,7 +1712,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   Widget _buildDriverCard() {
     final driver = _driverDetails;
     final name = driver?.fullName ?? _booking?.driverName ?? 'Chauffeur';
-    final phone = _booking?.driverPhone ?? driver?.phone ?? '';
     final vehicleParts = <String>[];
     if (driver != null && (driver.vehicleBrand ?? '').isNotEmpty) {
       vehicleParts.add((driver.vehicleBrand ?? '').toUpperCase());
@@ -1794,7 +1782,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           name: name,
           subtitle: subtitle,
           subtitleHighlight: subtitleHighlight,
-          phone: phone,
+          phone: null,
           avatarUrl: driver?.profilePhotoUrl,
           rating: _driverRating,
         ),

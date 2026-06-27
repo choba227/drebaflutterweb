@@ -2,53 +2,119 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:geolocator/geolocator.dart';
 
-/// Service de Sécurité Anti-Kidnapping
-/// Gère les alertes SOS, détection d'anomalies, et vérifications de sécurité
+/// Service de Sécurité — alertes SOS et traçage course pour l'admin.
 class SecurityService {
   final FirebaseFirestore _firestore;
 
-  SecurityService() : _firestore = FirebaseFirestore.instance;
+  SecurityService({FirebaseFirestore? firestore})
+      : _firestore = firestore ?? FirebaseFirestore.instance;
 
-  /// Déclenche une alerte SOS
+  /// Déclenche une alerte SOS (client ou chauffeur) avec contexte course complet.
   Future<String> triggerSOS({
     required String bookingId,
-    required String clientId,
+    required String triggeredBy,
+    required String actorId,
+    String? clientId,
     String? driverId,
     required Position location,
   }) async {
-    if (bookingId.isEmpty || clientId.isEmpty) {
-      throw Exception('Paramètres manquants pour déclencher SOS');
+    if (bookingId.isEmpty) {
+      throw Exception('Référence course manquante pour le SOS.');
     }
 
-    final alertData = {
+    final bookingSnap =
+        await _firestore.collection('bookings').doc(bookingId).get();
+    final booking = bookingSnap.data() ?? <String, dynamic>{};
+
+    Map<String, dynamic>? driverData;
+    if ((driverId ?? booking['driverId']?.toString())?.isNotEmpty == true) {
+      final dId = driverId ?? booking['driverId']?.toString() ?? '';
+      final driverDoc = await _firestore.collection('drivers').doc(dId).get();
+      if (driverDoc.exists) driverData = driverDoc.data();
+    }
+
+    Map<String, dynamic>? clientData;
+    final resolvedClientId =
+        clientId ?? booking['clientId']?.toString() ?? actorId;
+    if (resolvedClientId.isNotEmpty) {
+      final clientDoc =
+          await _firestore.collection('clients').doc(resolvedClientId).get();
+      if (clientDoc.exists) clientData = clientDoc.data();
+    }
+
+    final sosLocation = {
+      'lat': location.latitude,
+      'lng': location.longitude,
+      'accuracy': location.accuracy,
+      'speed': location.speed,
+      'heading': location.heading,
+      'altitude': location.altitude,
+      'recordedAtMs': DateTime.now().millisecondsSinceEpoch,
+    };
+
+    final rideContext = _buildRideContext(
+      booking: booking,
+      bookingId: bookingId,
+      clientData: clientData,
+      driverData: driverData,
+      sosLocation: sosLocation,
+    );
+
+    final alertData = <String, dynamic>{
       'bookingId': bookingId,
-      'clientId': clientId,
-      'driverId': driverId,
+      'clientId': resolvedClientId,
+      'driverId': driverId ?? booking['driverId'],
+      'triggeredBy': triggeredBy,
+      'actorId': actorId,
       'alertType': 'sos',
-      'location': {
-        'lat': location.latitude,
-        'lng': location.longitude,
-      },
+      'location': sosLocation,
+      'rideContext': rideContext,
       'timestamp': FieldValue.serverTimestamp(),
       'status': 'active',
       'severity': 'critical',
+      'priority': 'critical',
       'notifiedContacts': [],
       'notifiedAdmin': false,
       'resolvedAt': null,
     };
 
     try {
-      final alertRef = await _firestore.collection('securityAlerts').add(alertData);
+      final alertRef =
+          await _firestore.collection('securityAlerts').add(alertData);
       final alertId = alertRef.id;
 
-      // Notifier les contacts d'urgence en parallèle
+      await _firestore.collection('bookings').doc(bookingId).set({
+        'lastSosAlertId': alertId,
+        'lastSosAt': FieldValue.serverTimestamp(),
+        'lastSosTriggeredBy': triggeredBy,
+        'lastSosLocation': sosLocation,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
       await Future.wait([
-        _notifyEmergencyContacts(clientId, location, bookingId, alertId),
-        _notifyAdmin(alertId, bookingId, clientId, location),
-        _logSecurityEvent(bookingId, 'sos_triggered', {'alertId': alertId}),
+        if (triggeredBy == 'client' && resolvedClientId.isNotEmpty)
+          _notifyEmergencyContacts(
+            resolvedClientId,
+            location,
+            bookingId,
+            alertId,
+          ),
+        _notifyAdmin(
+          alertId: alertId,
+          bookingId: bookingId,
+          clientId: resolvedClientId,
+          driverId: driverId ?? booking['driverId']?.toString(),
+          triggeredBy: triggeredBy,
+          location: location,
+          rideContext: rideContext,
+        ),
+        _logSecurityEvent(bookingId, 'sos_triggered', {
+          'alertId': alertId,
+          'triggeredBy': triggeredBy,
+        }),
       ]);
 
-      debugPrint('🚨 Alerte SOS déclenchée: $alertId');
+      debugPrint('🚨 Alerte SOS ($triggeredBy): $alertId');
       return alertId;
     } catch (error) {
       debugPrint('❌ Erreur déclenchement SOS: $error');
@@ -56,7 +122,77 @@ class SecurityService {
     }
   }
 
-  /// Notifie les contacts d'urgence du client
+  Map<String, dynamic> _buildRideContext({
+    required Map<String, dynamic> booking,
+    required String bookingId,
+    required Map<String, dynamic> sosLocation,
+    Map<String, dynamic>? clientData,
+    Map<String, dynamic>? driverData,
+  }) {
+    List<Map<String, dynamic>> _normalizeTrail(dynamic raw) {
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+
+    List<List<double>> _normalizeRoute(dynamic raw) {
+      if (raw is! List) return const [];
+      final out = <List<double>>[];
+      for (final item in raw) {
+        if (item is List && item.length >= 2) {
+          out.add([
+            (item[0] as num).toDouble(),
+            (item[1] as num).toDouble(),
+          ]);
+        }
+      }
+      return out;
+    }
+
+    final trail = _normalizeTrail(booking['rideLocationTrail']);
+    final route = _normalizeRoute(booking['routeCoordinates']);
+
+    return {
+      'bookingId': bookingId,
+      'status': booking['status'],
+      'rideStatus': booking['rideStatus'],
+      'referenceCode': booking['referenceCode'],
+      'pickupAddress': booking['pickupAddress'],
+      'pickupLocation': booking['pickupLocation'],
+      'destinationAddress': booking['destinationAddress'],
+      'destinationLocation': booking['destinationLocation'],
+      'stops': booking['stops'] ?? [],
+      'estimatedPrice': booking['estimatedPrice'],
+      'estimatedDistance': booking['estimatedDistance'],
+      'estimatedDuration': booking['estimatedDuration'],
+      'clientName': booking['clientName'] ??
+          '${clientData?['firstName'] ?? ''} ${clientData?['lastName'] ?? ''}'
+              .trim(),
+      'clientPhone': booking['clientPhone'] ?? clientData?['phone'],
+      'driverName': booking['driverName'] ??
+          '${driverData?['firstName'] ?? ''} ${driverData?['lastName'] ?? ''}'
+              .trim(),
+      'driverPhone': booking['driverPhone'] ?? driverData?['phone'],
+      'driverPlate': driverData?['plate'] ?? booking['vehiclePlate'],
+      'driverVehicleBrand': driverData?['vehicleBrand'],
+      'driverVehicleColor': driverData?['vehicleColor'],
+      'driverServiceType': driverData?['serviceType'] ?? booking['serviceType'],
+      'driverProfilePhotoUrl': driverData?['profilePhotoUrl'],
+      'driverLocationAtSos': booking['driverLocation'],
+      'clientLocationAtSos': booking['clientLocation'],
+      'routeCoordinates': route.take(500).toList(),
+      'rideLocationTrail': trail.length > 200
+          ? trail.sublist(trail.length - 200)
+          : trail,
+      'sosLocation': sosLocation,
+      'acceptedAt': booking['acceptedAt'],
+      'rideStartedAt': booking['rideStartedAt'],
+      'arrivedAt': booking['arrivedAt'],
+    };
+  }
+
   Future<void> _notifyEmergencyContacts(
     String clientId,
     Position location,
@@ -68,21 +204,23 @@ class SecurityService {
       if (!clientDoc.exists) return;
 
       final clientData = clientDoc.data();
-      final emergencyContacts = (clientData?['emergencyContacts'] as List?) ?? [];
-      
+      final emergencyContacts =
+          (clientData?['emergencyContacts'] as List?) ?? [];
+
       if (emergencyContacts.isEmpty) {
         debugPrint('⚠️ Aucun contact d\'urgence trouvé pour le client');
         return;
       }
 
-      final locationUrl = 'https://www.google.com/maps?q=${location.latitude},${location.longitude}';
-      final message = '🚨 ALERTE URGENCE - ${clientData?['firstName'] ?? 'Client'} Dreba\n\n'
+      final locationUrl =
+          'https://www.google.com/maps?q=${location.latitude},${location.longitude}';
+      final message =
+          '🚨 ALERTE URGENCE - ${clientData?['firstName'] ?? 'Client'} Dreba\n\n'
           'Position: $locationUrl\n'
           'Réservation: $bookingId\n'
           'Code alerte: $alertId\n\n'
           'Si vous ne recevez pas de nouvelles dans 10 minutes, contactez les secours.';
 
-      // Enregistrer les notifications
       for (final contact in emergencyContacts) {
         try {
           await _firestore.collection('securityNotifications').add({
@@ -95,45 +233,51 @@ class SecurityService {
             'sentAt': FieldValue.serverTimestamp(),
             'status': 'sent',
           });
-
-          debugPrint('📱 Alerte envoyée à ${contact['name']} (${contact['phone']})');
         } catch (error) {
           debugPrint('❌ Erreur notification ${contact['phone']}: $error');
         }
       }
 
-      // Mettre à jour l'alerte avec les contacts notifiés
       await _firestore.collection('securityAlerts').doc(alertId).update({
-        'notifiedContacts': emergencyContacts.map((c) => {
-              'name': c['name'] ?? 'Contact',
-              'phone': c['phone'] ?? '',
-              'notifiedAt': FieldValue.serverTimestamp(),
-            }).toList(),
+        'notifiedContacts': emergencyContacts
+            .map((c) => {
+                  'name': c['name'] ?? 'Contact',
+                  'phone': c['phone'] ?? '',
+                  'notifiedAt': FieldValue.serverTimestamp(),
+                })
+            .toList(),
       });
     } catch (error) {
       debugPrint('❌ Erreur notification contacts d\'urgence: $error');
     }
   }
 
-  /// Notifie l'admin de l'alerte
-  Future<void> _notifyAdmin(
-    String alertId,
-    String bookingId,
-    String clientId,
-    Position location,
-  ) async {
+  Future<void> _notifyAdmin({
+    required String alertId,
+    required String bookingId,
+    required String clientId,
+    String? driverId,
+    required String triggeredBy,
+    required Position location,
+    required Map<String, dynamic> rideContext,
+  }) async {
     try {
+      final who = triggeredBy == 'driver' ? 'Chauffeur' : 'Client';
       await _firestore.collection('adminNotifications').add({
         'type': 'security_alert',
-        'title': '🚨 ALERTE SOS',
-        'message': 'Alerte SOS déclenchée - Réservation $bookingId',
+        'title': '🚨 ALERTE SOS — $who',
+        'message':
+            'SOS course $bookingId — ${rideContext['pickupAddress'] ?? 'pickup'} → ${rideContext['destinationAddress'] ?? 'destination'}',
         'alertId': alertId,
         'bookingId': bookingId,
         'clientId': clientId,
+        'driverId': driverId,
+        'triggeredBy': triggeredBy,
         'location': {
           'lat': location.latitude,
           'lng': location.longitude,
         },
+        'rideContext': rideContext,
         'severity': 'critical',
         'priority': 'critical',
         'createdAt': FieldValue.serverTimestamp(),
@@ -160,7 +304,7 @@ class SecurityService {
     if (expectedRoute.isEmpty) return;
 
     final deviation = _calculateDeviation(currentLocation, expectedRoute);
-    
+
     if (deviation > maxDeviationMeters) {
       await _firestore.collection('securityAlerts').add({
         'bookingId': bookingId,
@@ -170,7 +314,7 @@ class SecurityService {
           'lat': currentLocation.latitude,
           'lng': currentLocation.longitude,
         },
-        'expectedRoute': expectedRoute.take(10).toList(), // Limiter la taille
+        'expectedRoute': expectedRoute.take(10).toList(),
         'timestamp': FieldValue.serverTimestamp(),
         'status': 'active',
         'severity': 'medium',
@@ -182,8 +326,8 @@ class SecurityService {
     }
   }
 
-  /// Calcule la déviation en mètres depuis la route attendue
-  double _calculateDeviation(Position currentLocation, List<Map<String, dynamic>> expectedRoute) {
+  double _calculateDeviation(
+      Position currentLocation, List<Map<String, dynamic>> expectedRoute) {
     double minDistance = double.infinity;
 
     for (final point in expectedRoute) {
@@ -205,7 +349,6 @@ class SecurityService {
     return minDistance;
   }
 
-  /// Vérifie les arrêts prolongés
   Future<void> checkLongStop({
     required String bookingId,
     required Position location,
@@ -232,7 +375,6 @@ class SecurityService {
     }
   }
 
-  /// Vérifie la vitesse excessive
   Future<void> checkExcessiveSpeed({
     required String bookingId,
     required double speedKmh,
@@ -251,7 +393,6 @@ class SecurityService {
     }
   }
 
-  /// Vérifie si la course dépasse la durée estimée
   Future<void> checkRideDuration({
     required String bookingId,
     required int estimatedDurationMinutes,
@@ -274,37 +415,33 @@ class SecurityService {
     }
   }
 
-  /// Résout une alerte de sécurité
   Future<void> resolveAlert({
     required String alertId,
-    String resolutionReason = 'Résolu par le client',
+    String? resolvedBy,
+    String? notes,
   }) async {
-    try {
-      await _firestore.collection('securityAlerts').doc(alertId).update({
-        'status': 'resolved',
-        'resolvedAt': FieldValue.serverTimestamp(),
-        'resolutionReason': resolutionReason,
-      });
-    } catch (error) {
-      debugPrint('❌ Erreur résolution alerte: $error');
-    }
+    await _firestore.collection('securityAlerts').doc(alertId).update({
+      'status': 'resolved',
+      'resolvedAt': FieldValue.serverTimestamp(),
+      if (resolvedBy != null) 'resolvedBy': resolvedBy,
+      if (notes != null) 'resolutionNotes': notes,
+    });
   }
 
-  /// Enregistre un événement de sécurité dans les logs
   Future<void> _logSecurityEvent(
     String bookingId,
     String eventType,
-    Map<String, dynamic> details,
+    Map<String, dynamic> data,
   ) async {
     try {
-      await _firestore.collection('securityLogs').add({
+      await _firestore.collection('securityEvents').add({
         'bookingId': bookingId,
         'eventType': eventType,
-        'details': details,
+        'data': data,
         'timestamp': FieldValue.serverTimestamp(),
       });
-    } catch (error) {
-      debugPrint('❌ Erreur log sécurité: $error');
+    } catch (e) {
+      debugPrint('⚠️ logSecurityEvent: $e');
     }
   }
 }

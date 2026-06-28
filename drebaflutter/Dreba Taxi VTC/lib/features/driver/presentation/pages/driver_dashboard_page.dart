@@ -835,7 +835,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             Positioned.fill(
               child: DriverPostApprovalOnboarding(
                 driverId: _driverId!,
-                driverName: _driverName,
+                driverName: _driverName ?? 'Chauffeur',
                 onCompleted: () => _loadDriverData(),
               ),
             ),

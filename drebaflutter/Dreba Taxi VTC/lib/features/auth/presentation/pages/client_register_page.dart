@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/providers/session_provider.dart';
+import '../../../../core/services/sentry_monitoring_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/app_analytics_service.dart';
@@ -69,6 +72,10 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
         );
         notifySessionChanged();
         if (mounted) {
+          unawaited(SentryMonitoringService.registrationCompleted(
+            role: 'client',
+            userId: client.clientId,
+          ));
           await AppAnalyticsService.logSignUp(method: 'phone');
           await AppAnalyticsService.setUserRole('client');
         }

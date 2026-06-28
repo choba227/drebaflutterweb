@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import '../models/ride_invoice_model.dart';
 import '../utils/ride_label_helper.dart';
 import 'client_outstanding_service.dart';
+import '../utils/locked_price_helper.dart';
 import 'pricing_service.dart';
 import 'wallet_service.dart';
 import 'firestore_service.dart';
@@ -55,16 +56,28 @@ class RideCompletionService {
             taxiCategory == 'vip'
         ? taxiCategory
         : 'simple';
-    final priceResult = await PricingService.calculatePrice(
-      distanceKm: actualDistanceKm,
-      durationMinutes: actualDurationMinutes,
-      serviceCategory: serviceCategory,
-      rideMode: 'solo',
-      isAirportTrip: PricingService.isAirportRideFromAddresses(
-        pickupAddress: booking.pickupAddress,
-        destinationAddress: booking.destinationAddress,
-      ),
-    );
+
+    final contractPrice = LockedPriceHelper.contractPrice(booking);
+    final RidePriceResult priceResult;
+    if (contractPrice != null) {
+      priceResult = await LockedPriceHelper.buildFromContractPrice(
+        booking: booking,
+        contractPrice: contractPrice,
+        actualDistanceKm: actualDistanceKm,
+        actualDurationMinutes: actualDurationMinutes,
+      );
+    } else {
+      priceResult = await PricingService.calculatePrice(
+        distanceKm: actualDistanceKm,
+        durationMinutes: actualDurationMinutes,
+        serviceCategory: serviceCategory,
+        rideMode: 'solo',
+        isAirportTrip: PricingService.isAirportRideFromAddresses(
+          pickupAddress: booking.pickupAddress,
+          destinationAddress: booking.destinationAddress,
+        ),
+      );
+    }
 
     final rideFare = priceResult.finalPrice;
     final tip = tipAmount ?? 0.0;

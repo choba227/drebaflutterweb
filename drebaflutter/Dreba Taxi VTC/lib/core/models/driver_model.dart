@@ -33,6 +33,7 @@ class Driver {
   // Informations sur la course en cours (si applicable)
   final String? currentBookingId;
   final String? currentBookingStatus;
+  final bool postApprovalOnboardingCompleted;
 
   Driver({
     required this.driverId,
@@ -65,6 +66,7 @@ class Driver {
     this.isOccupied,
     this.currentBookingId,
     this.currentBookingStatus,
+    this.postApprovalOnboardingCompleted = false,
   });
 
   factory Driver.fromFirestore(DocumentSnapshot doc) {
@@ -103,6 +105,8 @@ class Driver {
       isOccupied: data['isOccupied'] as bool?,
       currentBookingId: data['currentBookingId']?.toString(),
       currentBookingStatus: data['currentBookingStatus']?.toString(),
+      postApprovalOnboardingCompleted:
+          data['postApprovalOnboardingCompleted'] == true,
     );
   }
 

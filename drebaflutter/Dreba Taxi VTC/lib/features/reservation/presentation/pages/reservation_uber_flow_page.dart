@@ -17,6 +17,7 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/route_service.dart';
+import '../../../../core/utils/locked_price_helper.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/saved_places_service.dart';
 import '../../../../core/services/client_outstanding_service.dart';
@@ -122,6 +123,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   String _paymentMethod = 'wallet';
   String _paymentTiming = 'after';
   double? _estimatedPrice;
+  RidePriceResult? _lastPriceResult;
   double? _estimatedDistance;
   int? _estimatedDuration;
   double? _walletBalance;
@@ -1155,6 +1157,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       );
       if (mounted) {
         setState(() {
+          _lastPriceResult = priceResult;
           _estimatedPrice = priceResult.finalPrice;
           _estimatedDistance = distanceKm;
           _estimatedDuration = durationMinutes;
@@ -1272,6 +1275,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       paymentMethod: _paymentMethod,
       paymentTiming: _paymentTiming,
       estimatedPrice: _estimatedPrice,
+      quotedPrice: _estimatedPrice,
+      lockedPrice: _estimatedPrice,
+      priceQuoteSnapshot: _lastPriceResult != null
+          ? LockedPriceHelper.snapshotFromPriceResult(_lastPriceResult!)
+          : null,
       estimatedDistance: _estimatedDistance,
       estimatedDuration: _estimatedDuration,
       payerName: _clientName.isNotEmpty ? _clientName : null,

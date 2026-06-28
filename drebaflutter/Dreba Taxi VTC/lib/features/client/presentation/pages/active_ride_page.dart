@@ -16,6 +16,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../core/models/booking_model.dart';
 import '../../../../core/models/driver_model.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../../core/services/sentry_monitoring_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/models/ride_invoice_model.dart';
@@ -136,6 +137,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     });
     _bookingSubscription =
         _firestore.watchBooking(widget.bookingId).listen(_onBookingUpdate);
+    unawaited(SentryMonitoringService.activeRideOpened(
+      bookingId: widget.bookingId,
+      role: 'client',
+    ));
   }
 
   void _onBookingUpdate(Booking? booking) {

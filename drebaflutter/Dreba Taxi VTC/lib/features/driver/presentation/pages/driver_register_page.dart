@@ -10,6 +10,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/services/driver_document_photo_analysis_service.dart';
 import '../../../../core/services/driver_registration_verification_service.dart';
+import '../../../../core/services/sentry_monitoring_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/services/session_service.dart';
@@ -696,6 +697,10 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
       );
 
       if (mounted) {
+        unawaited(SentryMonitoringService.registrationCompleted(
+          role: 'driver',
+          userId: driverId,
+        ));
         await AppAnalyticsService.logSignUp(method: 'phone');
         await AppAnalyticsService.setUserRole('driver');
       }

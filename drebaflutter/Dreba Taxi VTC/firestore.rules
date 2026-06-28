@@ -68,7 +68,7 @@ service cloud.firestore {
       allow read, write: if isAuthenticated();
     }
 
-    match /clientNotifications/{clientId} {
+    match /driverNotifications/{driverId}/items/{id} {
       allow read, write: if isAuthenticated();
     }
 
@@ -117,9 +117,56 @@ service cloud.firestore {
     match /securityBlacklist/{id} {
       allow read, write: if isAuthenticated();
     }
-    match /driverNotifications/{driverId}/items/{id} {
+
+    // Alertes SOS / sécurité (écriture app authentifiée, lecture admin)
+    match /securityAlerts/{alertId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated()
+        && request.resource.data.keys().hasAll(['alertType', 'status', 'timestamp'])
+        && request.resource.data.alertType is string
+        && request.resource.data.status is string;
+      allow update, delete: if isAuthenticated();
+    }
+
+    // Annulations client (garde-fou blocage compte)
+    match /clientCancellationEvents/{eventId} {
       allow read, write: if isAuthenticated();
     }
+
+    match /clientPenalties/{id} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /driverPenalties/{id} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /driverReports/{id} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /adminNotifications/{id} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /clientNotifications/{clientId}/items/{id} {
+      allow read, write: if isAuthenticated();
+    }
+
+    // Messages chat course (sous-collection booking)
+    match /bookings/{bookingId}/chatMessages/{messageId} {
+      allow read, create: if isAuthenticated();
+      allow update, delete: if isAuthenticated();
+    }
+
+    match /webBookingLocks/{lockId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /bookingCounters/{counterId} {
+      allow read, write: if isAuthenticated();
+    }
+
     match /driverWithdrawals/{id} {
       allow create: if isAuthenticated();
       allow read: if isAuthenticated();

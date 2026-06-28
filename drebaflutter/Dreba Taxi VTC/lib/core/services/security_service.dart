@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:geolocator/geolocator.dart';
+
+import 'sentry_monitoring_service.dart';
 
 /// Service de Sécurité — alertes SOS et traçage course pour l'admin.
 class SecurityService {
@@ -115,9 +119,19 @@ class SecurityService {
       ]);
 
       debugPrint('🚨 Alerte SOS ($triggeredBy): $alertId');
+      unawaited(SentryMonitoringService.sosTriggered(
+        bookingId: bookingId,
+        triggeredBy: triggeredBy,
+        actorId: actorId,
+      ));
       return alertId;
     } catch (error) {
       debugPrint('❌ Erreur déclenchement SOS: $error');
+      unawaited(SentryMonitoringService.trackError(
+        'sos_trigger',
+        error,
+        context: {'bookingId': bookingId, 'triggeredBy': triggeredBy},
+      ));
       rethrow;
     }
   }

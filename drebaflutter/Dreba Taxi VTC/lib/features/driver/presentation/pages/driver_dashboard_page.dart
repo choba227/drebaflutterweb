@@ -33,6 +33,7 @@ import '../../../../core/widgets/minimized_booking_bubble.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/widgets/transaction_receipt_widget.dart';
+import '../widgets/driver_post_approval_onboarding.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
 
 class DriverDashboardPage extends StatefulWidget {
@@ -826,6 +827,16 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 blockReason: _driverData?.blockReason,
                 driverId: _driverId,
                 driverName: _driverName,
+              ),
+            )
+          else if (_driverData?.status == 'approved' &&
+              _driverData?.postApprovalOnboardingCompleted != true &&
+              _driverId != null)
+            Positioned.fill(
+              child: DriverPostApprovalOnboarding(
+                driverId: _driverId!,
+                driverName: _driverName,
+                onCompleted: () => _loadDriverData(),
               ),
             ),
         ],

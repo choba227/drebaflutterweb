@@ -1,0 +1,75 @@
+import '../models/booking_model.dart';
+import '../services/pricing_service.dart';
+
+/// Résolution du prix contractuel (devis verrouillé) vs recalcul live.
+class LockedPriceHelper {
+  LockedPriceHelper._();
+
+  /// Prix à facturer au client : lockedPrice > quotedPrice > estimatedPrice.
+  static double? contractPrice(Booking booking) {
+    final locked = _readNum(booking.lockedPrice);
+    if (locked != null && locked > 0) return locked;
+    final quoted = _readNum(booking.quotedPrice);
+    if (quoted != null && quoted > 0) return quoted;
+    final estimated = booking.estimatedPrice;
+    if (estimated != null && estimated > 0) return estimated;
+    return null;
+  }
+
+  static double? _readNum(double? value) =>
+      value != null && value > 0 ? value : null;
+
+  /// Construit un résultat tarifaire à partir du prix contractuel (promo figée au devis).
+  static Future<RidePriceResult> buildFromContractPrice({
+    required Booking booking,
+    required double contractPrice,
+    required double actualDistanceKm,
+    required int actualDurationMinutes,
+  }) async {
+    final config = await PricingService.getPricingConfig();
+    final snapshot = booking.priceQuoteSnapshot ?? const <String, dynamic>{};
+    final promoDiscount =
+        (snapshot['promoDiscount'] as num?)?.toDouble() ?? 0.0;
+    final promoActive = snapshot['promoActive'] == true ||
+        booking.priceQuoteSnapshot?['promoActive'] == true;
+
+    final commissionTotal =
+        contractPrice * (config.commissionPercent / 100);
+    final taxesAmount = contractPrice * (config.taxesPercent / 100);
+    final drebaAmount = contractPrice * (config.drebaPercent / 100);
+    final driverEarnings = contractPrice - commissionTotal;
+
+    return RidePriceResult(
+      baseFare: (snapshot['baseFare'] as num?)?.toDouble() ?? 0,
+      distanceKm: actualDistanceKm,
+      durationMinutes: actualDurationMinutes,
+      distanceAmount: (snapshot['distanceAmount'] as num?)?.toDouble() ?? 0,
+      durationAmount: 0,
+      subtotal: (snapshot['subtotal'] as num?)?.toDouble() ?? contractPrice,
+      promoDiscount: promoDiscount,
+      totalBeforeCommission: contractPrice,
+      commissionPercent: config.commissionPercent,
+      commissionTotal: commissionTotal,
+      taxesPercent: config.taxesPercent,
+      taxesAmount: taxesAmount,
+      drebaPercent: config.drebaPercent,
+      drebaAmount: drebaAmount,
+      finalPrice: contractPrice,
+      driverEarnings: driverEarnings,
+      promoActive: promoActive,
+    );
+  }
+
+  static Map<String, dynamic> snapshotFromPriceResult(RidePriceResult result) {
+    return {
+      'quotedAtMs': DateTime.now().millisecondsSinceEpoch,
+      'baseFare': result.baseFare,
+      'distanceAmount': result.distanceAmount,
+      'subtotal': result.subtotal,
+      'promoDiscount': result.promoDiscount,
+      'promoActive': result.promoActive,
+      'finalPrice': result.finalPrice,
+      'commissionPercent': result.commissionPercent,
+    };
+  }
+}

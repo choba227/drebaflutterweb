@@ -16,6 +16,7 @@ import 'financial_security_service.dart';
 import '../models/ride_invoice_model.dart';
 import 'wallet_service.dart';
 import 'driver_account_guard_service.dart';
+import '../utils/locked_price_helper.dart';
 import 'driver_penalty_service.dart';
 
 class FirestoreService {
@@ -72,6 +73,11 @@ class FirestoreService {
       data['referenceCode'] = referenceCode;
       data['rideMode'] = 'solo';
       data['seatsRequested'] = 1;
+      final est = data['estimatedPrice'];
+      if (est != null && est is num && est.toDouble() > 0) {
+        data['quotedPrice'] = est.toDouble();
+        data['lockedPrice'] = est.toDouble();
+      }
       tx.set(refBooking, data);
     });
 
@@ -335,6 +341,8 @@ class FirestoreService {
   }
 
   double _completedRidePriceForReferral(Booking booking) {
+    final contract = LockedPriceHelper.contractPrice(booking);
+    if (contract != null && contract > 0) return contract;
     final finalP = booking.finalPrice;
     if (finalP != null && finalP > 0) return finalP;
     final estimated = booking.estimatedPrice;

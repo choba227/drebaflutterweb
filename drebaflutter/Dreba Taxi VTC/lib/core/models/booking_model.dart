@@ -26,6 +26,12 @@ class Booking {
   final String? paymentMethod; // nita, amana, cash
   final String? paymentTiming; // now, after
   final double? estimatedPrice;
+  /// Prix verrouillé à l'acceptation (ou au devis).
+  final double? lockedPrice;
+  /// Prix devis client au moment de la réservation.
+  final double? quotedPrice;
+  /// Snapshot promo/tarif au devis (évite recalcul promo en fin de course).
+  final Map<String, dynamic>? priceQuoteSnapshot;
   /// Prix final enregistré à la clôture de course (prioritaire pour parrainage / compta).
   final double? finalPrice;
   final double? estimatedDistance;
@@ -83,6 +89,9 @@ class Booking {
     this.paymentMethod,
     this.paymentTiming,
     this.estimatedPrice,
+    this.lockedPrice,
+    this.quotedPrice,
+    this.priceQuoteSnapshot,
     this.finalPrice,
     this.estimatedDistance,
     this.estimatedDuration,
@@ -136,6 +145,11 @@ class Booking {
       paymentMethod: data['paymentMethod'],
       paymentTiming: data['paymentTiming'],
       estimatedPrice: (data['estimatedPrice'] as num?)?.toDouble(),
+      lockedPrice: (data['lockedPrice'] as num?)?.toDouble(),
+      quotedPrice: (data['quotedPrice'] as num?)?.toDouble(),
+      priceQuoteSnapshot: data['priceQuoteSnapshot'] is Map
+          ? Map<String, dynamic>.from(data['priceQuoteSnapshot'] as Map)
+          : null,
       finalPrice: (data['finalPrice'] as num?)?.toDouble(),
       estimatedDistance: (data['estimatedDistance'] as num?)?.toDouble(),
       estimatedDuration: data['estimatedDuration'] as int?,
@@ -197,6 +211,9 @@ class Booking {
       if (paymentMethod != null) 'paymentMethod': paymentMethod,
       if (paymentTiming != null) 'paymentTiming': paymentTiming,
       if (estimatedPrice != null) 'estimatedPrice': estimatedPrice,
+      if (lockedPrice != null) 'lockedPrice': lockedPrice,
+      if (quotedPrice != null) 'quotedPrice': quotedPrice,
+      if (priceQuoteSnapshot != null) 'priceQuoteSnapshot': priceQuoteSnapshot,
       if (estimatedDistance != null) 'estimatedDistance': estimatedDistance,
       if (estimatedDuration != null) 'estimatedDuration': estimatedDuration,
       if (routeCoordinates != null) 'routeCoordinates': routeCoordinates,

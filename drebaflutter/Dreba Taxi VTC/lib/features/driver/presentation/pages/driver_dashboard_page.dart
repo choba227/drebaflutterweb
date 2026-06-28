@@ -826,7 +826,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 blockMessage: _driverData?.blockMessage,
                 blockReason: _driverData?.blockReason,
                 driverId: _driverId,
-                driverName: _driverName,
+                driverName: _driverName ?? 'Chauffeur',
               ),
             )
           else if (_driverData?.status == 'approved' &&
@@ -835,7 +835,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             Positioned.fill(
               child: DriverPostApprovalOnboarding(
                 driverId: _driverId!,
-                driverName: _driverName ?? 'Chauffeur',
+                driverName: _driverName ?? _driverData?.fullName ?? 'Chauffeur',
                 onCompleted: () => _loadDriverData(),
               ),
             ),

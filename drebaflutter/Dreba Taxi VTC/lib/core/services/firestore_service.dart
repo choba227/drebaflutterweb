@@ -1,7 +1,9 @@
 // ignore_for_file: unused_element
 
 import 'dart:math' as math;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'client_account_guard_service.dart';
 import 'driver_registration_verification_service.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:firebase_auth/firebase_auth.dart';
@@ -169,6 +171,20 @@ class FirestoreService {
         acceptedAt: acceptedAt,
         rideStatus: booking?.rideStatus,
       );
+
+      try {
+        await ClientAccountGuardService().recordCancellationAndCheckBlock(
+          clientId: clientId,
+          bookingId: bookingId,
+          cancelReason: cancelReason,
+          cancelReasonCustom: cancelReasonCustom,
+          rideStatus: booking?.rideStatus,
+          pickupAddress: booking?.pickupAddress,
+          destinationAddress: booking?.destinationAddress,
+        );
+      } catch (e) {
+        debugPrint('FirestoreService client cancellation guard: $e');
+      }
     }
 
     // Rétablir la commission si le client annule après acceptation
@@ -1461,6 +1477,17 @@ class FirestoreService {
     final doc = await _firestore.collection('clients').doc(clientId).get();
     if (!doc.exists) return null;
     return Client.fromFirestore(doc);
+  }
+
+  Stream<Client?> watchClient(String clientId) {
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('clients')
+          .doc(clientId)
+          .snapshots()
+          .map((doc) => doc.exists ? Client.fromFirestore(doc) : null);
+    })();
   }
 
   /// Génère ou récupère le code de parrainage d'un client.

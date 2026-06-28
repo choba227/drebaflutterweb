@@ -16,6 +16,10 @@ class Client {
   final int referralInvites;
   final int referralConversions;
   final double referralRewardsTotal;
+  final bool isBlocked;
+  final String? blockReason;
+  final String? blockMessage;
+  final Map<String, dynamic>? blockMeta;
 
   Client({
     required this.clientId,
@@ -33,6 +37,10 @@ class Client {
     this.referralInvites = 0,
     this.referralConversions = 0,
     this.referralRewardsTotal = 0,
+    this.isBlocked = false,
+    this.blockReason,
+    this.blockMessage,
+    this.blockMeta,
   });
 
   static ({String firstName, String lastName}) _parseNameFields(
@@ -81,6 +89,12 @@ class Client {
       referralInvites: (data['referralInvites'] as num?)?.toInt() ?? 0,
       referralConversions: (data['referralConversions'] as num?)?.toInt() ?? 0,
       referralRewardsTotal: (data['referralRewardsTotal'] as num?)?.toDouble() ?? 0.0,
+      isBlocked: data['isBlocked'] == true,
+      blockReason: data['blockReason']?.toString(),
+      blockMessage: data['blockMessage']?.toString(),
+      blockMeta: data['blockMeta'] is Map
+          ? Map<String, dynamic>.from(data['blockMeta'] as Map)
+          : null,
     );
   }
 

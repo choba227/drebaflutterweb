@@ -26,10 +26,12 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
   final _confirmPinController = TextEditingController();
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _authService = FirebaseAuthService();
   bool _isLoading = false;
   bool _obscurePin = true;
   bool _obscureConfirmPin = true;
+  bool _showEmailField = false;
 
   @override
   void dispose() {
@@ -38,6 +40,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     _confirmPinController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
+    _emailController.dispose();
     super.dispose();
   }
 
@@ -52,6 +55,9 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
         pin: _pinController.text.trim(),
         firstName: _firstNameController.text.trim(),
         lastName: _lastNameController.text.trim(),
+        email: _showEmailField && _emailController.text.trim().isNotEmpty
+            ? _emailController.text.trim().toLowerCase()
+            : null,
       );
 
       if (mounted) {
@@ -204,6 +210,47 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                           return null;
                         },
                       ),
+                      if (_showEmailField) ...[
+                        SizedBox(height: ResponsiveHelper.verticalPadding(context)),
+                        TextFormField(
+                          controller: _emailController,
+                          decoration: InputDecoration(
+                            labelText: 'Adresse email (optionnel)',
+                            hintText: 'exemple@email.com',
+                            fillColor: fillColor,
+                            filled: fillColor != null,
+                            prefixIcon: Icon(Icons.email_outlined, color: secondaryColor),
+                            border: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
+                            enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
+                          ),
+                          keyboardType: TextInputType.emailAddress,
+                          validator: (v) {
+                            final value = v?.trim() ?? '';
+                            if (value.isEmpty) return null;
+                            if (!value.contains('@') || !value.contains('.')) {
+                              return 'Email invalide';
+                            }
+                            return null;
+                          },
+                        ),
+                      ] else ...[
+                        SizedBox(height: ResponsiveHelper.verticalPadding(context) * 0.5),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => setState(() => _showEmailField = true),
+                            icon: Icon(Icons.add, size: 18, color: AppTheme.primaryOrange),
+                            label: Text(
+                              'Ajouter un email (optionnel)',
+                              style: GoogleFonts.poppins(
+                                fontSize: ResponsiveHelper.bodyFontSize(context),
+                                fontWeight: FontWeight.w500,
+                                color: AppTheme.primaryOrange,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                       SizedBox(height: ResponsiveHelper.verticalPadding(context)),
                       TextFormField(
                         controller: _pinController,

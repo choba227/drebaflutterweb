@@ -51,6 +51,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
   bool _acceptTerms = false;
   bool _obscurePin = true;
   bool _obscureConfirmPin = true;
+  bool _showEmailField = false;
   bool _isSubmitting = false;
 
   // Vérifications réelles (voyants)
@@ -1081,14 +1082,24 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                TextFormField(
-                  controller: _emailController,
-                  decoration: const InputDecoration(
-                    labelText: 'Adresse email (optionnel)',
-                    border: OutlineInputBorder(),
+                if (_showEmailField)
+                  TextFormField(
+                    controller: _emailController,
+                    decoration: const InputDecoration(
+                      labelText: 'Adresse email (optionnel)',
+                      border: OutlineInputBorder(),
+                    ),
+                    keyboardType: TextInputType.emailAddress,
+                  )
+                else
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => setState(() => _showEmailField = true),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Ajouter un email (optionnel)'),
+                    ),
                   ),
-                  keyboardType: TextInputType.emailAddress,
-                ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _phoneController,

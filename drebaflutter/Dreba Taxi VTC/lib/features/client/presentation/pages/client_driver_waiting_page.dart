@@ -20,6 +20,8 @@ import '../../../../core/services/security_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
+import '../../../../core/utils/driver_marker_animator.dart';
+import '../../../../core/utils/local_eta_tracker.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
@@ -68,11 +70,23 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   int? _etaMinutes;
   Position? _clientPosition;
 
+  final LocalEtaTracker _etaTracker = LocalEtaTracker();
+  final DriverMarkerAnimator _driverMarkerAnimator = DriverMarkerAnimator();
+  Timer? _etaTickTimer;
+  int? _displayEtaMinutes;
+  double? _displayEtaDistanceKm;
+
   @override
   void initState() {
     super.initState();
     DriverIconHelper.preloadMapIcons();
     MapUberStyleHelper.preload();
+    _driverMarkerAnimator.bindOnTick(() {
+      if (!_isDisposed && mounted) setState(() {});
+    });
+    _etaTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _tickLocalEta();
+    });
     _loadClientPosition();
     _bookingSubscription =
         _firestore.watchBooking(widget.bookingId).listen(_onBookingUpdate);
@@ -81,6 +95,8 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   @override
   void dispose() {
     _isDisposed = true;
+    _etaTickTimer?.cancel();
+    _driverMarkerAnimator.dispose();
     _bookingSubscription?.cancel();
     _bookingSubscription = null;
     super.dispose();
@@ -101,6 +117,14 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       setState(() => _booking = booking);
     } else {
       _booking = booking;
+    }
+
+    if (locationChanged) {
+      final driverPos = _getDriverLatLng();
+      if (driverPos != null) {
+        final heading = _readDriverHeading(booking);
+        _driverMarkerAnimator.onGpsUpdate(driverPos, heading: heading);
+      }
     }
 
     _handleRedirects(booking);
@@ -222,6 +246,14 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
         _etaDistanceKm = distanceM != null ? distanceM / 1000 : null;
         _etaMinutes =
             durationS != null ? (durationS / 60).ceil().clamp(1, 999) : null;
+        if (_etaMinutes != null && _etaDistanceKm != null) {
+          _etaTracker.applyApiReading(
+            etaSeconds: _etaMinutes! * 60,
+            distanceKm: _etaDistanceKm!,
+          );
+          _displayEtaMinutes = _etaMinutes;
+          _displayEtaDistanceKm = _etaDistanceKm;
+        }
       });
     } catch (_) {
       // Fallback instantané sans bloquer l'UI (distance à vol d'oiseau)
@@ -236,6 +268,12 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
           _etaDistanceKm = distanceM / 1000;
           _etaMinutes = ((distanceM / 1000) / 0.45).ceil().clamp(1, 999);
           _routePoints ??= [driver, pickup];
+          _etaTracker.applyApiReading(
+            etaSeconds: _etaMinutes! * 60,
+            distanceKm: _etaDistanceKm!,
+          );
+          _displayEtaMinutes = _etaMinutes;
+          _displayEtaDistanceKm = _etaDistanceKm;
         });
       }
     } finally {
@@ -266,6 +304,37 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       (lng is num) ? lng.toDouble() : 0,
     );
   }
+
+  double? _readDriverHeading(Booking booking) {
+    final heading = booking.driverLocation?['heading'];
+    if (heading is num) return heading.toDouble();
+    return null;
+  }
+
+  void _tickLocalEta() {
+    if (_isDisposed || !mounted) return;
+    final pickup = _getPickupLatLng();
+    if (pickup == null || !_etaTracker.hasBaseline) return;
+
+    final driver = _driverMarkerAnimator.displayPosition ?? _getDriverLatLng();
+    final tick = _etaTracker.tick(driver: driver, destination: pickup);
+    final nextMinutes = tick.minutes;
+    final nextDistance = tick.distanceKm;
+    if (nextMinutes == _displayEtaMinutes &&
+        nextDistance != null &&
+        _displayEtaDistanceKm != null &&
+        (nextDistance - _displayEtaDistanceKm!).abs() < 0.01) {
+      return;
+    }
+    setState(() {
+      _displayEtaMinutes = nextMinutes ?? _displayEtaMinutes;
+      _displayEtaDistanceKm = nextDistance ?? _displayEtaDistanceKm;
+    });
+  }
+
+  int? get _effectiveEtaMinutes => _displayEtaMinutes ?? _etaMinutes;
+
+  double? get _effectiveEtaDistanceKm => _displayEtaDistanceKm ?? _etaDistanceKm;
 
   String _driverName() {
     final driverName = _driverDetails?.fullName.trim();
@@ -298,15 +367,15 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
       return 'Votre chauffeur est arrivé';
     }
-    if (_etaMinutes != null) {
-      return 'Chauffeur arrive dans $_etaMinutes min';
+    if (_effectiveEtaMinutes != null) {
+      return 'Chauffeur arrive dans $_effectiveEtaMinutes min';
     }
     return 'Chauffeur en approche';
   }
 
   String _distanceLabel() {
-    if (_etaDistanceKm != null) {
-      final etaKm = _etaDistanceKm!;
+    if (_effectiveEtaDistanceKm != null) {
+      final etaKm = _effectiveEtaDistanceKm!;
       if (etaKm < 1) {
         return 'À ${(etaKm * 1000).toStringAsFixed(0)} m du pickup';
       }
@@ -566,7 +635,8 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
 
   Widget _buildMap() {
     final pickup = _getPickupLatLng();
-    final driver = _getDriverLatLng();
+    final rawDriver = _getDriverLatLng();
+    final driver = _driverMarkerAnimator.displayPosition ?? rawDriver;
     final client = _clientPosition != null
         ? LatLng(_clientPosition!.latitude, _clientPosition!.longitude)
         : null;
@@ -583,6 +653,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
           position: driver,
           icon: icon,
           flat: true,
+          rotation: _driverMarkerAnimator.displayHeading,
           anchor: const Offset(0.5, 0.5),
           zIndexInt: 5,
         ),
@@ -618,11 +689,11 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     required String fare,
     required String ratingText,
   }) {
-    final etaLabel = _etaMinutes != null
-        ? 'Arrivée dans $_etaMinutes min'
+    final etaLabel = _effectiveEtaMinutes != null
+        ? 'Arrivée dans $_effectiveEtaMinutes min'
         : 'Arrivée en cours d’estimation';
-    final progress = _etaDistanceKm != null
-        ? (1 - (_etaDistanceKm!.clamp(0.0, 6.0) / 6)).clamp(0.12, 0.95)
+    final progress = _effectiveEtaDistanceKm != null
+        ? (1 - (_effectiveEtaDistanceKm!.clamp(0.0, 6.0) / 6)).clamp(0.12, 0.95)
         : 0.7;
     final sheetBg = isDark ? AppTheme.darkSurface : Colors.white;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;

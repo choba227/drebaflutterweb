@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/models/booking_model.dart';
 import '../../../../core/models/driver_model.dart';
+import '../../../../core/models/client_model.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/notification_service.dart';
@@ -24,6 +26,7 @@ import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/routing/route_observer.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
+import '../../../../core/widgets/driver_blocked_overlay.dart';
 import '../../../../core/widgets/minimized_booking_bubble.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
@@ -59,6 +62,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   Stream<ClientWalletSnapshot>? _walletSnapshotStream;
   String? _streamsPhoneKey;
   String? _streamsClientIdKey;
+  Client? _clientData;
+  StreamSubscription<Client?>? _clientSubscription;
 
   ModalRoute<void>? _currentRoute;
 
@@ -90,6 +95,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   @override
   void dispose() {
     if (_currentRoute != null) routeObserver.unsubscribe(this);
+    _clientSubscription?.cancel();
     _tabController.dispose();
     super.dispose();
   }
@@ -123,6 +129,17 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       _isLoadingSession = false;
     });
     _bindFirestoreStreams();
+    _bindClientProfileStream();
+  }
+
+  void _bindClientProfileStream() {
+    final clientId = _clientId;
+    if (clientId == null || clientId.isEmpty) return;
+    _clientSubscription?.cancel();
+    _clientSubscription = _firestore.watchClient(clientId).listen((client) {
+      if (!mounted) return;
+      setState(() => _clientData = client);
+    });
   }
 
   void _bindFirestoreStreams() {
@@ -299,6 +316,24 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
             ),
           ),
           const MinimizedBookingBubble(),
+          if (_clientData?.isBlocked == true)
+            Positioned.fill(
+              child: AccountBlockedOverlay(
+                userRole: 'client',
+                blockMessage: _clientData?.blockMessage,
+                blockReason: _clientData?.blockReason,
+                userId: _clientId,
+                userName: _clientData?.fullName,
+                userPhone: _clientPhoneE164 ?? _clientData?.phone,
+                cancellationCount:
+                    (_clientData?.blockMeta?['cancellationCount'] as num?)
+                        ?.toInt(),
+                lastBookingId:
+                    _clientData?.blockMeta?['lastBookingId']?.toString(),
+                lastCancelReason:
+                    _clientData?.blockMeta?['lastCancelReason']?.toString(),
+              ),
+            ),
         ],
       ),
       // Bottom Navigation Bar - Toujours visible

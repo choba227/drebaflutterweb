@@ -109,7 +109,15 @@ class FirebaseAuthService {
 
       if (!pinValid) throw Exception('Code PIN incorrect.');
 
-      return Client.fromFirestore(doc);
+      final client = Client.fromFirestore(doc);
+      if (client.isBlocked) {
+        throw Exception(
+          client.blockMessage ??
+              'Votre compte est suspendu. Contactez Dréba pour le débloquer.',
+        );
+      }
+
+      return client;
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }

@@ -92,6 +92,40 @@ Future<CancelBookingResult> showCancelBookingDialog(
                           color: AppTheme.grey600,
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryOrange.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppTheme.primaryOrange.withOpacity(0.25),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.info_outline_rounded,
+                              color: AppTheme.primaryOrange,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Après 5 annulations, votre compte peut être suspendu. '
+                                'En cas de blocage, contactez Dréba (appel ou WhatsApp) '
+                                'depuis l\'écran de suspension.',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: AppTheme.grey700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                       if (warningMessage != null && warningMessage.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         Container(

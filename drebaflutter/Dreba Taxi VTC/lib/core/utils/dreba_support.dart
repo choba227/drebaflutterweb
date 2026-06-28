@@ -42,4 +42,40 @@ class DrebaSupport {
     return 'Bonjour Dréba, je suis chauffeur ($driverName, ID: $driverId). '
         'Mon compte est bloqué ($reason). Merci de m\'aider à le débloquer.';
   }
+
+  static String clientUnblockRequestMessage({
+    required String clientId,
+    required String clientName,
+    required String clientPhone,
+    required String reason,
+    int? cancellationCount,
+    String? lastBookingId,
+    String? lastCancelReason,
+  }) {
+    final buffer = StringBuffer()
+      ..writeln('Bonjour Dréba,')
+      ..writeln('Je suis client Dréba Taxi VTC et mon compte est suspendu.')
+      ..writeln('')
+      ..writeln('Identité :')
+      ..writeln('- Nom : $clientName')
+      ..writeln('- Téléphone : $clientPhone')
+      ..writeln('- ID client : $clientId')
+      ..writeln('')
+      ..writeln('Situation :')
+      ..writeln('- Motif blocage : $reason');
+    if (cancellationCount != null) {
+      buffer.writeln('- Nombre d\'annulations enregistrées : $cancellationCount');
+    }
+    if (lastBookingId != null && lastBookingId.isNotEmpty) {
+      buffer.writeln('- Dernière course concernée : $lastBookingId');
+    }
+    if (lastCancelReason != null && lastCancelReason.isNotEmpty) {
+      buffer.writeln('- Dernière raison d\'annulation : $lastCancelReason');
+    }
+    buffer
+      ..writeln('')
+      ..writeln(
+          'Merci de vérifier mon historique et de m\'aider à débloquer mon compte.');
+    return buffer.toString();
+  }
 }

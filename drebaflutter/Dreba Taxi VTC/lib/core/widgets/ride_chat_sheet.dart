@@ -67,6 +67,16 @@ class _RideChatSheetState extends State<_RideChatSheet> {
   Future<void> _sendMessage() async {
     final text = _textController.text.trim();
     if (text.isEmpty || _isSending) return;
+    await _sendText(text);
+  }
+
+  Future<void> _sendQuickMessage(String text) async {
+    if (_isSending) return;
+    await _sendText(text);
+  }
+
+  Future<void> _sendText(String text) async {
+    if (text.isEmpty || _isSending) return;
 
     setState(() => _isSending = true);
     _textController.clear();
@@ -90,6 +100,25 @@ class _RideChatSheetState extends State<_RideChatSheet> {
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
+  }
+
+  List<String> get _quickMessages {
+    if (widget.currentUser.role == 'driver') {
+      return const [
+        'J\'arrive',
+        'Je suis devant',
+        'Je suis en route',
+        'Petit retard, j\'arrive bientôt',
+        'Pouvez-vous descendre ?',
+      ];
+    }
+    return const [
+      'J\'arrive',
+      'Je suis devant',
+      'Merci, j\'attends',
+      'Où êtes-vous ?',
+      'Je suis en retard de 2 min',
+    ];
   }
 
   void _scrollToBottom() {
@@ -264,6 +293,31 @@ class _RideChatSheetState extends State<_RideChatSheet> {
                     },
                   );
                 },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+              child: SizedBox(
+                height: 38,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _quickMessages.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, index) {
+                    final label = _quickMessages[index];
+                    return ActionChip(
+                      label: Text(
+                        label,
+                        style: GoogleFonts.poppins(fontSize: 12),
+                      ),
+                      onPressed:
+                          _isSending ? null : () => _sendQuickMessage(label),
+                      backgroundColor:
+                          isDark ? AppTheme.grey800 : AppTheme.grey100,
+                      side: BorderSide.none,
+                    );
+                  },
+                ),
               ),
             ),
             Padding(

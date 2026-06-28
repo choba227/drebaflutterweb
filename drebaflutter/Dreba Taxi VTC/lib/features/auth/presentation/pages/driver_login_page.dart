@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/config/auth_feature_flags.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/session_service.dart';
@@ -712,42 +713,46 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                           ),
                   ),
                 ),
-                const SizedBox(height: 40),
-                Row(
-                  children: [
-                    Expanded(child: Divider(color: borderColor)),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text(
-                        'Ou',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          color: tertiaryColor,
+                if (AuthFeatureFlags.showAlternateAuthMethods) ...[
+                  const SizedBox(height: 40),
+                  Row(
+                    children: [
+                      Expanded(child: Divider(color: borderColor)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          'Ou',
+                          style: GoogleFonts.poppins(
+                            fontSize: 14,
+                            color: tertiaryColor,
+                          ),
                         ),
                       ),
-                    ),
-                    Expanded(child: Divider(color: borderColor)),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                AuthOptionButton(
-                  onPressed: _isLoading ? null : _handleLoginWithGoogle,
-                  icon: Icons.g_mobiledata_rounded,
-                  label: 'Continuer avec Google',
-                  iconColor: const Color(0xFF4285F4),
-                ),
-                const SizedBox(height: 12),
-                AuthOptionButton(
-                  onPressed: _isLoading ? null : _handleLoginWithSms,
-                  icon: Icons.sms_outlined,
-                  label: 'Code par SMS',
-                ),
-                const SizedBox(height: 12),
-                AuthOptionButton(
-                  onPressed: _isLoading ? null : () => context.push('/email-login?client=false'),
-                  icon: Icons.email_outlined,
-                  label: 'Se connecter avec email',
-                ),
+                      Expanded(child: Divider(color: borderColor)),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  AuthOptionButton(
+                    onPressed: _isLoading ? null : _handleLoginWithGoogle,
+                    icon: Icons.g_mobiledata_rounded,
+                    label: 'Continuer avec Google',
+                    iconColor: const Color(0xFF4285F4),
+                  ),
+                  const SizedBox(height: 12),
+                  AuthOptionButton(
+                    onPressed: _isLoading ? null : _handleLoginWithSms,
+                    icon: Icons.sms_outlined,
+                    label: 'Code par SMS',
+                  ),
+                  const SizedBox(height: 12),
+                  AuthOptionButton(
+                    onPressed: _isLoading
+                        ? null
+                        : () => context.push('/email-login?client=false'),
+                    icon: Icons.email_outlined,
+                    label: 'Se connecter avec email',
+                  ),
+                ],
                 const SizedBox(height: 32),
                 Center(
                   child: GestureDetector(

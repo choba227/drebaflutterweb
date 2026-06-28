@@ -358,7 +358,7 @@ exports.notifyDriversOnNewBooking = functions.firestore
         },
         android: {
           priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel' },
+          notification: { channelId: 'dreba_vtc_channel_v2' },
         },
         apns: {
           payload: { aps: { sound: 'default' } },
@@ -413,23 +413,20 @@ exports.notifyDriversOnNewBooking = functions.firestore
  * - rideStatus 'arrived_destination' : arrivée à destination
  * - status : accepté, en cours, terminé, annulé, rejeté
  */
-async function sendClientBookingNotification(db, clientPhone, bookingId, after, title, body, type) {
+async function sendClientBookingNotification(
+  db,
+  clientPhone,
+  bookingId,
+  after,
+  title,
+  body,
+  type,
+  screen,
+) {
   let normalizedPhone = String(clientPhone).replace(/\s/g, '');
   if (!normalizedPhone.startsWith('+')) normalizedPhone = `+${normalizedPhone}`;
 
-  let token = null;
-  for (const key of [normalizedPhone, clientPhone]) {
-    const tokenDoc = await db.collection('clientFcmTokens').doc(key).get();
-    if (tokenDoc.exists && tokenDoc.data().fcmToken) {
-      token = tokenDoc.data().fcmToken;
-      break;
-    }
-    const clientDoc = await db.collection('clients').doc(key).get();
-    if (clientDoc.exists && clientDoc.data().fcmToken) {
-      token = clientDoc.data().fcmToken;
-      break;
-    }
-  }
+  const token = await resolveClientFcmToken(db, normalizedPhone);
   if (!token) {
     console.log(`No FCM token for client ${normalizedPhone}`);
     return;
@@ -444,10 +441,13 @@ async function sendClientBookingNotification(db, clientPhone, bookingId, after, 
         bookingId,
         status: String(after.status || ''),
         rideStatus: String(after.rideStatus || ''),
+        screen: screen || '',
+        title,
+        body,
       },
       android: {
         priority: 'high',
-        notification: { channelId: 'dreba_vtc_channel' },
+        notification: { channelId: 'dreba_vtc_channel_v2' },
       },
       apns: {
         payload: { aps: { sound: 'default' } },
@@ -469,6 +469,7 @@ async function sendClientBookingNotification(db, clientPhone, bookingId, after, 
         type: type || 'booking_update',
         status: after.status || '',
         rideStatus: after.rideStatus || '',
+        ...(screen ? { screen } : {}),
         isRead: false,
         pushDelivered: true,
         pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -501,8 +502,12 @@ exports.notifyClientOnBookingUpdate = functions.firestore
     const prevStatus = before.status || '';
     const newStatus = after.status || '';
 
-    // 1. rideStatus passe à 'arrived' : chauffeur à 5m du pickup -> notification "Chauffeur arrivé"
-    if (newRideStatus === 'arrived' && prevRideStatus !== 'arrived') {
+    // Chauffeur arrivé au pickup
+    if (
+      (newRideStatus === 'arrived' || newRideStatus === 'driver_arrived') &&
+      prevRideStatus !== 'arrived' &&
+      prevRideStatus !== 'driver_arrived'
+    ) {
       await sendClientBookingNotification(
         db,
         clientPhone,
@@ -511,13 +516,52 @@ exports.notifyClientOnBookingUpdate = functions.firestore
         'Votre chauffeur est arrivé',
         `${driverName} est au point de prise en charge.`,
         'driver_arrived',
+        'client_waiting',
       );
       return null;
     }
 
-    // 2. rideStatus passe à 'arrived_destination' : arrivée à destination (si status pas encore completed)
+    // Course démarrée
+    if (
+      (newRideStatus === 'en_route' || newRideStatus === 'departed') &&
+      prevRideStatus !== 'en_route' &&
+      prevRideStatus !== 'departed'
+    ) {
+      await sendClientBookingNotification(
+        db,
+        clientPhone,
+        bookingId,
+        after,
+        'Course démarrée',
+        `${driverName} a démarré la course.`,
+        'ride_started',
+        'client_active_ride',
+      );
+      if (prevStatus === newStatus) return null;
+    }
+
+    // Chauffeur en route (approche) — sans changement de status
+    if (
+      newRideStatus === 'driver_approaching' &&
+      prevRideStatus !== 'driver_approaching' &&
+      prevStatus === newStatus &&
+      newStatus === 'accepted'
+    ) {
+      await sendClientBookingNotification(
+        db,
+        clientPhone,
+        bookingId,
+        after,
+        'Chauffeur en route',
+        `${driverName} se dirige vers vous.`,
+        'driver_en_route',
+        'client_waiting',
+      );
+      return null;
+    }
+
+    // rideStatus destination
     if (newRideStatus === 'arrived_destination' && prevRideStatus !== 'arrived_destination') {
-      // Si status est déjà completed, on laisse le bloc status gérer (évite doublon)
       if (newStatus !== 'completed') {
         await sendClientBookingNotification(
           db,
@@ -527,37 +571,44 @@ exports.notifyClientOnBookingUpdate = functions.firestore
           'Vous êtes arrivé à destination',
           'Merci d\'avoir utilisé Dréba VTC.',
           'arrived_destination',
+          'client_active_ride',
         );
         return null;
       }
     }
 
-    // 3. Changement de status (comportement existant)
+    // Changement de status
     if (prevStatus === newStatus) return null;
 
     let title = '';
     let body = '';
+    let screen = '';
 
     switch (newStatus) {
       case 'accepted':
-        title = 'Chauffeur trouvé';
-        body = `${driverName} a accepté votre course. Départ: ${pickupAddress}`;
+        title = `${driverName} a accepté votre demande`;
+        body = `Départ : ${pickupAddress}`;
+        screen = 'client_waiting';
         break;
       case 'in_progress':
         title = 'Course en cours';
         body = 'Votre chauffeur a démarré la course.';
+        screen = 'client_active_ride';
         break;
       case 'completed':
         title = 'Course terminée';
         body = 'Merci d\'avoir utilisé Dréba VTC.';
+        screen = 'client_bookings';
         break;
       case 'cancelled':
         title = 'Course annulée';
         body = after.cancelReason || 'Votre réservation a été annulée.';
+        screen = 'client_bookings';
         break;
       case 'rejected':
         title = 'Recherche en cours';
         body = 'Aucun chauffeur disponible pour le moment. Nous cherchons une solution.';
+        screen = 'client_matching';
         break;
       default:
         return null;
@@ -571,6 +622,7 @@ exports.notifyClientOnBookingUpdate = functions.firestore
       title,
       body,
       'booking_update',
+      screen,
     );
     return null;
   });
@@ -609,7 +661,7 @@ exports.notifyClientOnNotificationCreate = functions.firestore
         },
         android: {
           priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel' },
+          notification: { channelId: 'dreba_vtc_channel_v2' },
         },
         apns: {
           payload: { aps: { sound: 'default' } },
@@ -662,7 +714,7 @@ exports.notifyDriverOnNotificationCreate = functions.firestore
         },
         android: {
           priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel' },
+          notification: { channelId: 'dreba_vtc_channel_v2' },
         },
         apns: {
           payload: { aps: { sound: 'default' } },
@@ -745,7 +797,7 @@ exports.notifyClientOnRechargeUpdate = functions.firestore
         },
         android: {
           priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel' },
+          notification: { channelId: 'dreba_vtc_channel_v2' },
         },
         apns: {
           payload: { aps: { sound: 'default' } },
@@ -833,7 +885,7 @@ exports.notifyDriverOnRechargeUpdate = functions.firestore
         },
         android: {
           priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel' },
+          notification: { channelId: 'dreba_vtc_channel_v2' },
         },
         apns: {
           payload: { aps: { sound: 'default' } },
@@ -925,7 +977,7 @@ exports.notifyAdminOnNotificationCreate = functions.firestore
       android: {
         priority: priority === 'high' || priority === 'critical' ? 'high' : 'normal',
         notification: {
-          channelId: 'dreba_vtc_channel',
+          channelId: 'dreba_vtc_channel_v2',
           sound: 'default',
         },
       },
@@ -1018,7 +1070,7 @@ exports.notifyDriverOnWithdrawalUpdate = functions.firestore
         },
         android: {
           priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel' },
+          notification: { channelId: 'dreba_vtc_channel_v2' },
         },
         apns: {
           payload: { aps: { sound: 'default' } },

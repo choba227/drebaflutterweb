@@ -1744,6 +1744,43 @@ class FirestoreService {
     return null;
   }
 
+  /// Course active client (téléphone ou identifiant).
+  Future<Booking?> findActiveClientBooking({
+    String? clientPhoneE164,
+    String? clientId,
+  }) async {
+    await _ensureAuth();
+    if (clientPhoneE164 != null && clientPhoneE164.isNotEmpty) {
+      final byPhone = await _firestore
+          .collection('bookings')
+          .where('clientPhone', isEqualTo: clientPhoneE164)
+          .where('status', whereIn: ['pending', 'accepted', 'in_progress'])
+          .limit(5)
+          .get();
+      for (final doc in byPhone.docs) {
+        final b = Booking.fromFirestore(doc);
+        if (b.isPaidForSomeoneElse != true) return b;
+      }
+    }
+    if (clientId != null && clientId.isNotEmpty) {
+      return getActiveClientBooking(clientId);
+    }
+    return null;
+  }
+
+  /// Course active chauffeur (acceptée ou en cours).
+  Future<Booking?> findActiveDriverBooking(String driverId) async {
+    await _ensureAuth();
+    final snapshot = await _firestore
+        .collection('bookings')
+        .where('driverId', isEqualTo: driverId)
+        .where('status', whereIn: ['accepted', 'in_progress'])
+        .limit(5)
+        .get();
+    if (snapshot.docs.isEmpty) return null;
+    return Booking.fromFirestore(snapshot.docs.first);
+  }
+
   // Bus Bookings
   Future<String> createBusBooking(Map<String, dynamic> bookingData) async {
     await _ensureAuth();

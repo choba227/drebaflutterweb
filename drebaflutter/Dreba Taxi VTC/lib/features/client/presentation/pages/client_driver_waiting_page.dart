@@ -161,6 +161,28 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     return true;
   }
 
+  void _blockRideExit() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Terminez ou annulez la course pour quitter cet écran.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Widget _wrapRideExitGuard(Widget child) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _blockRideExit();
+      },
+      child: child,
+    );
+  }
+
   void _handleRedirects(Booking booking) {
     final status = booking.status;
     final rideStatus = booking.rideStatus ?? 'driver_approaching';
@@ -721,7 +743,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     final secondaryColor =
         isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
 
-    return Scaffold(
+    return _wrapRideExitGuard(Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         fit: StackFit.expand,
@@ -735,7 +757,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                 children: [
                   _topCircleButton(
                     icon: Icons.arrow_back,
-                    onTap: () => context.go('/client-dashboard?tab=0'),
+                    onTap: _blockRideExit,
                   ),
                   Container(
                     padding:
@@ -1015,7 +1037,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildDriverArrivedRefonte({
@@ -1029,7 +1051,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     final secondaryColor =
         isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
 
-    return Scaffold(
+    return _wrapRideExitGuard(Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         fit: StackFit.expand,
@@ -1042,7 +1064,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                 children: [
                   _topCircleButton(
                     icon: Icons.arrow_back,
-                    onTap: () => context.go('/client-dashboard?tab=0'),
+                    onTap: _blockRideExit,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -1263,7 +1285,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _topCircleButton({
@@ -1322,7 +1344,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       );
     }
 
-    return Scaffold(
+    return _wrapRideExitGuard(Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         fit: StackFit.expand,
@@ -1357,7 +1379,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                             .withValues(alpha: 0.92),
                     borderRadius: BorderRadius.circular(999),
                     child: IconButton(
-                      onPressed: () => context.go('/client-dashboard?tab=0'),
+                      onPressed: _blockRideExit,
                       icon: const Icon(Icons.arrow_back_rounded),
                     ),
                   ),
@@ -1700,6 +1722,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 }

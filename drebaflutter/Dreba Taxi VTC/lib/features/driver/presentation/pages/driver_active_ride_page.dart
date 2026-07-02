@@ -784,38 +784,27 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       });
     }
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Terminez ou annulez la course pour quitter cet écran.',
+              ),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      },
+      child: Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor:
             theme.appBarTheme.backgroundColor ?? theme.scaffoldBackgroundColor,
         elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: appBarIconColor),
-          onPressed: () {
-            showDialog(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                title: const Text('Quitter la course ?'),
-                content: const Text(
-                  'Vous restez connecté à la course. Utilisez cette page pour la navigation.',
-                ),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Rester')),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      context.pop();
-                    },
-                    child: const Text('Retour'),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
+        automaticallyImplyLeading: false,
         actions: [
           IconButton(
             icon: Icon(Icons.emergency_rounded, color: AppTheme.errorRed),
@@ -919,7 +908,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildActionPanel(

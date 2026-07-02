@@ -26,7 +26,6 @@ import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/services/driver_scoring_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
-import '../../../../core/widgets/driver_active_ride_bubble.dart';
 import '../../../../core/widgets/background_location_disclosure_dialog.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
@@ -89,6 +88,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   List<Booking> _historyBookings = [];
   StreamSubscription<List<Booking>>? _historySubscription;
   bool _historyFirstEmit = false;
+  StreamSubscription<List<Booking>>? _activeBookingGuardSub;
+  String? _trackedActiveBookingId;
 
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
@@ -140,6 +141,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   void dispose() {
     _locationSub?.cancel();
     _historySubscription?.cancel();
+    _activeBookingGuardSub?.cancel();
     _tabController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
@@ -304,7 +306,54 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       _loadDriverData();
       _loadStatistics();
       _startHistorySubscription();
+      _bindActiveBookingGuard();
     }
+  }
+
+  void _bindActiveBookingGuard() {
+    final driverId = _driverId;
+    if (driverId == null || driverId.isEmpty) return;
+    _activeBookingGuardSub?.cancel();
+    _activeBookingGuardSub =
+        _firestore.watchDriverBookings(driverId).listen((bookings) {
+      _handleActiveBookingNavigation(bookings);
+    });
+  }
+
+  bool _isOnDriverRideFlowRoute() {
+    final path = GoRouter.of(context).routerDelegate.state.uri.path;
+    return path.contains('/driver-active-ride');
+  }
+
+  void _handleActiveBookingNavigation(List<Booking> bookings) {
+    if (!mounted) return;
+
+    final active = bookings
+        .where((b) =>
+            b.bookingId != null &&
+            (b.status == 'accepted' || b.status == 'in_progress'))
+        .toList();
+
+    if (active.isEmpty) {
+      _trackedActiveBookingId = null;
+      return;
+    }
+
+    final booking = active.first;
+    final id = booking.bookingId!;
+    if (_isOnDriverRideFlowRoute()) {
+      _trackedActiveBookingId = id;
+      return;
+    }
+
+    if (_trackedActiveBookingId == id) return;
+    _trackedActiveBookingId = id;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_isOnDriverRideFlowRoute()) return;
+      context.push('/driver-active-ride/$id');
+    });
   }
 
   /// Écoute les réservations du chauffeur et met à jour l'historique seulement si la liste a changé (évite flash/rebuild).
@@ -816,9 +865,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ],
             ),
           ),
-          if (_driverId != null)
-            DriverActiveRideBubbleSync(driverId: _driverId!),
-          const DriverActiveRideBubble(),
           if (_driverData?.isBlocked == true)
             Positioned.fill(
               child: DriverBlockedOverlay(

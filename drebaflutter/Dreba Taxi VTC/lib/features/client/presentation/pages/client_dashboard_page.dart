@@ -430,19 +430,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   Widget _buildTabsContent(List<Booking> bookings) {
-    final activeBookings = bookings
-        .where((b) =>
-            b.status == 'pending' ||
-            b.status == 'accepted' ||
-            b.status == 'in_progress')
-        .toList()
-      ..sort((a, b) {
-        final aPri =
-            (a.status == 'accepted' || a.status == 'in_progress') ? 0 : 1;
-        final bPri =
-            (b.status == 'accepted' || b.status == 'in_progress') ? 0 : 1;
-        return aPri.compareTo(bPri);
-      });
     return Stack(
       children: [
         Positioned.fill(
@@ -471,58 +458,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
             ],
           ),
         ),
-        if (activeBookings.isNotEmpty && activeBookings.first.bookingId != null)
-          Positioned(
-            right: 16,
-            bottom: MediaQuery.of(context).padding.bottom + 140,
-            child: Material(
-              elevation: 8,
-              borderRadius: BorderRadius.circular(28),
-              color: AppTheme.primaryGreen,
-              child: InkWell(
-                onTap: () {
-                  HapticFeedbackHelper.medium();
-                  final status = activeBookings.first.status;
-                  final id = activeBookings.first.bookingId;
-                  if (id != null) {
-                    if (status == 'accepted' || status == 'in_progress') {
-                      context.push('/active-ride/$id');
-                    } else {
-                      context.push('/driver-selection/$id');
-                    }
-                  }
-                },
-                borderRadius: BorderRadius.circular(28),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        activeBookings.first.status == 'pending'
-                            ? Icons.hourglass_empty
-                            : Icons.directions_car,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        activeBookings.first.status == 'pending'
-                            ? 'Retour à l\'attente'
-                            : 'Suivre la course',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }
@@ -2488,13 +2423,16 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   Widget _buildWalletTab() {
-    final clientId = _clientId ??
-        (_clientPhoneE164 != null
-            ? _clientPhoneE164!
-                .replaceAll('+227', '')
-                .replaceAll(RegExp(r'\D'), '')
-            : null);
-    if (clientId == null || clientId.isEmpty) {
+    final phone8 = _clientPhoneE164 != null
+        ? _clientPhoneE164!
+            .replaceAll('+227', '')
+            .replaceAll(RegExp(r'\D'), '')
+        : null;
+    final walletIds = WalletService.clientWalletLookupIds(
+      clientId: _clientId ?? phone8,
+      phoneE164: _clientPhoneE164,
+    );
+    if (walletIds.isEmpty) {
       return Center(
         child: Text(
           'Connectez-vous pour voir votre portefeuille',
@@ -2503,10 +2441,12 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       );
     }
 
-    WalletService.ensureClientWallet(clientId);
+    for (final id in walletIds) {
+      WalletService.ensureClientWallet(id);
+    }
 
     final walletStream = _walletSnapshotStream ??
-        WalletService.watchClientWalletSnapshot(clientId);
+        WalletService.watchClientWalletMerged(walletIds);
 
     return RepaintBoundary(
       child: StreamBuilder<ClientWalletSnapshot>(

@@ -55,6 +55,41 @@ import '../../core/config/transport_companies_config.dart';
 import '../../core/utils/profile_completion_helper.dart';
 
 class AppRouter {
+  static Future<String?> _routeForActiveClientBooking({
+    String? clientPhoneE164,
+    String? clientId,
+  }) async {
+    try {
+      final booking = await FirestoreService().findActiveClientBooking(
+        clientPhoneE164: clientPhoneE164,
+        clientId: clientId,
+      );
+      final id = booking?.bookingId;
+      if (id == null || id.isEmpty) return null;
+      if (booking!.status == 'pending') return '/driver-selection/$id';
+      if (booking.status == 'accepted' || booking.status == 'in_progress') {
+        final rideStatus = booking.rideStatus ?? '';
+        if (rideStatus == 'en_route' ||
+            rideStatus == 'departed' ||
+            rideStatus == 'arrived_destination') {
+          return '/active-ride-legacy/$id';
+        }
+        return '/active-ride/$id';
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<String?> _routeForActiveDriverBooking(String driverId) async {
+    try {
+      final booking = await FirestoreService().findActiveDriverBooking(driverId);
+      final id = booking?.bookingId;
+      if (id == null || id.isEmpty) return null;
+      return '/driver-active-ride/$id';
+    } catch (_) {}
+    return null;
+  }
+
   /// Transition par glissement (slide) : la nouvelle page glisse depuis la droite
   /// et recouvre l’ancienne, sans crossfade ni flash de fond.
   static Page<void> _pageWithTransition(GoRouterState state, Widget child) {
@@ -117,7 +152,19 @@ class AppRouter {
         final clientPhone = await SessionService.getClientPhoneE164();
         final driverId = await SessionService.getDriverId();
         if (clientPhone != null || driverId != null) {
-          if (clientPhone != null) return '/client-dashboard';
+          if (clientPhone != null) {
+            final clientId = await SessionService.getClientId();
+            final activeRoute = await _routeForActiveClientBooking(
+              clientPhoneE164: clientPhone,
+              clientId: clientId,
+            );
+            if (activeRoute != null) return activeRoute;
+            return '/client-dashboard';
+          }
+          if (driverId != null) {
+            final activeRoute = await _routeForActiveDriverBooking(driverId);
+            if (activeRoute != null) return activeRoute;
+          }
           return '/driver-dashboard';
         }
       }
@@ -126,6 +173,12 @@ class AppRouter {
         final clientPhone = await SessionService.getClientPhoneE164();
         if (clientPhone != null) {
           final clientId = await SessionService.getClientId();
+          final activeRoute = await _routeForActiveClientBooking(
+            clientPhoneE164: clientPhone,
+            clientId: clientId,
+          );
+          if (activeRoute != null) return activeRoute;
+
           final phone8 =
               clientPhone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
           Client? client;
@@ -146,6 +199,9 @@ class AppRouter {
       if (state.matchedLocation == '/driver-dashboard') {
         final driverId = await SessionService.getDriverId();
         if (driverId != null) {
+          final activeRoute = await _routeForActiveDriverBooking(driverId);
+          if (activeRoute != null) return activeRoute;
+
           try {
             final driver = await FirestoreService().getDriver(driverId);
             if (driver != null &&

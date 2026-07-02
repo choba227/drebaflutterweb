@@ -1020,6 +1020,18 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     context.go('/client-dashboard?tab=0');
   }
 
+  void _blockRideExit() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Terminez ou annulez la course pour quitter cet écran.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   double _estimateClientCancellationPenalty(Booking booking) {
     final acceptedAt = booking.commissionDeductedAt;
     if (acceptedAt == null) return 0.0;
@@ -1272,7 +1284,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   Widget build(BuildContext context) {
     return WillPopScope(
       onWillPop: () async {
-        _goBackToDashboard();
+        _blockRideExit();
         return false;
       },
       child: Scaffold(
@@ -1496,7 +1508,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       child: IconButton(
                         onPressed: () {
                           HapticFeedbackHelper.light();
-                          _goBackToDashboard();
+                          _blockRideExit();
                         },
                         icon: const Icon(Icons.arrow_back_rounded, size: 22),
                         style: IconButton.styleFrom(
@@ -1644,7 +1656,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             child: IconButton(
               onPressed: () {
                 HapticFeedbackHelper.light();
-                _goBackToDashboard();
+                _blockRideExit();
               },
               icon: const Icon(Icons.arrow_back_rounded),
             ),
@@ -1769,7 +1781,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 child: IconButton(
                   onPressed: () {
                     HapticFeedbackHelper.light();
-                    _goBackToDashboard();
+                    _blockRideExit();
                   },
                   icon: const Icon(Icons.arrow_back_rounded),
                   style: IconButton.styleFrom(
@@ -2572,7 +2584,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                         Row(
                           children: [
                             IconButton(
-                              onPressed: _goBackToDashboard,
+                              onPressed: _blockRideExit,
                               icon: const Icon(Icons.arrow_back),
                             ),
                             Expanded(

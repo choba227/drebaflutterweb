@@ -25,7 +25,7 @@ class AuthErrorHelper {
         lower.contains('networkrequestfailed');
     // Erreurs internes / assertions techniques → message simple.
     if (isAssertion || isFailedAssertion) {
-      return 'Connexion impossible pour le moment. Réessayez ou utilisez votre numéro + PIN.';
+      return 'Connexion impossible pour le moment. Réessayez ou utilisez votre numéro et mot de passe.';
     }
     // Erreurs de configuration Play / Firebase → message générique pour l'utilisateur.
     if (isPlaySigningConfigError) {

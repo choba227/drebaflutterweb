@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:crypto/crypto.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../models/driver_model.dart';
@@ -27,9 +27,14 @@ class FirebaseAuthService {
 
   static bool _googleSignInInitialized = false;
 
+  static const String _googleWebClientId =
+      '1093446155626-8g6seha91ouevsvqh5u6n68o960hbc3c.apps.googleusercontent.com';
+
   Future<void> _ensureGoogleSignInInit() async {
     if (_googleSignInInitialized) return;
-    await GoogleSignIn.instance.initialize();
+    await GoogleSignIn.instance.initialize(
+      clientId: kIsWeb ? _googleWebClientId : null,
+    );
     _googleSignInInitialized = true;
   }
 
@@ -112,7 +117,7 @@ class FirebaseAuthService {
         }
       }
 
-      if (!pinValid) throw Exception('Code PIN incorrect.');
+      if (!pinValid) throw Exception('Mot de passe incorrect.');
 
       final client = Client.fromFirestore(doc);
       if (client.isBlocked) {
@@ -161,7 +166,7 @@ class FirebaseAuthService {
           await _firestore.collection('clients').doc(normalizedPhone).get();
       if (existingClientDoc.exists) {
         throw Exception(
-            'Ce numéro de téléphone est déjà utilisé. Connectez-vous avec votre code PIN.');
+            'Ce numéro de téléphone est déjà utilisé. Connectez-vous avec votre mot de passe.');
       }
 
       // Vérification croisée : vérifier si téléphone existe comme chauffeur
@@ -466,6 +471,14 @@ class FirebaseAuthService {
   /// Connexion avec Google. Retourne (client, driver) : un des deux peut être non null selon le compte lié.
   Future<({Client? client, Driver? driver})> signInWithGoogle() async {
     try {
+      if (kIsWeb) {
+        final provider = GoogleAuthProvider();
+        provider.addScope('email');
+        provider.addScope('profile');
+        await _auth.signInWithPopup(provider);
+        return _lookupLinkedOAuthAccounts();
+      }
+
       await _ensureGoogleSignInInit();
       GoogleSignInAccount googleUser;
       try {

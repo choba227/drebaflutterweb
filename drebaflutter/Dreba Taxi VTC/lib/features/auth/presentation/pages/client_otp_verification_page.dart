@@ -219,11 +219,7 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
       );
 
       if (ProfileCompletionHelper.isClientProfileComplete(client)) {
-        if (kIsWeb) {
-          context.go('/client-dashboard');
-        } else {
-          context.pushReplacement('/hello/client');
-        }
+        context.go('/client-dashboard');
       } else {
         context.pushReplacement('/client-profile-edit?required=1');
       }

@@ -929,20 +929,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     );
   }
 
-  Widget _buildRevenuesSalaryCard() {
+  Widget _buildNetRevenueCard() {
     if (_driverId == null) return const SizedBox.shrink();
     final numberFormat = NumberFormat('#,###', 'fr');
-    return StreamBuilder<List<tx_model.Transaction>>(
-      stream: _firestore.watchDriverTransactions(_driverId!),
+    return StreamBuilder<List<Booking>>(
+      stream: _firestore.watchDriverBookings(_driverId!),
       builder: (context, snapshot) {
-        final txs = snapshot.data ?? [];
-        var revenus = 0.0;
-        var salaire = 0.0;
-        for (final t in txs) {
-          if (t.type != 'ride_credit' || t.status != 'completed') continue;
-          salaire += t.amount;
-          revenus += t.grossAmount ?? t.amount;
-        }
+        final bookings = snapshot.data ?? [];
+        final netRevenue = bookings
+            .where((b) => b.status == 'completed')
+            .fold<double>(0.0, (sum, b) {
+          final gross = b.estimatedPrice ?? 0.0;
+          final commission = b.commissionDeducted ?? 0.0;
+          return sum + (gross - commission);
+        });
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -972,7 +972,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Revenus',
+                          'Revenu net',
                           style: GoogleFonts.poppins(
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
@@ -980,45 +980,23 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           ),
                         ),
                         Text(
-                          '${numberFormat.format(revenus.round())} FCFA',
+                          '${numberFormat.format(netRevenue.round())} FCFA',
                           style: GoogleFonts.poppins(
                             fontSize: 22,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    width: 1,
-                    height: 44,
-                    color: Colors.white.withOpacity(0.35),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
                         Text(
-                          'Salaire',
+                          'Après commission Dréba',
                           style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white.withOpacity(0.9),
-                          ),
-                        ),
-                        Text(
-                          '${numberFormat.format(salaire.round())} FCFA',
-                          style: GoogleFonts.poppins(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                            fontSize: 11,
+                            color: Colors.white.withOpacity(0.85),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
                   Icon(Icons.chevron_right, color: Colors.white.withOpacity(0.9)),
                 ],
               ),
@@ -1033,7 +1011,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     return ListView(
       padding: ResponsiveHelper.containerPadding(context),
       children: [
-        _buildRevenuesSalaryCard(),
+        _buildNetRevenueCard(),
         const SizedBox(height: 16),
         StreamBuilder<double>(
           key: ValueKey('driver_balance_online_$_driverId'),
@@ -2232,7 +2210,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final cancelled = bookings.where((b) => b.status == 'cancelled').toList();
     final totalEarnings = completed.fold<double>(
       0.0,
-      (sum, b) => sum + (b.estimatedPrice ?? 0.0),
+      (sum, b) {
+        final gross = b.estimatedPrice ?? 0.0;
+        final commission = b.commissionDeducted ?? 0.0;
+        return sum + (gross - commission);
+      },
     );
     final avgEarnings =
         completed.isNotEmpty ? totalEarnings / completed.length : 0.0;
@@ -2346,7 +2328,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Total des gains',
+                                'Revenu net',
                                 style: GoogleFonts.poppins(
                                   fontSize: 14,
                                   color: Colors.white.withOpacity(0.9),

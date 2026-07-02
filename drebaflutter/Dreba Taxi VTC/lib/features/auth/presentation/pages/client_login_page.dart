@@ -20,8 +20,7 @@ import '../widgets/connection_status_chip.dart';
 
 enum _ClientLoginMode { welcome, pinLogin }
 
-/// Page de connexion client - Connexion par numéro de téléphone + PIN uniquement.
-/// Layout selon specs: text 364x30, inputs 362x60, cta 362x54 #EDAE10.
+/// Page de connexion client — numéro Niger, mot de passe ou inscription.
 class ClientLoginPage extends StatefulWidget {
   const ClientLoginPage({super.key});
 
@@ -118,7 +117,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
     if (!complete) {
       context.pushReplacement('/client-profile-edit?required=1');
     } else {
-      context.pushReplacement('/hello/client');
+      context.go('/client-dashboard');
     }
   }
 
@@ -215,7 +214,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
         throw Exception('Veuillez entrer votre numéro de téléphone.');
       }
       if (pinInput.isEmpty) {
-        throw Exception('Veuillez entrer votre code PIN.');
+        throw Exception('Veuillez entrer votre mot de passe.');
       }
 
       final client = await _authService.loginClient(phoneInput, pinInput);
@@ -409,7 +408,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                         Text(
                           isWelcome
                               ? 'Connectez-vous ou créez votre compte pour continuer'
-                              : 'Entrez votre mot de passe pour vous connecter',
+                              : 'Entrez votre mot de passe pour accéder à votre compte',
                           style: GoogleFonts.poppins(
                             fontSize: ResponsiveHelper.bodyFontSize(context),
                             fontWeight: FontWeight.w400,
@@ -437,7 +436,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                       controller: _pinController,
                                       focusNode: _pinFocusNode,
                                       decoration: InputDecoration(
-                                        labelText: 'Mot de passe (4-6 chiffres)',
+                                        labelText: 'Mot de passe',
                                         fillColor: fillColor,
                                         filled: fillColor != null,
                                         prefixIcon: Icon(
@@ -627,10 +626,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                 ? null
                                 : () {
                                     if (isWelcome) {
-                                      if (!_formKey.currentState!.validate()) {
-                                        return;
-                                      }
-                                      _switchToPinLogin();
+                                      _handleContinue();
                                     } else {
                                       final phone = _phoneDigits();
                                       if (phone.length == 8) {

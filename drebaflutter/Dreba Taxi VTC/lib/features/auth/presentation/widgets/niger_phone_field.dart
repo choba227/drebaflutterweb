@@ -121,13 +121,6 @@ class NigerPhoneField extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('🇳🇪', style: TextStyle(fontSize: compact ? 18 : 20)),
-                    Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: compact ? 18 : 20,
-                      color: isDark
-                          ? AppTheme.darkTextTertiary
-                          : AppTheme.grey600,
-                    ),
                   ],
                 ),
               ),

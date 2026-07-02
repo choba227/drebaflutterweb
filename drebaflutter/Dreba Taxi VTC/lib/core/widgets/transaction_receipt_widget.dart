@@ -1,16 +1,15 @@
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import '../theme/app_theme.dart';
+import '../utils/share_export_helper.dart';
 
 /// Données pour un reçu d'opération (retrait, pénalité, gain course, etc.).
 class TransactionReceiptData {
@@ -180,11 +179,12 @@ class TransactionReceiptWidget extends StatelessWidget {
     final image = await boundary.toImage(pixelRatio: 2.0);
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
     if (byteData == null) throw StateError('Impossible de générer l\'image');
-    final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/recu_dreba_${DateTime.now().millisecondsSinceEpoch}.png';
-    final file = File(path);
-    await file.writeAsBytes(byteData.buffer.asUint8List());
-    await Share.shareXFiles([XFile(path)], text: 'Reçu Dréba');
+    await shareExportBytes(
+      bytes: byteData.buffer.asUint8List(),
+      filename: 'recu_dreba_${DateTime.now().millisecondsSinceEpoch}.png',
+      mimeType: 'image/png',
+      text: 'Reçu Dréba',
+    );
   }
 
   static Future<void> exportAsPdf(TransactionReceiptData data) async {
@@ -252,11 +252,12 @@ class TransactionReceiptWidget extends StatelessWidget {
       ),
     );
 
-    final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/recu_dreba_${DateTime.now().millisecondsSinceEpoch}.pdf';
-    final file = File(path);
-    await file.writeAsBytes(await pdf.save());
-    await Share.shareXFiles([XFile(path)], text: 'Reçu Dréba');
+    await shareExportBytes(
+      bytes: await pdf.save(),
+      filename: 'recu_dreba_${DateTime.now().millisecondsSinceEpoch}.pdf',
+      mimeType: 'application/pdf',
+      text: 'Reçu Dréba',
+    );
   }
 
   /// Affiche le reçu avec boutons Image et PDF (partage / enregistrement).

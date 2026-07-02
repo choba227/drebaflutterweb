@@ -48,6 +48,52 @@ class WalletService {
     }
   }
 
+  /// Identifiants possibles du portefeuille client (UID Firebase + téléphone 8 chiffres).
+  static Set<String> clientWalletLookupIds({
+    String? clientId,
+    String? phoneE164,
+  }) {
+    final ids = <String>{};
+    if (clientId != null && clientId.trim().isNotEmpty) {
+      ids.add(clientId.trim());
+    }
+    final digits = phoneE164?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (digits.length >= 8) {
+      ids.add(digits.substring(digits.length - 8));
+    } else if (digits.isNotEmpty) {
+      ids.add(digits);
+    }
+    return ids;
+  }
+
+  /// Agrège les soldes si plusieurs documents portefeuille existent (ex. admin vs app).
+  static Stream<ClientWalletSnapshot> watchClientWalletMerged(Set<String> ids) {
+    final list = ids.where((e) => e.isNotEmpty).toList();
+    if (list.isEmpty) {
+      return Stream.value(const ClientWalletSnapshot());
+    }
+    if (list.length == 1) {
+      return watchClientWalletSnapshot(list.first);
+    }
+    return FirebaseFirestore.instance
+        .collection(_clientWalletsCollection)
+        .where(FieldPath.documentId, whereIn: list.take(10).toList())
+        .snapshots()
+        .map((snap) {
+      double balance = 0;
+      double outstanding = 0;
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        balance += _balanceFromData(data);
+        outstanding += (data['outstandingAmount'] as num?)?.toDouble() ?? 0.0;
+      }
+      return ClientWalletSnapshot(
+        balance: balance,
+        outstandingAmount: outstanding,
+      );
+    });
+  }
+
   /// Solde + montant à régulariser (un seul listener Firestore par client).
   static Stream<ClientWalletSnapshot> watchClientWalletSnapshot(String clientId) {
     if (clientId.isEmpty) {

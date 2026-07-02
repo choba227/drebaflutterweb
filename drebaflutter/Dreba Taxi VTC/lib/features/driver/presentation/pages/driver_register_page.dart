@@ -382,7 +382,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
       }
 
       final analysisFuture = _analyzePhoto(file, type);
-      final uploadFuture = _storageService.uploadImage(file, path);
+      final uploadFuture = _storageService.uploadFile(file, path);
       final results = await Future.wait([analysisFuture, uploadFuture]);
       final url = results[1] as String;
 
@@ -637,19 +637,19 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
       String? finalLicenseUrl = _licensePhotoUrl;
 
       if (_profilePhoto != null && _profilePhotoUrl == null) {
-        finalProfileUrl = await _storageService.uploadImage(
+        finalProfileUrl = await _storageService.uploadFile(
             _profilePhoto!, 'drivers/$tempDriverId/profile.jpg');
       }
       if (_identityCardPhoto != null && _identityCardPhotoUrl == null) {
-        finalIdentityUrl = await _storageService.uploadImage(
+        finalIdentityUrl = await _storageService.uploadFile(
             _identityCardPhoto!, 'drivers/$tempDriverId/identity_card.jpg');
       }
       if (_vehiclePhoto != null && _vehiclePhotoUrl == null) {
-        finalVehicleUrl = await _storageService.uploadImage(
+        finalVehicleUrl = await _storageService.uploadFile(
             _vehiclePhoto!, 'drivers/$tempDriverId/vehicle.jpg');
       }
       if (_licensePhoto != null && _licensePhotoUrl == null) {
-        finalLicenseUrl = await _storageService.uploadImage(
+        finalLicenseUrl = await _storageService.uploadFile(
             _licensePhoto!, 'drivers/$tempDriverId/license.jpg');
       }
 
@@ -1474,7 +1474,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                             ),
                           ),
                           Text(
-                            'Créez votre code PIN',
+                            'Créez votre mot de passe',
                             style: TextStyle(color: Colors.grey),
                           ),
                         ],
@@ -1486,7 +1486,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 TextFormField(
                   controller: _pinController,
                   decoration: InputDecoration(
-                    labelText: 'Code PIN (4-6 chiffres) *',
+                    labelText: 'Créer un mot de passe (4-6 chiffres) *',
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -1513,7 +1513,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 TextFormField(
                   controller: _confirmPinController,
                   decoration: InputDecoration(
-                    labelText: 'Confirmez le code PIN *',
+                    labelText: 'Confirmer votre mot de passe *',
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -1528,7 +1528,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                     ),
                     errorText: _confirmPinController.text.isNotEmpty &&
                             _pinController.text != _confirmPinController.text
-                        ? 'Les codes PIN ne correspondent pas'
+                        ? 'Les mots de passe ne correspondent pas'
                         : null,
                   ),
                   obscureText: _obscureConfirmPin,
@@ -1548,7 +1548,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                             color: AppTheme.primaryOrange, size: 16),
                         SizedBox(width: 8),
                         Text(
-                          'Les codes PIN correspondent',
+                          'Les mots de passe correspondent',
                           style: TextStyle(
                               fontSize: 12, color: AppTheme.primaryOrange),
                         ),

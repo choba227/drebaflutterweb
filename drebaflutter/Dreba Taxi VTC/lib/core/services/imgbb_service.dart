@@ -1,8 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 
 import '../config/imgbb_config.dart';
 
@@ -12,30 +13,22 @@ class ImgBBService {
   static const int _maxImageSizeBytes = 32 * 1024 * 1024; // 32 MB (limite ImgBB)
   static const int _maxImageSizeRecommended = 5 * 1024 * 1024; // 5 MB recommandé
 
-  /// Upload une image vers ImgBB.
-  ///
-  /// [file] : Le fichier image (JPEG, PNG, GIF, WebP, etc.)
-  /// [name] : Nom optionnel pour l'image (sert de préfixe dans le chemin)
-  ///
-  /// Retourne l'URL directe de l'image (data.image.url dans la réponse ImgBB).
-  Future<String> uploadImage(File file, {String? name}) async {
+  Future<String> uploadImageBytes(Uint8List bytes, {String? name}) async {
     if (!ImgBBConfig.isConfigured) {
       throw Exception(
         'Clé API ImgBB non configurée. Définissez IMGBB_API_KEY ou configurez imgbb_config.dart',
       );
     }
 
-    final fileSize = await file.length();
-    if (fileSize > _maxImageSizeBytes) {
+    if (bytes.length > _maxImageSizeBytes) {
       throw Exception(
         'L\'image dépasse 32 MB. Taille maximale ImgBB: 32 MB',
       );
     }
-    if (fileSize > _maxImageSizeRecommended) {
+    if (bytes.length > _maxImageSizeRecommended) {
       debugPrint('ImgBB: image > 5 MB, compression recommandée');
     }
 
-    final bytes = await file.readAsBytes();
     final base64Image = base64Encode(bytes);
     final fileName = name ?? DateTime.now().millisecondsSinceEpoch.toString();
 
@@ -68,7 +61,6 @@ class ImgBBService {
       final data = json['data'] as Map<String, dynamic>?;
       if (data == null) throw Exception('ImgBB: réponse invalide');
 
-      // URL directe de l'image (permanente)
       final imageUrl = data['image'] is Map
           ? (data['image'] as Map)['url'] as String?
           : data['url'] as String?;
@@ -81,5 +73,15 @@ class ImgBBService {
       if (e is Exception) rethrow;
       throw Exception('Erreur ImgBB: $e');
     }
+  }
+
+  /// Upload depuis [XFile] (compatible web et mobile).
+  Future<String> uploadXFile(XFile file, {String? name}) async {
+    final bytes = await file.readAsBytes();
+    final resolvedName = name ??
+        (file.name.isNotEmpty
+            ? file.name
+            : DateTime.now().millisecondsSinceEpoch.toString());
+    return uploadImageBytes(bytes, name: resolvedName);
   }
 }

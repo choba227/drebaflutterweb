@@ -27,7 +27,6 @@ import '../../../../core/routing/route_observer.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
-import '../../../../core/widgets/minimized_booking_bubble.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/utils/ride_label_helper.dart';
@@ -62,8 +61,13 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   Stream<ClientWalletSnapshot>? _walletSnapshotStream;
   String? _streamsPhoneKey;
   String? _streamsClientIdKey;
+  String? _streamsWalletKey;
   Client? _clientData;
   StreamSubscription<Client?>? _clientSubscription;
+  StreamSubscription<List<Booking>>? _activeBookingGuardSub;
+
+  String? _trackedActiveBookingId;
+  String? _trackedActiveBookingStatus;
 
   ModalRoute<void>? _currentRoute;
 
@@ -96,6 +100,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   void dispose() {
     if (_currentRoute != null) routeObserver.unsubscribe(this);
     _clientSubscription?.cancel();
+    _activeBookingGuardSub?.cancel();
     _tabController.dispose();
     super.dispose();
   }
@@ -130,6 +135,76 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     });
     _bindFirestoreStreams();
     _bindClientProfileStream();
+    _bindActiveBookingGuard();
+  }
+
+  void _bindActiveBookingGuard() {
+    final phone = _clientPhoneE164;
+    if (phone == null || phone.isEmpty) return;
+    _activeBookingGuardSub?.cancel();
+    _activeBookingGuardSub =
+        _firestore.watchClientBookingsByPhone(phone).listen((bookings) {
+      _handleActiveBookingNavigation(bookings);
+    });
+  }
+
+  bool _isOnRideFlowRoute() {
+    final path = GoRouter.of(context).routerDelegate.state.uri.path;
+    return path.contains('/active-ride') ||
+        path.contains('/driver-selection') ||
+        path.contains('/reservation');
+  }
+
+  void _handleActiveBookingNavigation(List<Booking> bookings) {
+    if (!mounted) return;
+
+    final active = bookings
+        .where((b) =>
+            b.bookingId != null &&
+            (b.status == 'pending' ||
+                b.status == 'accepted' ||
+                b.status == 'in_progress'))
+        .toList()
+      ..sort((a, b) {
+        final aPri =
+            (a.status == 'accepted' || a.status == 'in_progress') ? 0 : 1;
+        final bPri =
+            (b.status == 'accepted' || b.status == 'in_progress') ? 0 : 1;
+        return aPri.compareTo(bPri);
+      });
+
+    if (active.isEmpty) {
+      _trackedActiveBookingId = null;
+      _trackedActiveBookingStatus = null;
+      return;
+    }
+
+    final booking = active.first;
+    final id = booking.bookingId!;
+    final status = booking.status;
+    if (_isOnRideFlowRoute()) {
+      _trackedActiveBookingId = id;
+      _trackedActiveBookingStatus = status;
+      return;
+    }
+
+    if (_trackedActiveBookingId == id &&
+        _trackedActiveBookingStatus == status) {
+      return;
+    }
+
+    _trackedActiveBookingId = id;
+    _trackedActiveBookingStatus = status;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_isOnRideFlowRoute()) return;
+      if (status == 'accepted' || status == 'in_progress') {
+        context.push('/active-ride/$id');
+      } else {
+        context.push('/driver-selection/$id');
+      }
+    });
   }
 
   void _bindClientProfileStream() {
@@ -157,12 +232,21 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       );
     }
 
+    final walletIds = WalletService.clientWalletLookupIds(
+      clientId: _clientId ?? clientId,
+      phoneE164: phone,
+    );
+    final walletKey = walletIds.join('|');
+    if (walletKey.isNotEmpty && _streamsWalletKey != walletKey) {
+      _streamsWalletKey = walletKey;
+      _walletSnapshotStream = FirestoreStreamCache.getOrCreate(
+        'client_wallet:$walletKey',
+        () => WalletService.watchClientWalletMerged(walletIds),
+      );
+    }
+
     if (clientId.isNotEmpty && _streamsClientIdKey != clientId) {
       _streamsClientIdKey = clientId;
-      _walletSnapshotStream = FirestoreStreamCache.getOrCreate(
-        'client_wallet:$clientId',
-        () => WalletService.watchClientWalletSnapshot(clientId),
-      );
     }
   }
 
@@ -315,7 +399,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               ],
             ),
           ),
-          const MinimizedBookingBubble(),
           if (_clientData?.isBlocked == true)
             Positioned.fill(
               child: AccountBlockedOverlay(

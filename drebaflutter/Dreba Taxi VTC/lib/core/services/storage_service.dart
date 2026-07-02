@@ -1,16 +1,15 @@
-import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:pdf_to_image_converter/pdf_to_image_converter.dart';
 
 import 'imgbb_service.dart';
+import 'platform_file_io.dart' if (dart.library.html) 'platform_file_stub.dart';
 
 /// Service de stockage des fichiers.
-/// - Images et photos (caméra, galerie, reçus photo, profil, permis, véhicule) → ImgBB
-/// - Uniquement les PDF (reçus de recharge OCR) → Firebase Storage (ImgBB ne gère pas les PDF)
+/// - Images et photos → ImgBB (via bytes / XFile, compatible web)
+/// - PDF (reçus OCR) → Firebase Storage sur mobile, fallback ImgBB sur web
 class StorageService {
   final FirebaseStorage _storage = FirebaseStorage.instance;
   final ImgBBService _imgbb = ImgBBService();
@@ -19,149 +18,139 @@ class StorageService {
   static const _pdfExtensions = ['pdf'];
   static const int _maxImageSizeBytes = 5 * 1024 * 1024; // 5 MB
 
-  Future<String> _uploadPdfPreviewToImgBB(File pdfFile, String path) async {
-    final converter = PdfImageConverter();
-    File? tempPreviewFile;
-    try {
-      await converter.openPdf(pdfFile.path);
-      if (converter.pageCount < 1) {
-        throw Exception('PDF vide ou corrompu.');
-      }
-
-      final rendered =
-          await converter.renderPage(0, quality: RenderQuality.high);
-      if (rendered == null || rendered.isEmpty) {
-        throw Exception('Impossible de convertir le PDF en image.');
-      }
-      final bytes = Uint8List.fromList(rendered);
-
-      final tmpDir = await getTemporaryDirectory();
-      final tmpPath =
-          '${tmpDir.path}/dreba_pdf_preview_${DateTime.now().millisecondsSinceEpoch}.png';
-      tempPreviewFile = File(tmpPath);
-      await tempPreviewFile.writeAsBytes(bytes, flush: true);
-
-      final normalized = path
-          .replaceAll(RegExp(r'[/\\]'), '_')
-          .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
-      return _imgbb.uploadImage(tempPreviewFile,
-          name: '${normalized}_page1.png');
-    } finally {
-      if (converter.isOpen) {
-        await converter.closePdf();
-      }
-      if (tempPreviewFile != null && await tempPreviewFile.exists()) {
-        try {
-          await tempPreviewFile.delete();
-        } catch (_) {}
-      }
+  bool _isImagePath(String path, [String? contentType]) {
+    if (contentType != null && contentType.toLowerCase().startsWith('image/')) {
+      return true;
     }
-  }
-
-  /// Vérifie si un fichier est une image (par extension)
-  bool _isImageFile(File file, [String? pathHint]) {
-    final path = pathHint ?? file.path;
     final ext = path.split('.').last.toLowerCase();
     return _imageExtensions.contains(ext);
   }
 
-  /// Vérifie si un fichier est un PDF (uniquement les PDF utilisent Firebase Storage)
-  bool _isPdfFile(File file, [String? pathHint]) {
-    final path = pathHint ?? file.path;
+  bool _isPdfPath(String path, [String? contentType]) {
+    if (contentType != null && contentType.toLowerCase() == 'application/pdf') {
+      return true;
+    }
     final ext = path.split('.').last.toLowerCase();
     return _pdfExtensions.contains(ext);
   }
 
-  /// Upload une image vers ImgBB
-  ///
-  /// [file] : Le fichier image à uploader
-  /// [path] : Chemin logique (ex: 'drivers/driverId/profile.jpg') — utilisé pour le nom
-  ///
-  /// Retourne l'URL de l'image sur ImgBB
-  Future<String> uploadImage(File file, String path) async {
-    final fileSize = await file.length();
-    if (fileSize > _maxImageSizeBytes) {
+  Future<String> uploadImageBytes(Uint8List bytes, String path) async {
+    if (bytes.length > _maxImageSizeBytes) {
       throw Exception('L\'image est trop grande. Taille maximale: 5MB');
     }
-
     final name = path.replaceAll(RegExp(r'[/\\]'), '_');
-    return _imgbb.uploadImage(file, name: name);
+    return _imgbb.uploadImageBytes(bytes, name: name);
   }
 
-  /// Upload un fichier (image ou PDF).
-  /// - Images (jpg, png, etc.) et photos caméra/galerie → ImgBB
-  /// - Uniquement les PDF (reçus recharge OCR) → Firebase Storage
-  Future<String> uploadFile(
-    File file,
+  Future<String> uploadXFile(XFile file, String path) async {
+    final bytes = await file.readAsBytes();
+    if (_isImagePath(path)) {
+      return uploadImageBytes(bytes, path);
+    }
+    return uploadFileBytes(bytes, path, fileName: file.name);
+  }
+
+  /// Upload un fichier image ou PDF depuis des bytes.
+  Future<String> uploadFileBytes(
+    Uint8List bytes,
     String path, {
-    int maxSizeBytes = 10 * 1024 * 1024,
     String? contentType,
+    String? fileName,
+    int maxSizeBytes = 10 * 1024 * 1024,
   }) async {
-    final fileSize = await file.length();
-    if (fileSize > maxSizeBytes) {
+    if (bytes.length > maxSizeBytes) {
       throw Exception(
         'Le fichier est trop grand. Taille maximale: ${(maxSizeBytes / (1024 * 1024)).toStringAsFixed(0)}MB',
       );
     }
 
-    final isImage = _isImageFile(file, path) ||
-        (contentType != null && contentType.toLowerCase().startsWith('image/'));
-    if (isImage) {
-      final name = path.replaceAll(RegExp(r'[/\\]'), '_');
-      return _imgbb.uploadImage(file, name: name);
+    if (_isImagePath(path, contentType)) {
+      return uploadImageBytes(bytes, path);
     }
 
-    // Uniquement les PDF → Firebase Storage (recharge OCR)
-    final isPdf = _isPdfFile(file, path) ||
-        (contentType != null && contentType.toLowerCase() == 'application/pdf');
-    if (isPdf) {
+    if (_isPdfPath(path, contentType)) {
+      if (kIsWeb) {
+        throw Exception(
+          'Les PDF ne sont pas supportés sur le web. Utilisez une photo du reçu.',
+        );
+      }
       try {
         final ref = _storage.ref().child(path);
         final metadata = SettableMetadata(contentType: 'application/pdf');
-        final snapshot = await ref.putFile(file, metadata);
+        final snapshot = await ref.putData(bytes, metadata);
         return await snapshot.ref.getDownloadURL();
       } catch (e) {
-        debugPrint(
-          'Upload PDF Firebase Storage échoué, tentative fallback image ImgBB: $e',
-        );
-        try {
-          return await _uploadPdfPreviewToImgBB(file, path);
-        } catch (fallbackError) {
-          throw Exception(
-            'Erreur upload PDF (Firebase Storage) et fallback image: ${fallbackError.toString()}',
-          );
-        }
+        debugPrint('Upload PDF Firebase Storage échoué: $e');
+        rethrow;
       }
     }
 
-    // Autre type non géré : refusé ou fallback (on refuse pour clarté)
     throw Exception(
       'Type de fichier non accepté. Utilisez une image (JPG, PNG…) ou un PDF.',
     );
   }
 
-  /// Upload une image depuis la galerie ou la caméra
+  /// Upload depuis le filesystem natif (mobile/desktop uniquement).
+  Future<String> uploadNativeFile(
+    String filePath,
+    String path, {
+    int maxSizeBytes = 10 * 1024 * 1024,
+    String? contentType,
+  }) async {
+    if (kIsWeb) {
+      throw UnsupportedError(
+        'uploadNativeFile indisponible sur le web. Utilisez uploadXFile.',
+      );
+    }
+    final bytes = await readNativeFileBytes(filePath);
+    return uploadFileBytes(
+      bytes,
+      path,
+      contentType: contentType,
+      maxSizeBytes: maxSizeBytes,
+    );
+  }
+
+  /// Compatibilité pages recharge (File mobile / XFile).
+  Future<String> uploadFile(
+    dynamic file,
+    String path, {
+    int maxSizeBytes = 10 * 1024 * 1024,
+    String? contentType,
+  }) async {
+    if (file is XFile) {
+      return uploadXFile(file, path);
+    }
+    try {
+      final filePath = (file as dynamic).path as String?;
+      if (filePath != null && filePath.isNotEmpty) {
+        return uploadNativeFile(
+          filePath,
+          path,
+          maxSizeBytes: maxSizeBytes,
+          contentType: contentType,
+        );
+      }
+    } catch (_) {}
+    throw Exception('Type de fichier non supporté pour l\'upload.');
+  }
+
   Future<String?> pickAndUploadImage(ImageSource source, String path) async {
     try {
-      final ImagePicker picker = ImagePicker();
-      final XFile? image = await picker.pickImage(
+      final picker = ImagePicker();
+      final image = await picker.pickImage(
         source: source,
         maxWidth: 1920,
         maxHeight: 1920,
         imageQuality: 85,
       );
-
       if (image == null) return null;
-
-      final file = File(image.path);
-      return await uploadImage(file, path);
+      return uploadXFile(image, path);
     } catch (e) {
       throw Exception('Erreur lors de la sélection/upload: ${e.toString()}');
     }
   }
 
-  /// Supprime un fichier de Firebase Storage (uniquement les PDF y sont stockés).
-  /// Les images sur ImgBB ne sont pas supprimées par cette méthode.
   Future<void> deleteFile(String path) async {
     try {
       final ref = _storage.ref().child(path);
@@ -171,24 +160,23 @@ class StorageService {
     }
   }
 
-  Future<String> uploadClientProfilePhoto(String clientId, File file) async {
-    return uploadImage(file, 'clients/$clientId/profile.jpg');
+  Future<String> uploadClientProfilePhoto(String clientId, XFile file) async {
+    return uploadXFile(file, 'clients/$clientId/profile.jpg');
   }
 
-  Future<String> uploadDriverProfilePhoto(String driverId, File file) async {
-    return uploadImage(file, 'drivers/$driverId/profile.jpg');
+  Future<String> uploadDriverProfilePhoto(String driverId, XFile file) async {
+    return uploadXFile(file, 'drivers/$driverId/profile.jpg');
   }
 
-  Future<String> uploadDriverVehiclePhoto(String driverId, File file) async {
-    return uploadImage(file, 'drivers/$driverId/vehicle.jpg');
+  Future<String> uploadDriverVehiclePhoto(String driverId, XFile file) async {
+    return uploadXFile(file, 'drivers/$driverId/vehicle.jpg');
   }
 
-  /// Upload la photo du permis de conduire d'un chauffeur
-  Future<String> uploadDriverLicensePhoto(String driverId, File file) async {
-    return uploadImage(file, 'drivers/$driverId/license.jpg');
+  Future<String> uploadDriverLicensePhoto(String driverId, XFile file) async {
+    return uploadXFile(file, 'drivers/$driverId/license.jpg');
   }
 
-  Future<String> uploadDriverIdentityCardPhoto(String driverId, File file) async {
-    return uploadImage(file, 'drivers/$driverId/identity_card.jpg');
+  Future<String> uploadDriverIdentityCardPhoto(String driverId, XFile file) async {
+    return uploadXFile(file, 'drivers/$driverId/identity_card.jpg');
   }
 }

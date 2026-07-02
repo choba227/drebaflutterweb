@@ -260,6 +260,23 @@ class RechargeService {
     }
   }
 
+  /// Recherche un code pré-généré admin (doc auto-ID, champ `code`).
+  static Future<({DocumentReference<Map<String, dynamic>> ref, double amount})?>
+      _lookupUnusedPreGeneratedCode(String normalizedCode) async {
+    if (!normalizedCode.startsWith('DREBA-')) return null;
+    final snap = await FirebaseFirestore.instance
+        .collection('rechargeCodes')
+        .where('code', isEqualTo: normalizedCode)
+        .where('status', whereIn: ['unused', 'available'])
+        .limit(1)
+        .get();
+    if (snap.docs.isEmpty) return null;
+    final doc = snap.docs.first;
+    final amount = (doc.data()['amount'] as num?)?.toDouble();
+    if (amount == null || amount <= 0) return null;
+    return (ref: doc.reference, amount: amount);
+  }
+
   /// Traite une recharge client (crédit portefeuille client)
   static Future<RechargeResult> processRechargeForClient({
     required String clientId,
@@ -285,6 +302,15 @@ class RechargeService {
 
     final code = extracted.code!;
     final normalizedCode = code.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    final preGenerated = await _lookupUnusedPreGeneratedCode(normalizedCode);
+    final creditAmount = preGenerated?.amount ?? expectedAmount;
+
+    if (preGenerated == null && normalizedCode.startsWith('DREBA-')) {
+      return RechargeResult(
+        success: false,
+        error: 'Code Dréba invalide ou déjà utilisé.',
+      );
+    }
 
     // Vérifications de sécurité via RechargeSecurityService
     final securityService = RechargeSecurityService();
@@ -323,7 +349,7 @@ class RechargeService {
     }
 
     final suspicious = detectSuspiciousPatterns(code);
-    if (suspicious.suspicious) {
+    if (preGenerated == null && suspicious.suspicious) {
       return RechargeResult(
         success: false,
         error: 'Code invalide ou suspect.',
@@ -332,10 +358,10 @@ class RechargeService {
 
     final isNITA = paymentMethod.toLowerCase() == 'nita' ||
         rawInput.toUpperCase().contains('MYNITA');
-    final isValidAmount = _rechargeAmounts.contains(expectedAmount) ||
-        (expectedAmount >= _minCustomAmount &&
-            expectedAmount <= _maxCustomAmount);
-    if (!isNITA && !isValidAmount) {
+    final isValidAmount = _rechargeAmounts.contains(creditAmount) ||
+        (creditAmount >= _minCustomAmount &&
+            creditAmount <= _maxCustomAmount);
+    if (preGenerated == null && !isNITA && !isValidAmount) {
       return RechargeResult(
         success: false,
         error:
@@ -370,7 +396,7 @@ class RechargeService {
       }
 
       double? newBalance;
-      final codeUsageRef =
+      final codeUsageRef = preGenerated?.ref ??
           firestore.collection('rechargeCodes').doc(normalizedCode);
 
       await firestore.runTransaction((tx) async {
@@ -378,25 +404,33 @@ class RechargeService {
         final walletSnap = await tx.get(walletRef);
         final balance =
             (walletSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
-        newBalance = balance + expectedAmount;
+        newBalance = balance + creditAmount;
 
         final codeUsageSnap = await tx.get(codeUsageRef);
         if (codeUsageSnap.exists) {
           final usage = codeUsageSnap.data() ?? <String, dynamic>{};
           final status = (usage['status'] as String? ?? '').toLowerCase();
-          final codeClientId = usage['clientId'] as String?;
-          final codeDriverId = usage['driverId'] as String?;
-          final isUsedLikeStatus =
-              status == 'used' || status == 'pending' || status == 'completed';
-          final usedByAnotherUser =
-              (codeClientId != null && codeClientId != clientId) ||
-                  (codeDriverId != null && codeDriverId.isNotEmpty);
-          if (isUsedLikeStatus && usedByAnotherUser) {
-            throw StateError('CODE_ALREADY_USED');
+          if (preGenerated != null) {
+            if (status != 'unused' && status != 'available') {
+              throw StateError('CODE_ALREADY_USED');
+            }
+          } else {
+            final codeClientId = usage['clientId'] as String?;
+            final codeDriverId = usage['driverId'] as String?;
+            final isUsedLikeStatus =
+                status == 'used' || status == 'pending' || status == 'completed';
+            final usedByAnotherUser =
+                (codeClientId != null && codeClientId != clientId) ||
+                    (codeDriverId != null && codeDriverId.isNotEmpty);
+            if (isUsedLikeStatus && usedByAnotherUser) {
+              throw StateError('CODE_ALREADY_USED');
+            }
+            if (isUsedLikeStatus && codeClientId == clientId) {
+              throw StateError('CODE_ALREADY_USED_BY_YOU');
+            }
           }
-          if (isUsedLikeStatus && codeClientId == clientId) {
-            throw StateError('CODE_ALREADY_USED_BY_YOU');
-          }
+        } else if (preGenerated != null) {
+          throw StateError('CODE_ALREADY_USED');
         }
 
         tx.set(
@@ -412,9 +446,9 @@ class RechargeService {
         tx.set(walletTxRef, {
           'clientId': clientId,
           'type': 'credit',
-          'amount': expectedAmount,
+          'amount': creditAmount,
           'description': 'Recharge $paymentMethod - $normalizedCode',
-          'source': 'code',
+          'source': preGenerated != null ? 'pre_generated_code' : 'code',
           'transactionCode': normalizedCode,
           'balanceBefore': balance,
           'balanceAfter': newBalance,
@@ -426,7 +460,7 @@ class RechargeService {
         tx.set(clientTxRef, {
           'clientId': clientId,
           'type': 'recharge',
-          'amount': expectedAmount,
+          'amount': creditAmount,
           'transactionCode': normalizedCode,
           'status': 'completed',
           'paymentMethod': paymentMethod,
@@ -441,7 +475,7 @@ class RechargeService {
         tx.set(txRef, {
           'clientId': clientId,
           'type': 'recharge',
-          'amount': expectedAmount,
+          'amount': creditAmount,
           'transactionCode': normalizedCode,
           'status': 'completed',
           'paymentMethod': paymentMethod,
@@ -458,11 +492,12 @@ class RechargeService {
           {
             'code': normalizedCode,
             'status': 'used',
-            'amount': expectedAmount,
+            'amount': creditAmount,
             'userType': 'client',
             'clientId': clientId,
             'paymentMethod': paymentMethod,
-            'source': 'code',
+            'source': preGenerated != null ? 'pre_generated_code' : 'code',
+            'isPreGenerated': preGenerated != null,
             'updatedAt': FieldValue.serverTimestamp(),
             'usedAt': FieldValue.serverTimestamp(),
             if (!codeUsageSnap.exists)
@@ -474,7 +509,7 @@ class RechargeService {
 
       return RechargeResult(
         success: true,
-        amount: expectedAmount,
+        amount: creditAmount,
         newBalance: newBalance,
         autoValidated: true,
       );
@@ -529,6 +564,15 @@ class RechargeService {
 
     final code = extracted.code!;
     final normalizedCode = code.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    final preGenerated = await _lookupUnusedPreGeneratedCode(normalizedCode);
+    final creditAmount = preGenerated?.amount ?? expectedAmount;
+
+    if (preGenerated == null && normalizedCode.startsWith('DREBA-')) {
+      return RechargeResult(
+        success: false,
+        error: 'Code Dréba invalide ou déjà utilisé.',
+      );
+    }
 
     // Vérifications de sécurité via RechargeSecurityService
     final securityService = RechargeSecurityService();
@@ -567,7 +611,7 @@ class RechargeService {
     }
 
     final suspicious = detectSuspiciousPatterns(code);
-    if (suspicious.suspicious) {
+    if (preGenerated == null && suspicious.suspicious) {
       return RechargeResult(
         success: false,
         error: 'Code invalide ou suspect.',
@@ -576,10 +620,10 @@ class RechargeService {
 
     final isNITA = paymentMethod.toLowerCase() == 'nita' ||
         rawInput.toUpperCase().contains('MYNITA');
-    final isValidAmount = _rechargeAmounts.contains(expectedAmount) ||
-        (expectedAmount >= _minCustomAmount &&
-            expectedAmount <= _maxCustomAmount);
-    if (!isNITA && !isValidAmount) {
+    final isValidAmount = _rechargeAmounts.contains(creditAmount) ||
+        (creditAmount >= _minCustomAmount &&
+            creditAmount <= _maxCustomAmount);
+    if (preGenerated == null && !isNITA && !isValidAmount) {
       return RechargeResult(
         success: false,
         error:
@@ -614,7 +658,7 @@ class RechargeService {
       }
 
       double? newBalance;
-      final codeUsageRef =
+      final codeUsageRef = preGenerated?.ref ??
           firestore.collection('rechargeCodes').doc(normalizedCode);
 
       await firestore.runTransaction((tx) async {
@@ -622,26 +666,34 @@ class RechargeService {
         if (codeUsageSnap.exists) {
           final usage = codeUsageSnap.data() ?? <String, dynamic>{};
           final status = (usage['status'] as String? ?? '').toLowerCase();
-          final codeDriverId = usage['driverId'] as String?;
-          final codeClientId = usage['clientId'] as String?;
-          final isUsedLikeStatus =
-              status == 'used' || status == 'pending' || status == 'completed';
-          final usedByAnotherUser =
-              (codeDriverId != null && codeDriverId != driverId) ||
-                  (codeClientId != null && codeClientId.isNotEmpty);
-          if (isUsedLikeStatus && usedByAnotherUser) {
-            throw StateError('CODE_ALREADY_USED');
+          if (preGenerated != null) {
+            if (status != 'unused' && status != 'available') {
+              throw StateError('CODE_ALREADY_USED');
+            }
+          } else {
+            final codeDriverId = usage['driverId'] as String?;
+            final codeClientId = usage['clientId'] as String?;
+            final isUsedLikeStatus =
+                status == 'used' || status == 'pending' || status == 'completed';
+            final usedByAnotherUser =
+                (codeDriverId != null && codeDriverId != driverId) ||
+                    (codeClientId != null && codeClientId.isNotEmpty);
+            if (isUsedLikeStatus && usedByAnotherUser) {
+              throw StateError('CODE_ALREADY_USED');
+            }
+            if (isUsedLikeStatus && codeDriverId == driverId) {
+              throw StateError('CODE_ALREADY_USED_BY_YOU');
+            }
           }
-          if (isUsedLikeStatus && codeDriverId == driverId) {
-            throw StateError('CODE_ALREADY_USED_BY_YOU');
-          }
+        } else if (preGenerated != null) {
+          throw StateError('CODE_ALREADY_USED');
         }
 
         final creditRef = firestore.collection('driverCredits').doc(driverId);
         final creditSnap = await tx.get(creditRef);
         final balance =
             (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
-        newBalance = balance + expectedAmount;
+        newBalance = balance + creditAmount;
 
         final rechargeCredit =
             (creditSnap.data()?['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
@@ -650,7 +702,7 @@ class RechargeService {
           {
             'driverId': driverId,
             'balance': newBalance,
-            'rechargeCredit': rechargeCredit + expectedAmount,
+            'rechargeCredit': rechargeCredit + creditAmount,
             'updatedAt': FieldValue.serverTimestamp(),
           },
           SetOptions(merge: true),
@@ -660,7 +712,7 @@ class RechargeService {
         tx.set(transactionRef, {
           'driverId': driverId,
           'type': 'recharge',
-          'amount': expectedAmount,
+          'amount': creditAmount,
           'transactionCode': normalizedCode,
           'status': 'completed',
           'paymentMethod': paymentMethod,
@@ -676,11 +728,12 @@ class RechargeService {
           {
             'code': normalizedCode,
             'status': 'used',
-            'amount': expectedAmount,
+            'amount': creditAmount,
             'userType': 'driver',
             'driverId': driverId,
             'paymentMethod': paymentMethod,
-            'source': 'code',
+            'source': preGenerated != null ? 'pre_generated_code' : 'code',
+            'isPreGenerated': preGenerated != null,
             'updatedAt': FieldValue.serverTimestamp(),
             'usedAt': FieldValue.serverTimestamp(),
             if (!codeUsageSnap.exists)
@@ -692,7 +745,7 @@ class RechargeService {
 
       return RechargeResult(
         success: true,
-        amount: expectedAmount,
+        amount: creditAmount,
         newBalance: newBalance,
         autoValidated: true,
       );

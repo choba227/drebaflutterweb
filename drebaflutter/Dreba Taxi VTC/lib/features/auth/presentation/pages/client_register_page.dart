@@ -262,7 +262,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                       TextFormField(
                         controller: _pinController,
                         decoration: InputDecoration(
-                          labelText: 'Code PIN',
+                          labelText: 'Créer un mot de passe',
                           hintText: '4 à 6 chiffres',
                           fillColor: fillColor,
                           filled: fillColor != null,
@@ -284,8 +284,8 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                           LengthLimitingTextInputFormatter(6),
                         ],
                         validator: (v) {
-                          if (v == null || v.isEmpty) return 'PIN requis';
-                          if (v.length < 4) return 'Le PIN doit avoir 4 à 6 chiffres';
+                          if (v == null || v.isEmpty) return 'Mot de passe requis';
+                          if (v.length < 4) return 'Le mot de passe doit avoir 4 à 6 chiffres';
                           return null;
                         },
                       ),
@@ -293,7 +293,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                       TextFormField(
                         controller: _confirmPinController,
                         decoration: InputDecoration(
-                          labelText: 'Confirmer le PIN',
+                          labelText: 'Confirmer votre mot de passe',
                           fillColor: fillColor,
                           filled: fillColor != null,
                           prefixIcon: Icon(Icons.lock_outline, color: secondaryColor),
@@ -314,8 +314,8 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                           LengthLimitingTextInputFormatter(6),
                         ],
                         validator: (v) {
-                          if (v == null || v.isEmpty) return 'Veuillez confirmer le PIN';
-                          if (v != _pinController.text) return 'Les PIN ne correspondent pas';
+                          if (v == null || v.isEmpty) return 'Veuillez confirmer le mot de passe';
+                          if (v != _pinController.text) return 'Les mots de passe ne correspondent pas';
                           return null;
                         },
                       ),

@@ -29,7 +29,6 @@ import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/widgets/driver_active_ride_bubble.dart';
 import '../../../../core/widgets/background_location_disclosure_dialog.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
-import '../../../../core/widgets/minimized_booking_bubble.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/widgets/transaction_receipt_widget.dart';
@@ -816,7 +815,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ],
             ),
           ),
-          const MinimizedBookingBubble(),
           if (_driverId != null)
             DriverActiveRideBubbleSync(driverId: _driverId!),
           const DriverActiveRideBubble(),
@@ -930,75 +928,213 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     );
   }
 
+  Widget _buildRevenuesSalaryCard() {
+    if (_driverId == null) return const SizedBox.shrink();
+    final numberFormat = NumberFormat('#,###', 'fr');
+    return StreamBuilder<List<tx_model.Transaction>>(
+      stream: _firestore.watchDriverTransactions(_driverId!),
+      builder: (context, snapshot) {
+        final txs = snapshot.data ?? [];
+        var revenus = 0.0;
+        var salaire = 0.0;
+        for (final t in txs) {
+          if (t.type != 'ride_credit' || t.status != 'completed') continue;
+          salaire += t.amount;
+          revenus += t.grossAmount ?? t.amount;
+        }
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _onTabTap(2),
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              padding: ResponsiveHelper.cardPadding(context),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [AppTheme.accentGold, AppTheme.primaryYellow],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.accentGold.withOpacity(0.35),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Revenus',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white.withOpacity(0.9),
+                          ),
+                        ),
+                        Text(
+                          '${numberFormat.format(revenus.round())} FCFA',
+                          style: GoogleFonts.poppins(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 44,
+                    color: Colors.white.withOpacity(0.35),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Salaire',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white.withOpacity(0.9),
+                          ),
+                        ),
+                        Text(
+                          '${numberFormat.format(salaire.round())} FCFA',
+                          style: GoogleFonts.poppins(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(Icons.chevron_right, color: Colors.white.withOpacity(0.9)),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildHomeTab() {
     return ListView(
       padding: ResponsiveHelper.containerPadding(context),
       children: [
-        // En-tête avec gradient animé
-        Container(
-          padding: ResponsiveHelper.cardPadding(context),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                AppTheme.accentGold,
-                AppTheme.primaryYellow,
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: AppTheme.accentGold.withOpacity(0.4),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.25),
-                  borderRadius: BorderRadius.circular(12),
+        _buildRevenuesSalaryCard(),
+        const SizedBox(height: 16),
+        StreamBuilder<double>(
+          key: ValueKey('driver_balance_online_$_driverId'),
+          stream: _driverId != null
+              ? WalletService.watchDriverBalance(_driverId!)
+              : Stream.value(0.0),
+          builder: (context, snapshot) {
+            final balance = snapshot.data ?? 0.0;
+            final debtBlocked = balance < -_kDebtLimitFCFA;
+            final canGoOnline = balance >= _kMinCreditToOperate && !debtBlocked;
+            if (debtBlocked && _isOnline) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _isOnline) _stopOnline();
+              });
+            }
+            final colorScheme = Theme.of(context).colorScheme;
+            final isDark = colorScheme.brightness == Brightness.dark;
+            return Container(
+              decoration: BoxDecoration(
+                color: isDark ? AppTheme.darkCard : colorScheme.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: _isOnline && canGoOnline
+                      ? AppTheme.primaryGreen.withOpacity(isDark ? 0.5 : 0.3)
+                      : (isDark ? AppTheme.darkBorder : AppTheme.grey300),
+                  width: _isOnline && canGoOnline ? 2 : 1,
                 ),
-                child: const Icon(
-                  Icons.directions_car_rounded,
-                  color: Colors.white,
-                  size: 32,
-                ),
+                boxShadow: isDark
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: _isOnline && canGoOnline
+                              ? AppTheme.primaryGreen.withOpacity(0.15)
+                              : Theme.of(context)
+                                  .colorScheme
+                                  .shadow
+                                  .withOpacity(0.05),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              child: SwitchListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                title: Row(
                   children: [
-                    Text(
-                      'Bonjour,',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white.withOpacity(0.9),
-                      ),
+                    Icon(
+                      _isOnline && canGoOnline
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                      color: _isOnline && canGoOnline
+                          ? AppTheme.primaryGreen
+                          : AppTheme.grey500,
+                      size: 20,
                     ),
+                    const SizedBox(width: 8),
                     Text(
-                      _driverName ?? 'Chauffeur',
+                      'Mode en ligne',
                       style: GoogleFonts.poppins(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        letterSpacing: -0.5,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
                   ],
                 ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(left: 28, top: 4),
+                  child: Text(
+                    canGoOnline
+                        ? (_isOnline
+                            ? 'Prêt à recevoir des courses'
+                            : 'Hors ligne')
+                        : debtBlocked
+                            ? 'Services refusés : payez votre solde (${balance.toStringAsFixed(0)} FCFA)'
+                            : 'Rechargez au moins ${_kMinCreditToOperate.toStringAsFixed(0)} FCFA',
+                    style: GoogleFonts.poppins(
+                      color: canGoOnline
+                          ? (_isOnline
+                              ? AppTheme.primaryGreen
+                              : AppTheme.grey600)
+                          : AppTheme.errorRed,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                value: _isOnline,
+                activeColor: AppTheme.primaryGreen,
+                onChanged: canGoOnline
+                    ? (v) => v ? _startOnline() : _stopOnline()
+                    : (v) {
+                        if (v)
+                          (debtBlocked
+                              ? _showDebtBlockDialog
+                              : _showLowCreditDialog)();
+                      },
               ),
-            ],
-          ),
-        ).animate().fadeIn(duration: 300.ms).slideY(begin: -0.2, end: 0),
-        const SizedBox(height: 20),
-        _buildDemandesAlentourCard(),
+            );
+          },
+        ),
         const SizedBox(height: 16),
         // Widget isolé pour le solde - évite les rebuilds de toute la page
         RepaintBoundary(
@@ -1200,10 +1336,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             ),
                           ),
                         ),
-                      )
-                          .animate()
-                          .fadeIn(delay: 100.ms)
-                          .slideX(begin: 0.1, end: 0);
+                      );
                     },
                   ),
                 ],
@@ -1212,107 +1345,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ),
         ),
         const SizedBox(height: 16),
-        StreamBuilder<double>(
-          key: ValueKey('driver_balance_online_$_driverId'),
-          stream: _driverId != null
-              ? WalletService.watchDriverBalance(_driverId!)
-              : Stream.value(0.0),
-          builder: (context, snapshot) {
-            final balance = snapshot.data ?? 0.0;
-            final debtBlocked = balance < -_kDebtLimitFCFA;
-            final canGoOnline = balance >= _kMinCreditToOperate && !debtBlocked;
-            if (debtBlocked && _isOnline) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && _isOnline) _stopOnline();
-              });
-            }
-            final colorScheme = Theme.of(context).colorScheme;
-            final isDark = colorScheme.brightness == Brightness.dark;
-            return Container(
-              decoration: BoxDecoration(
-                color: isDark ? AppTheme.darkCard : colorScheme.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: _isOnline && canGoOnline
-                      ? AppTheme.primaryGreen.withOpacity(isDark ? 0.5 : 0.3)
-                      : (isDark ? AppTheme.darkBorder : AppTheme.grey300),
-                  width: _isOnline && canGoOnline ? 2 : 1,
-                ),
-                boxShadow: isDark
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: _isOnline && canGoOnline
-                              ? AppTheme.primaryGreen.withOpacity(0.15)
-                              : Theme.of(context)
-                                  .colorScheme
-                                  .shadow
-                                  .withOpacity(0.05),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-              ),
-              child: SwitchListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                title: Row(
-                  children: [
-                    Icon(
-                      _isOnline && canGoOnline
-                          ? Icons.check_circle
-                          : Icons.radio_button_unchecked,
-                      color: _isOnline && canGoOnline
-                          ? AppTheme.primaryGreen
-                          : AppTheme.grey500,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Mode en ligne',
-                      style: GoogleFonts.poppins(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(left: 28, top: 4),
-                  child: Text(
-                    canGoOnline
-                        ? (_isOnline
-                            ? 'Prêt à recevoir des courses'
-                            : 'Hors ligne')
-                        : debtBlocked
-                            ? 'Services refusés : payez votre solde (${balance.toStringAsFixed(0)} FCFA)'
-                            : 'Rechargez au moins ${_kMinCreditToOperate.toStringAsFixed(0)} FCFA',
-                    style: GoogleFonts.poppins(
-                      color: canGoOnline
-                          ? (_isOnline
-                              ? AppTheme.primaryGreen
-                              : AppTheme.grey600)
-                          : AppTheme.errorRed,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                value: _isOnline,
-                activeColor: AppTheme.primaryGreen,
-                onChanged: canGoOnline
-                    ? (v) => v ? _startOnline() : _stopOnline()
-                    : (v) {
-                        if (v)
-                          (debtBlocked
-                              ? _showDebtBlockDialog
-                              : _showLowCreditDialog)();
-                      },
-              ),
-            ).animate().fadeIn(delay: 200.ms).slideX(begin: 0.1, end: 0);
-          },
-        ),
+        _buildDemandesAlentourCard(),
       ],
     );
   }
@@ -1476,7 +1509,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Aucune demande dans un rayon de ${_radiusKm.toStringAsFixed(0)} km',
+                            'Aucune demande à proximité pour le moment',
                             style: GoogleFonts.poppins(
                               fontSize: 12,
                               color: isDarkEmpty
@@ -1877,7 +1910,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      '${_radiusKm.toStringAsFixed(0)} km',
+                                      'Zone de recherche',
                                       style: GoogleFonts.poppins(
                                         fontSize: 18,
                                         fontWeight: FontWeight.w700,
@@ -1922,7 +1955,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               min: 2.0,
                               max: 25.0,
                               divisions: 23,
-                              label: '${_radiusKm.toStringAsFixed(0)} km',
+                              label: 'Zone',
                               onChanged: (v) async {
                                 await DriverSettingsService.setRadiusKm(v);
                                 if (mounted) setState(() => _radiusKm = v);
@@ -1933,7 +1966,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                '2 km',
+                                'Proche',
                                 style: GoogleFonts.poppins(
                                     fontSize: 11,
                                     color: dark
@@ -1941,7 +1974,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                         : AppTheme.grey500),
                               ),
                               Text(
-                                '25 km',
+                                'Étendue',
                                 style: GoogleFonts.poppins(
                                     fontSize: 11,
                                     color: dark
@@ -1977,7 +2010,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Les demandes dans un rayon de ${_radiusKm.toStringAsFixed(0)} km apparaîtront ici.',
+                            'Les demandes à proximité apparaîtront ici.',
                             textAlign: TextAlign.center,
                             style: GoogleFonts.poppins(
                                 fontSize: 13, color: AppTheme.grey600),
@@ -3059,7 +3092,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           );
         }
 
-        final list = snapshot.data ?? [];
+        final list = (snapshot.data ?? [])
+            .where((t) =>
+                t.type != 'commission' && t.type != 'commission_refund')
+            .toList();
         final isLoading =
             snapshot.connectionState == ConnectionState.waiting && list.isEmpty;
 

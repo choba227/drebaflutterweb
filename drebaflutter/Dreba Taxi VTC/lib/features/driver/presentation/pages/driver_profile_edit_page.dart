@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -41,8 +41,10 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
   final _amanaQrCodeController = TextEditingController();
 
   String? _driverId;
-  File? _profileImage;
-  File? _vehicleImage;
+  XFile? _profileImage;
+  Uint8List? _profileImageBytes;
+  XFile? _vehicleImage;
+  Uint8List? _vehicleImageBytes;
   String? _profilePhotoUrl;
   String? _vehiclePhotoUrl;
   String? _selectedServiceType = 'simple';
@@ -217,11 +219,15 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
     );
 
     if (pickedFile != null) {
+      final bytes = await pickedFile.readAsBytes();
+      if (!mounted) return;
       setState(() {
         if (isProfile) {
-          _profileImage = File(pickedFile.path);
+          _profileImage = pickedFile;
+          _profileImageBytes = bytes;
         } else {
-          _vehicleImage = File(pickedFile.path);
+          _vehicleImage = pickedFile;
+          _vehicleImageBytes = bytes;
         }
       });
       _scheduleAutoSave();
@@ -491,14 +497,14 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
                             CircleAvatar(
                               radius: 60,
                               backgroundColor: AppTheme.grey200,
-                              backgroundImage: _profileImage != null
-                                  ? FileImage(_profileImage!) as ImageProvider
+                              backgroundImage: _profileImageBytes != null
+                                  ? MemoryImage(_profileImageBytes!)
                                   : (_profilePhotoUrl != null &&
                                           _profilePhotoUrl!.isNotEmpty
                                       ? CachedNetworkImageProvider(
-                                          _profilePhotoUrl!) as ImageProvider
+                                          _profilePhotoUrl!)
                                       : null),
-                              child: _profileImage == null &&
+                              child: _profileImageBytes == null &&
                                       _profilePhotoUrl == null
                                   ? Icon(Icons.person,
                                       size: 60, color: AppTheme.grey500)
@@ -804,10 +810,10 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: AppTheme.grey300),
                           ),
-                          child: _vehicleImage != null
+                          child: _vehicleImageBytes != null
                               ? ClipRRect(
                                   borderRadius: BorderRadius.circular(12),
-                                  child: Image.file(_vehicleImage!,
+                                  child: Image.memory(_vehicleImageBytes!,
                                       fit: BoxFit.cover),
                                 )
                               : _vehiclePhotoUrl != null

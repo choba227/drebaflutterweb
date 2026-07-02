@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -36,7 +36,8 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
   final _phoneController = TextEditingController();
 
   String? _clientId;
-  File? _profileImage;
+  XFile? _profileImage;
+  Uint8List? _profileImageBytes;
   String? _profilePhotoUrl;
   bool _isLoading = false;
   bool _isSaving = false;
@@ -158,8 +159,8 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
   }
 
   ImageProvider? _getProfileImageProvider() {
-    if (_profileImage != null) {
-      return FileImage(_profileImage!);
+    if (_profileImageBytes != null) {
+      return MemoryImage(_profileImageBytes!);
     } else if (_profilePhotoUrl != null) {
       return CachedNetworkImageProvider(_profilePhotoUrl!);
     }
@@ -176,8 +177,11 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     );
 
     if (pickedFile != null) {
+      final bytes = await pickedFile.readAsBytes();
+      if (!mounted) return;
       setState(() {
-        _profileImage = File(pickedFile.path);
+        _profileImage = pickedFile;
+        _profileImageBytes = bytes;
       });
       _scheduleAutoSave();
     }

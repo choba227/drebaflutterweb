@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -17,12 +16,12 @@ import '../../../../core/services/location_service.dart';
 import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/payment_service.dart';
 import '../../../../core/services/wallet_service.dart';
+import '../../../../core/services/route_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
-import '../../../../core/providers/app_providers.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 
@@ -83,6 +82,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
   int _elapsedSeconds = 0;
   Timer? _timer;
+  List<LatLng>? _routePoints;
+  String? _routeCacheKey;
   // Conserver pour compat future avec le surge, mais ignoré pour l'instant.
   // ignore: unused_field
   double? _surgeMultiplier;
@@ -523,7 +524,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     }
   }
 
-  /// Au clic sur Fermer : proposer Réduire (retour accueil + bulle) ou Annuler la demande.
+  /// Au clic sur Fermer : annuler la demande ou rester sur la page (pas de réduction).
   Future<void> _onClosePressed() async {
     HapticFeedbackHelper.light();
     if (!mounted) return;
@@ -552,46 +553,64 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       return;
     }
 
-    final choice = await showDialog<String>(
+    final cancel = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-          title: const Text('Fermer la page'),
-          content: const Text(
-            'Réduire et revenir à l\'accueil (la demande reste en cours, bulle d\'attente) ou annuler définitivement la demande ?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop('cancel'),
-              child: const Text('Annuler'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop('reduce'),
-              child: const Text('Réduire et aller à l\'accueil'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop('cancel_booking'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.errorRed,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Annuler la demande'),
-            ),
-          ],
+        title: const Text('Course en cours'),
+        content: const Text(
+          'La recherche de chauffeur est en cours. Pour quitter, vous devez annuler la demande.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Continuer l\'attente'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.errorRed,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Annuler la demande'),
+          ),
+        ],
+      ),
     );
 
-    if (!mounted) return;
-    if (choice == 'reduce') {
-      try {
-        final id = _bookingId!;
-        ProviderScope.containerOf(context)
-            .read(minimizedBookingBubbleProvider.notifier)
-            .set(id, 'pending');
-      } catch (_) {}
-      context.pop();
-    } else if (choice == 'cancel_booking') {
+    if (cancel == true && mounted) {
       _cancel();
     }
+  }
+
+  Future<void> _ensureRoutePolyline(Booking? booking) async {
+    if (booking == null) return;
+    final pickup = _latLngFromMap(booking.pickupLocation);
+    final destination = _latLngFromMap(booking.destinationLocation);
+    if (pickup == null || destination == null) return;
+
+    final cacheKey =
+        '${pickup.latitude}_${pickup.longitude}_${destination.latitude}_${destination.longitude}';
+    if (_routeCacheKey == cacheKey && _routePoints != null) return;
+    _routeCacheKey = cacheKey;
+
+    final route = await RouteService.calculateRoute(
+      startLat: pickup.latitude,
+      startLng: pickup.longitude,
+      endLat: destination.latitude,
+      endLng: destination.longitude,
+    );
+    if (!mounted) return;
+    final coordinates = route?['coordinates'] as List?;
+    setState(() {
+      _routePoints = (coordinates != null && coordinates.isNotEmpty)
+          ? coordinates
+              .map((c) => LatLng(
+                    (c[0] as num).toDouble(),
+                    (c[1] as num).toDouble(),
+                  ))
+              .toList()
+          : [pickup, destination];
+    });
   }
 
   void _retry() {
@@ -618,7 +637,13 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final titleColor = theme.appBarTheme.titleTextStyle?.color ??
         (isDark ? Colors.white : AppTheme.primaryBlack);
 
-    return Scaffold(
+    return PopScope(
+      canPop: _bookingId == null && !_isPublished,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _onClosePressed();
+      },
+      child: Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: appBarBg,
@@ -650,6 +675,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -703,9 +729,15 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final pickup = _latLngFromMap(booking?.pickupLocation);
     final destination = _latLngFromMap(booking?.destinationLocation);
     final clientLocation = _latLngFromMap(booking?.clientLocation) ?? pickup;
-    final routePoints = (pickup != null && destination != null)
-        ? <LatLng>[pickup, destination]
-        : null;
+    final routePoints = _routePoints ??
+        ((pickup != null && destination != null)
+            ? <LatLng>[pickup, destination]
+            : null);
+    if (booking != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _ensureRoutePolyline(booking);
+      });
+    }
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
     final detailsBg = isDark ? AppTheme.darkSurfaceContainer : Colors.grey[50]!;
     final subtleBg = isDark ? AppTheme.darkSurfaceContainer : Colors.grey[100]!;

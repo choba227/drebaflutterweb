@@ -5,6 +5,8 @@ class Transaction {
   final String driverId;
   final String type; // recharge, commission, withdrawal
   final double amount;
+  /// Montant brut course (avant déduction commission), si applicable.
+  final double? grossAmount;
   final String? paymentMethod; // nita, amana, orange, airtel
   final String? transactionCode;
   final String status; // pending, completed, failed
@@ -25,6 +27,7 @@ class Transaction {
     required this.driverId,
     required this.type,
     required this.amount,
+    this.grossAmount,
     this.paymentMethod,
     this.transactionCode,
     this.status = 'pending',
@@ -48,6 +51,9 @@ class Transaction {
       driverId: data['driverId']?.toString() ?? '',
       type: data['type']?.toString() ?? 'unknown',
       amount: (data['amount'] is num) ? (data['amount'] as num).toDouble() : 0.0,
+      grossAmount: (data['grossAmount'] is num)
+          ? (data['grossAmount'] as num).toDouble()
+          : null,
       paymentMethod: data['paymentMethod']?.toString(),
       transactionCode: data['transactionCode']?.toString(),
       status: data['status']?.toString() ?? 'pending',

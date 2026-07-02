@@ -8,16 +8,16 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../../core/config/otp_sms_config.dart';
 import '../../../../core/services/driver_document_photo_analysis_service.dart';
 import '../../../../core/services/driver_registration_verification_service.dart';
-import '../../../../core/services/sentry_monitoring_service.dart';
+import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/storage_service.dart';
-import '../../../../core/services/session_service.dart';
-import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../../auth/domain/driver_register_draft.dart';
 import '../widgets/driver_verification_indicator.dart';
 
 class DriverRegisterPage extends StatefulWidget {
@@ -29,6 +29,7 @@ class DriverRegisterPage extends StatefulWidget {
 
 class _DriverRegisterPageState extends State<DriverRegisterPage> {
   final _firestoreService = FirestoreService();
+  final _authService = FirebaseAuthService();
   final _storageService = StorageService();
   final _verificationService = DriverRegistrationVerificationService();
   final _photoAnalysisService = DriverDocumentPhotoAnalysisService();
@@ -620,17 +621,14 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
     setState(() => _isSubmitting = true);
 
     try {
-      // Connexion anonyme Firebase pour que Storage (photos) et Firestore acceptent les requêtes
       await _firestoreService.ensureAnonymousAuth();
 
       final normalizedPhone = _normalizePhone(_phoneController.text);
       final pinHash = _hashPin(_pinController.text);
 
-      // Générer l'ID du driver d'abord pour le chemin final
       final tempDriverId =
           'DR${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}${normalizedPhone.substring(0, 3)}';
 
-      // Uploader les images vers le dossier final du driver si elles existent
       String? finalProfileUrl = _profilePhotoUrl;
       String? finalIdentityUrl = _identityCardPhotoUrl;
       String? finalVehicleUrl = _vehiclePhotoUrl;
@@ -661,7 +659,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
         DriverDocumentPhotoType.vehicle: _photoAnalysis['vehicle'],
       });
 
-      final driverId = await _firestoreService.registerDriver(
+      final draft = DriverRegisterDraft(
         firstName: _firstNameController.text.trim(),
         lastName: _lastNameController.text.trim(),
         phone: normalizedPhone,
@@ -684,53 +682,45 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
         photoAnalysisReport: photoAnalysisReport,
       );
 
+      final result = await _authService.sendPhoneOtp(draft.phone);
       if (!mounted) return;
 
-      // Sauvegarder la session du chauffeur
-      final driverName =
-          '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}';
-      await SessionService.setDriverSession(
-        driverId: driverId,
-        phoneE164: normalizedPhone,
-        name: driverName,
-        serviceType: _serviceType!,
-      );
-
-      if (mounted) {
-        unawaited(SentryMonitoringService.registrationCompleted(
-          role: 'driver',
-          userId: driverId,
-        ));
-        await AppAnalyticsService.logSignUp(method: 'phone');
-        await AppAnalyticsService.setUserRole('driver');
-      }
-
-      if (mounted) {
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => AlertDialog(
-            title: const Text('Inscription réussie !'),
-            content: Text(
-              'Bienvenue chez Taxi DREBA !\n\nVotre ID chauffeur : $driverId\n\nVotre demande est en attente d\'approbation. Vous serez redirigé vers le tableau de bord.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  context.go('/driver-dashboard');
-                },
-                child: const Text('OK'),
-              ),
-            ],
+      if (result.autoCredential != null) {
+        await _authService.signInWithPhoneCredential(result.autoCredential!);
+        if (!mounted) return;
+        context.push(
+          '/driver-register-otp',
+          extra: DriverRegisterOtpArgs(
+            draft: draft,
+            autoVerified: true,
           ),
         );
+        return;
       }
+
+      final verificationId = result.verificationId;
+      if (verificationId == null || verificationId.isEmpty) {
+        throw Exception(
+          'Impossible d\'envoyer le SMS. Vérifiez votre numéro et réessayez.',
+        );
+      }
+
+      context.push(
+        '/driver-register-otp',
+        extra: DriverRegisterOtpArgs(
+          draft: draft,
+          verificationId: verificationId,
+          resendToken: result.resendToken,
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       AppErrorHelper.showError(
         context,
-        message: AppErrorHelper.userMessageFromException(e, 'Erreur lors de l\'inscription'),
+        message: AppErrorHelper.userMessageFromException(
+          e,
+          'Erreur lors de l\'envoi du code SMS',
+        ),
         onRetry: () => _submitForm(),
         showContactSupport: true,
       );
@@ -1119,6 +1109,41 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                     LengthLimitingTextInputFormatter(8),
                   ],
                   onChanged: _schedulePhoneCheck,
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryOrange.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppTheme.primaryOrange.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.sms_outlined,
+                        size: 18,
+                        color: AppTheme.primaryOrange,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Un code ${OtpSmsConfig.senderDisplayName} '
+                          'sera envoyé par SMS pour vérifier votre numéro.',
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            color: AppTheme.grey600,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 DriverVerificationIndicator(
@@ -1620,7 +1645,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                             ),
                           ),
                           Text(
-                            'Dernière étape avant l\'inscription',
+                            'Dernière étape avant la vérification SMS',
                             style: TextStyle(color: Colors.grey),
                           ),
                         ],
@@ -1757,7 +1782,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                       : Text(
                           _currentStep < _totalSteps - 1
                               ? 'Suivant'
-                              : 'S\'inscrire',
+                              : 'Continuer — vérifier mon numéro',
                           style: GoogleFonts.poppins(
                             fontSize: bodySize,
                             fontWeight: FontWeight.w600,

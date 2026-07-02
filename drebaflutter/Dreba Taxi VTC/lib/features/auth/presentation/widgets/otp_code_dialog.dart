@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/config/otp_sms_config.dart';
 import '../../../../core/theme/app_theme.dart';
 
 /// Dialog pour saisir le code SMS reçu (Phone Auth).
@@ -58,7 +59,7 @@ class _OtpCodeDialogState extends State<OtpCodeDialog> {
       insetPadding: const EdgeInsets.symmetric(horizontal: 16),
       contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
       title: Text(
-        'Code de vérification',
+        OtpSmsConfig.senderDisplayName,
         style: GoogleFonts.poppins(
           fontWeight: FontWeight.w700,
           color: onSurface,
@@ -72,7 +73,17 @@ class _OtpCodeDialogState extends State<OtpCodeDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Entrez le code à 6 chiffres envoyé au ${widget.phoneNumber}',
+                'Code de vérification',
+                style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: onSurface,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Entrez le code à 6 chiffres envoyé par ${OtpSmsConfig.senderDisplayName} '
+                'au ${widget.phoneNumber}',
                 style: GoogleFonts.poppins(
                   fontSize: 14,
                   color: secondaryColor,

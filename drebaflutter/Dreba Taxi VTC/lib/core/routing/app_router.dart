@@ -11,6 +11,10 @@ import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/welcome_choice_page.dart';
 import '../../features/auth/presentation/pages/client_login_page.dart';
 import '../../features/auth/presentation/pages/client_register_page.dart';
+import '../../features/auth/presentation/pages/client_otp_verification_page.dart';
+import '../../features/auth/presentation/pages/driver_otp_verification_page.dart';
+import '../../features/auth/domain/client_register_draft.dart';
+import '../../features/auth/domain/driver_register_draft.dart';
 import '../../features/auth/presentation/pages/driver_login_page.dart';
 import '../../features/auth/presentation/pages/forgot_pin_page.dart';
 import '../../features/auth/presentation/pages/auth_lock_page.dart';
@@ -190,8 +194,30 @@ class AppRouter {
       GoRoute(
         path: '/client-register',
         name: 'client-register',
-        pageBuilder: (context, state) =>
-            AppRouter._pageWithTransition(state, const ClientRegisterPage()),
+        pageBuilder: (context, state) {
+          final phone = state.uri.queryParameters['phone'];
+          return AppRouter._pageWithTransition(
+            state,
+            ClientRegisterPage(initialPhone: phone),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/client-register-otp',
+        name: 'client-register-otp',
+        pageBuilder: (context, state) {
+          final extra = state.extra;
+          if (extra is! ClientRegisterOtpArgs) {
+            return AppRouter._pageWithTransition(
+              state,
+              const ClientRegisterPage(),
+            );
+          }
+          return AppRouter._pageWithTransition(
+            state,
+            ClientOtpVerificationPage(args: extra),
+          );
+        },
       ),
       GoRoute(
         path: '/driver-login',
@@ -294,6 +320,23 @@ class AppRouter {
         name: 'driver-register',
         pageBuilder: (context, state) =>
             AppRouter._pageWithTransition(state, const DriverRegisterPage()),
+      ),
+      GoRoute(
+        path: '/driver-register-otp',
+        name: 'driver-register-otp',
+        pageBuilder: (context, state) {
+          final extra = state.extra;
+          if (extra is! DriverRegisterOtpArgs) {
+            return AppRouter._pageWithTransition(
+              state,
+              const DriverRegisterPage(),
+            );
+          }
+          return AppRouter._pageWithTransition(
+            state,
+            DriverOtpVerificationPage(args: extra),
+          );
+        },
       ),
       GoRoute(
         path: '/hello/:accountType',

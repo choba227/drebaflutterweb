@@ -2544,6 +2544,7 @@ class FirestoreService {
     String? email,
     String? vehicleColor,
     Map<String, dynamic>? photoAnalysisReport,
+    bool smsOtpVerified = false,
   }) async {
     final verifier = DriverRegistrationVerificationService(firestore: _firestore);
     final normalizedPhone = verifier.normalizePhone(phone);
@@ -2605,7 +2606,15 @@ class FirestoreService {
         'plateUnique': true,
         'photosComplete': true,
         'verifiedAt': FieldValue.serverTimestamp(),
+        if (smsOtpVerified) ...{
+          'smsOtpVerified': true,
+          'smsOtpVerifiedAt': FieldValue.serverTimestamp(),
+        },
         if (photoAnalysisReport != null) 'photoAnalysis': photoAnalysisReport,
+      },
+      if (smsOtpVerified) ...{
+        'phoneVerified': true,
+        'phoneVerifiedAt': FieldValue.serverTimestamp(),
       },
       'isOnline': false,
       'isBlocked': false,

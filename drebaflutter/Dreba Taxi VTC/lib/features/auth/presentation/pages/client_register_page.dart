@@ -1,22 +1,19 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../core/providers/session_provider.dart';
-import '../../../../core/services/sentry_monitoring_service.dart';
+import '../../../../core/config/otp_sms_config.dart';
 import '../../../../core/services/firebase_auth_service.dart';
-import '../../../../core/services/session_service.dart';
-import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
-import '../../../../core/utils/profile_completion_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../domain/client_register_draft.dart';
 
 class ClientRegisterPage extends StatefulWidget {
-  const ClientRegisterPage({super.key});
+  const ClientRegisterPage({super.key, this.initialPhone});
+
+  /// Numéro prérempli depuis l'écran de connexion (8 chiffres).
+  final String? initialPhone;
 
   @override
   State<ClientRegisterPage> createState() => _ClientRegisterPageState();
@@ -37,6 +34,15 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
   bool _showEmailField = false;
 
   @override
+  void initState() {
+    super.initState();
+    final phone = widget.initialPhone?.replaceAll(RegExp(r'\D'), '');
+    if (phone != null && phone.length == 8) {
+      _phoneController.text = phone;
+    }
+  }
+
+  @override
   void dispose() {
     _phoneController.dispose();
     _pinController.dispose();
@@ -47,61 +53,64 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     super.dispose();
   }
 
+  ClientRegisterDraft _buildDraft() {
+    return ClientRegisterDraft(
+      phone: _phoneController.text.trim(),
+      pin: _pinController.text.trim(),
+      firstName: _firstNameController.text.trim(),
+      lastName: _lastNameController.text.trim(),
+      email: _showEmailField && _emailController.text.trim().isNotEmpty
+          ? _emailController.text.trim().toLowerCase()
+          : null,
+    );
+  }
+
   Future<void> _handleRegister() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
 
     try {
-      final client = await _authService.registerClient(
-        phone: _phoneController.text.trim(),
-        pin: _pinController.text.trim(),
-        firstName: _firstNameController.text.trim(),
-        lastName: _lastNameController.text.trim(),
-        email: _showEmailField && _emailController.text.trim().isNotEmpty
-            ? _emailController.text.trim().toLowerCase()
-            : null,
-      );
+      final draft = _buildDraft();
+      final result = await _authService.sendPhoneOtp(draft.phone);
+      if (!mounted) return;
 
-      if (mounted) {
-        final phone8 = _authService.normalizePhone(_phoneController.text.trim());
-        await SessionService.setClientSession(
-          phoneE164: '+227$phone8',
-          name: client.fullName,
-          clientId: client.clientId,
+      if (result.autoCredential != null) {
+        await _authService.signInWithPhoneCredential(result.autoCredential!);
+        if (!mounted) return;
+        context.push(
+          '/client-register-otp',
+          extra: ClientRegisterOtpArgs(
+            draft: draft,
+            autoVerified: true,
+          ),
         );
-        notifySessionChanged();
-        if (mounted) {
-          unawaited(SentryMonitoringService.registrationCompleted(
-            role: 'client',
-            userId: client.clientId,
-          ));
-          await AppAnalyticsService.logSignUp(method: 'phone');
-          await AppAnalyticsService.setUserRole('client');
-        }
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Compte créé avec succès !'),
-              backgroundColor: AppTheme.primaryOrange,
-            ),
-          );
-          if (ProfileCompletionHelper.isClientProfileComplete(client)) {
-            if (kIsWeb) {
-              context.go('/client-dashboard');
-            } else {
-              context.pushReplacement('/hello/client');
-            }
-          } else {
-            context.pushReplacement('/client-profile-edit?required=1');
-          }
-        }
+        return;
       }
+
+      final verificationId = result.verificationId;
+      if (verificationId == null || verificationId.isEmpty) {
+        throw Exception(
+          'Impossible d\'envoyer le SMS. Vérifiez votre numéro et réessayez.',
+        );
+      }
+
+      context.push(
+        '/client-register-otp',
+        extra: ClientRegisterOtpArgs(
+          draft: draft,
+          verificationId: verificationId,
+          resendToken: result.resendToken,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         AppErrorHelper.showError(
           context,
-          message: AppErrorHelper.userMessageFromException(e, 'Erreur lors de l\'inscription'),
+          message: AppErrorHelper.userMessageFromException(
+            e,
+            'Erreur lors de l\'envoi du code SMS',
+          ),
           onRetry: () => _handleRegister(),
           showContactSupport: true,
         );
@@ -138,6 +147,32 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(height: ResponsiveHelper.verticalPadding(context) * 2),
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryOrange.withValues(
+                              alpha: isDark ? 0.18 : 0.12,
+                            ),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: AppTheme.primaryOrange.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            'Étape 1 sur 2 — Vos informations',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.primaryOrange,
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
                       Text(
                         'Créer un compte',
                         style: GoogleFonts.poppins(
@@ -216,6 +251,43 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                           if (d.length < 8) return 'Numéro invalide (8 chiffres)';
                           return null;
                         },
+                      ),
+                      SizedBox(height: ResponsiveHelper.verticalPadding(context) * 0.4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryOrange.withValues(
+                            alpha: isDark ? 0.12 : 0.08,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppTheme.primaryOrange.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.sms_outlined,
+                              size: 18,
+                              color: AppTheme.primaryOrange,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Un code ${OtpSmsConfig.senderDisplayName} '
+                                'sera envoyé par SMS pour vérifier votre numéro.',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  color: secondaryColor,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       if (_showEmailField) ...[
                         SizedBox(height: ResponsiveHelper.verticalPadding(context)),
@@ -344,7 +416,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                                 ),
                               )
                             : Text(
-                                'Créer mon compte',
+                                'Continuer — vérifier mon numéro',
                                 style: GoogleFonts.poppins(
                                   fontSize: ResponsiveHelper.bodyFontSize(context),
                                   fontWeight: FontWeight.w600,

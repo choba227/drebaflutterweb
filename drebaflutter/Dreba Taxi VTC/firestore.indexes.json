@@ -324,6 +324,13 @@
       ]
     },
     {
+      "collectionGroup": "clients",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "referralCode", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "adminNotifications",
       "queryScope": "COLLECTION",
       "fields": [

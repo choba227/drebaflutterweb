@@ -13,7 +13,12 @@ import '../utils/profile_completion_helper.dart';
 class PhoneOtpResult {
   final String? verificationId;
   final PhoneAuthCredential? autoCredential;
-  const PhoneOtpResult({this.verificationId, this.autoCredential});
+  final int? resendToken;
+  const PhoneOtpResult({
+    this.verificationId,
+    this.autoCredential,
+    this.resendToken,
+  });
 }
 
 class FirebaseAuthService {
@@ -123,6 +128,20 @@ class FirebaseAuthService {
     }
   }
 
+  /// Vérifie si un compte client existe pour ce numéro (8 chiffres).
+  Future<bool> clientPhoneAccountExists(String phone) async {
+    try {
+      await _ensureAuthenticated();
+      final normalizedPhone = normalizePhone(phone);
+      if (normalizedPhone.length != 8) return false;
+      final doc =
+          await _firestore.collection('clients').doc(normalizedPhone).get();
+      return doc.exists;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // Client Register
   Future<Client> registerClient({
     required String phone,
@@ -130,6 +149,7 @@ class FirebaseAuthService {
     required String firstName,
     required String lastName,
     String? email,
+    bool phoneVerified = false,
   }) async {
     try {
       await _ensureAuthenticated();
@@ -165,10 +185,13 @@ class FirebaseAuthService {
         createdAt: DateTime.now(),
       );
 
-      await _firestore
-          .collection('clients')
-          .doc(normalizedPhone)
-          .set(client.toFirestore());
+      await _firestore.collection('clients').doc(normalizedPhone).set({
+        ...client.toFirestore(),
+        if (phoneVerified) ...{
+          'phoneVerified': true,
+          'phoneVerifiedAt': FieldValue.serverTimestamp(),
+        },
+      });
       return client;
     } catch (e) {
       throw Exception('Erreur d\'inscription: $e');
@@ -279,7 +302,10 @@ class FirebaseAuthService {
   // ---------- Phone Auth (SMS) ----------
 
   /// Envoie un code SMS sur le numéro (E.164). Retourne verificationId ou autoCredential si auto-vérif.
-  Future<PhoneOtpResult> sendPhoneOtp(String phone) async {
+  Future<PhoneOtpResult> sendPhoneOtp(
+    String phone, {
+    int? forceResendingToken,
+  }) async {
     final e164 = phoneToE164(phone);
     if (!e164.startsWith('+227') || e164.length != 12) {
       throw Exception('Numéro invalide. Utilisez 8 chiffres (ex: 87776776).');
@@ -289,6 +315,7 @@ class FirebaseAuthService {
 
     await _auth.verifyPhoneNumber(
       phoneNumber: e164,
+      forceResendingToken: forceResendingToken,
       verificationCompleted: (PhoneAuthCredential cred) {
         if (!completer.isCompleted) {
           completer.complete(PhoneOtpResult(autoCredential: cred));
@@ -303,7 +330,10 @@ class FirebaseAuthService {
       codeSent: (String vid, int? resendToken) {
         verificationId = vid;
         if (!completer.isCompleted) {
-          completer.complete(PhoneOtpResult(verificationId: vid));
+          completer.complete(PhoneOtpResult(
+            verificationId: vid,
+            resendToken: resendToken,
+          ));
         }
       },
       codeAutoRetrievalTimeout: (String vid) {
@@ -474,9 +504,53 @@ class FirebaseAuthService {
         idToken: idToken,
       );
       await _auth.signInWithCredential(cred);
+      return _lookupLinkedOAuthAccounts();
+    } catch (e) {
+      debugPrint('signInWithGoogle error: $e');
+      await _auth.signOut();
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+      final msg = e is Exception
+          ? e.toString().replaceFirst('Exception: ', '')
+          : e.toString();
+      if (msg.contains('assert') ||
+          msg.contains('failed') ||
+          msg.contains('AssertionError')) {
+        throw Exception(
+          'Erreur de connexion Google. Vérifiez votre connexion internet ou réessayez avec un autre compte.',
+        );
+      }
+      final friendly = _userFriendlyAuthErrorMessage(msg);
+      if (friendly != msg) throw Exception(friendly);
+      rethrow;
+    }
+  }
+
+  /// Connexion avec Apple (Firebase OAuth). Même résolution compte que Google.
+  Future<({Client? client, Driver? driver})> signInWithApple() async {
+    try {
+      final provider = AppleAuthProvider();
+      provider.addScope('email');
+      provider.addScope('name');
+      await _auth.signInWithProvider(provider);
+      return _lookupLinkedOAuthAccounts();
+    } catch (e) {
+      debugPrint('signInWithApple error: $e');
+      await _auth.signOut();
+      final msg = e is Exception
+          ? e.toString().replaceFirst('Exception: ', '')
+          : e.toString();
+      final friendly = _userFriendlyAuthErrorMessage(msg);
+      if (friendly != msg) throw Exception(friendly);
+      rethrow;
+    }
+  }
+
+  Future<({Client? client, Driver? driver})> _lookupLinkedOAuthAccounts() async {
       final user = _auth.currentUser;
       if (user == null) {
-        throw Exception('Connexion Google échouée. Réessayez.');
+        throw Exception('Connexion échouée. Réessayez.');
       }
       final email = user.email;
       final uid = user.uid;
@@ -506,7 +580,7 @@ class FirebaseAuthService {
           }
         }
       } catch (e) {
-        debugPrint('signInWithGoogle: client parse error $e');
+        debugPrint('_lookupLinkedOAuthAccounts: client parse error $e');
       }
       try {
         final driverByUid = await _firestore
@@ -535,29 +609,9 @@ class FirebaseAuthService {
           }
         }
       } catch (e) {
-        debugPrint('signInWithGoogle: driver parse error $e');
+        debugPrint('_lookupLinkedOAuthAccounts: driver parse error $e');
       }
       return (client: client, driver: driver);
-    } catch (e) {
-      debugPrint('signInWithGoogle error: $e');
-      await _auth.signOut();
-      try {
-        await GoogleSignIn.instance.signOut();
-      } catch (_) {}
-      final msg = e is Exception
-          ? e.toString().replaceFirst('Exception: ', '')
-          : e.toString();
-      if (msg.contains('assert') ||
-          msg.contains('failed') ||
-          msg.contains('AssertionError')) {
-        throw Exception(
-          'Erreur de connexion Google. Vérifiez votre connexion internet ou réessayez avec un autre compte.',
-        );
-      }
-      final friendly = _userFriendlyAuthErrorMessage(msg);
-      if (friendly != msg) throw Exception(friendly);
-      rethrow;
-    }
   }
 
   /// Déconnexion Google (à appeler avec signOut Firebase pour tout déconnecter).

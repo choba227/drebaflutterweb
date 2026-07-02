@@ -1511,7 +1511,8 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 TextFormField(
                   controller: _pinController,
                   decoration: InputDecoration(
-                    labelText: 'Créer un mot de passe (4-6 chiffres) *',
+                    labelText: 'Créer un mot de passe',
+                    hintText: '4 à 6 chiffres',
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -1529,16 +1530,12 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                     LengthLimitingTextInputFormatter(6),
                   ],
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Entre 4 et 6 chiffres',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _confirmPinController,
                   decoration: InputDecoration(
-                    labelText: 'Confirmer votre mot de passe *',
+                    labelText: 'Confirmer votre mot de passe',
+                    hintText: '4 à 6 chiffres',
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       icon: Icon(

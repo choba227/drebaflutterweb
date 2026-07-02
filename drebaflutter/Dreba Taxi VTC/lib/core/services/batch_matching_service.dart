@@ -33,6 +33,22 @@ class BatchMatchingService {
     while (attempt <= maxAttempts) {
       debugPrint('Batch matching - Tentative $attempt, rayon: ${currentRadius}km');
 
+      final existingBookingId = booking.bookingId;
+      if (existingBookingId != null && existingBookingId.isNotEmpty) {
+        final existing = await _firestoreService.getBooking(existingBookingId);
+        if (existing != null &&
+            (existing.status == 'accepted' ||
+                existing.status == 'in_progress')) {
+          yield BatchMatchingState(
+            status: BatchMatchingStatus.accepted,
+            message: 'Chauffeur trouvé !',
+            currentRadius: currentRadius,
+            attempt: attempt,
+          );
+          return;
+        }
+      }
+
       // 1. Trouver les meilleurs chauffeurs
       final topDrivers = await _matchingService.findBestDriversForBooking(
         booking: booking,
@@ -215,6 +231,12 @@ class BatchMatchingService {
     required String bookingId,
     required int timeoutSeconds,
   }) async {
+    final initial = await _firestoreService.getBooking(bookingId);
+    if (initial != null &&
+        (initial.status == 'accepted' || initial.status == 'in_progress')) {
+      return true;
+    }
+
     final completer = Completer<bool>();
     Timer? timeoutTimer;
     StreamSubscription<Booking?>? subscription;
@@ -228,7 +250,8 @@ class BatchMatchingService {
 
     // Écouter les changements du booking
     subscription = _firestoreService.watchBooking(bookingId).listen((booking) {
-      if (booking != null && booking.status == 'accepted') {
+      if (booking != null &&
+          (booking.status == 'accepted' || booking.status == 'in_progress')) {
         if (!completer.isCompleted) {
           completer.complete(true);
         }

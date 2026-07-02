@@ -74,6 +74,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
   BatchMatchingState? _currentState;
   StreamSubscription<BatchMatchingState>? _matchingSubscription;
+  StreamSubscription<Booking?>? _bookingStatusSubscription;
+  bool _navigatedToActiveRide = false;
   bool _isRestartingSearchCycle = false;
   bool _showCallDrebaSuggestion = false;
 
@@ -113,9 +115,26 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   @override
   void dispose() {
     _matchingSubscription?.cancel();
+    _bookingStatusSubscription?.cancel();
     _timer?.cancel();
     _progressController.dispose();
     super.dispose();
+  }
+
+  void _startBookingStatusWatch(String bookingId) {
+    _bookingStatusSubscription?.cancel();
+    _bookingStatusSubscription =
+        _firestoreService.watchBooking(bookingId).listen((booking) {
+      if (!mounted || booking == null || _navigatedToActiveRide) return;
+      final status = booking.status;
+      if (status == 'accepted' || status == 'in_progress') {
+        _navigatedToActiveRide = true;
+        _matchingSubscription?.cancel();
+        _timer?.cancel();
+        HapticFeedbackHelper.success();
+        context.go('/active-ride/${booking.bookingId ?? bookingId}');
+      }
+    });
   }
 
   Future<void> _publishBooking() async {
@@ -269,6 +288,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
       HapticFeedbackHelper.medium();
 
+      _startBookingStatusWatch(_bookingId!);
+
       // Démarrer le batch matching
       _startBatchMatching(
         bookingId: _bookingId!,
@@ -314,6 +335,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     }
     _bookingId = booking.bookingId ?? id;
     _loadedBooking = booking;
+    _startBookingStatusWatch(_bookingId!);
     final pickupLoc = booking.pickupLocation;
     final pickupLat = (pickupLoc['lat'] ?? pickupLoc['latitude']) as num?;
     final pickupLng = (pickupLoc['lng'] ??
@@ -462,15 +484,18 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   }
 
   void _onDriverAccepted() {
+    if (_navigatedToActiveRide) return;
+    _navigatedToActiveRide = true;
     _timer?.cancel();
+    _matchingSubscription?.cancel();
     _animateProgressForStatus(BatchMatchingStatus.accepted);
     HapticFeedbackHelper.success();
 
-    // Rediriger vers la page course en cours après animation
-    Future.delayed(const Duration(milliseconds: 1200), () {
-      if (mounted && _bookingId != null) {
-        context.push('/active-ride/$_bookingId');
-      }
+    final bookingId = _bookingId;
+    if (bookingId == null) return;
+    Future.delayed(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      context.go('/active-ride/$bookingId');
     });
   }
 

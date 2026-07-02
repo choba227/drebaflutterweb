@@ -930,7 +930,6 @@ class FirestoreService {
         'isOnline': isOnline,
         'statusUpdatedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
-        if (!isOnline) 'fcmToken': FieldValue.delete(),
       }, SetOptions(merge: true));
     } catch (e) {
       debugPrint('⚠️ updateDriverOnlineStatus erreur: $e');
@@ -1013,17 +1012,45 @@ class FirestoreService {
         .update({'isRead': true});
   }
 
-  /// Enregistre le token FCM du client pour recevoir les push notifications.
-  /// Utilise clientFcmTokens (supporte clients inscrits et non-inscrits).
+  /// Enregistre le token FCM du client (téléphone E.164 + clés alternatives).
   Future<void> updateClientFcmToken(
-      String clientPhoneE164, String token) async {
+    String clientPhoneE164,
+    String token, {
+    String? clientId,
+  }) async {
     await _ensureAuth();
     try {
       final normalized = clientPhoneE164.replaceAll(RegExp(r'\s'), '');
-      await _firestore.collection('clientFcmTokens').doc(normalized).set({
+      final digits = normalized.replaceAll(RegExp(r'\D'), '');
+      final phone8 =
+          digits.length >= 8 ? digits.substring(digits.length - 8) : digits;
+
+      final payload = {
         'fcmToken': token,
+        'phoneE164': normalized,
+        if (clientId != null && clientId.isNotEmpty) 'clientId': clientId,
         'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      };
+
+      final keys = <String>{
+        normalized,
+        if (phone8.isNotEmpty) phone8,
+        if (clientId != null && clientId.isNotEmpty) clientId,
+      };
+
+      for (final key in keys) {
+        await _firestore.collection('clientFcmTokens').doc(key).set(
+              payload,
+              SetOptions(merge: true),
+            );
+      }
+
+      if (clientId != null && clientId.isNotEmpty) {
+        await _firestore.collection('clients').doc(clientId).set({
+          'fcmToken': token,
+          'fcmTokenUpdatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
     } catch (e) {
       debugPrint('⚠️ updateClientFcmToken erreur: $e');
       rethrow;
@@ -2379,6 +2406,7 @@ class FirestoreService {
       final bookingData = bookingDoc.data() ?? const <String, dynamic>{};
       final driverId = (bookingData['driverId'] as String?)?.trim();
       final clientPhone = (bookingData['clientPhone'] as String?)?.trim();
+      final clientId = (bookingData['clientId'] as String?)?.trim();
       final excerpt = cleanText.length > 120
           ? '${cleanText.substring(0, 117)}...'
           : cleanText;
@@ -2394,9 +2422,16 @@ class FirestoreService {
           );
         }
       } else if (senderRole == 'driver') {
+        final clientKeys = <String>{};
         if (clientPhone != null && clientPhone.isNotEmpty) {
+          clientKeys.add(clientPhone.replaceAll(RegExp(r'\s'), ''));
+        }
+        if (clientId != null && clientId.isNotEmpty) {
+          clientKeys.add(clientId);
+        }
+        for (final key in clientKeys) {
           await addClientNotification(
-            clientPhoneE164: clientPhone.replaceAll(RegExp(r'\s'), ''),
+            clientPhoneE164: key,
             title: 'Nouveau message chauffeur',
             message: '$senderName: $excerpt',
             bookingId: bookingId,

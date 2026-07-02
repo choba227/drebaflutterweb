@@ -39,6 +39,9 @@ import '../../../../core/services/payment_service.dart';
 import '../../../../core/services/driver_scoring_service.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/ride_contact_card.dart';
+import '../../../../core/widgets/ride_chat_sheet.dart';
+import '../../../../core/widgets/ride_chat_fab.dart';
+import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../reservation/presentation/widgets/rate_ride_dialog.dart';
@@ -106,6 +109,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   String? _queuedDriverDetailsId;
   bool _etaRefreshQueued = false;
 
+  /// Messages non lus (chat fermé).
+  int _chatUnreadCount = 0;
+  bool _chatSheetOpen = false;
+  RideChatInAppListener? _chatListener;
+
   /// Throttle : évite rebuild complet à chaque mise à jour position chauffeur (réduit lag/plantage).
   StreamSubscription<Booking?>? _bookingSubscription;
   Booking? _pendingBooking;
@@ -141,6 +149,16 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       bookingId: widget.bookingId,
       role: 'client',
     ));
+    _chatListener = RideChatInAppListener(
+      firestore: _firestore,
+      bookingId: widget.bookingId,
+      ownRole: 'client',
+      isChatOpen: () => _chatSheetOpen,
+      onUnreadChanged: (delta) {
+        if (!mounted) return;
+        setState(() => _chatUnreadCount += delta);
+      },
+    )..start();
   }
 
   void _onBookingUpdate(Booking? booking) {
@@ -252,6 +270,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     _bookingSubscription = null;
     _rebuildThrottleTimer?.cancel();
     _rebuildThrottleTimer = null;
+    _chatListener?.dispose();
+    _chatListener = null;
     _successCommentController.dispose();
     super.dispose();
   }
@@ -1762,15 +1782,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _ModernPillButton(
-                    icon: Icons.keyboard_arrow_up_rounded,
-                    label: 'Réduire',
-                    onTap: () {
-                      HapticFeedbackHelper.light();
-                      setState(() => _driverCardVisible = false);
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  _ModernPillButton(
                     icon: Icons.keyboard_arrow_down_rounded,
                     label: 'Masquer',
                     onTap: () {
@@ -1975,64 +1986,39 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   Future<void> _openRideChat() async {
     final booking = _booking;
     if (booking == null) return;
-    final controller = TextEditingController();
-    final text = await showDialog<String>(
+    final clientId = (await SessionService.getClientId())?.trim();
+    final clientPhone = (await SessionService.getClientPhoneE164())?.trim();
+    final sessionClientName = (await SessionService.getClientName())?.trim();
+    final bookingClientName = booking.clientName?.trim();
+    final clientName =
+        (sessionClientName != null && sessionClientName.isNotEmpty)
+            ? sessionClientName
+            : ((bookingClientName != null && bookingClientName.isNotEmpty)
+                ? bookingClientName
+                : 'Client');
+    final senderId = (clientId != null && clientId.isNotEmpty)
+        ? clientId
+        : ((clientPhone != null && clientPhone.isNotEmpty)
+            ? clientPhone
+            : (booking.clientId ?? booking.clientPhone ?? 'client_unknown'));
+
+    if (!mounted) return;
+    setState(() {
+      _chatSheetOpen = true;
+      _chatUnreadCount = 0;
+    });
+    await showRideChatSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Message au chauffeur'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            hintText: 'Ex: Je suis juste devant l’immeuble',
-          ),
-          maxLines: 3,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Envoyer'),
-          ),
-        ],
+      bookingId: widget.bookingId,
+      currentUser: RideChatIdentity(
+        role: 'client',
+        id: senderId,
+        name: clientName,
+        phone: clientPhone ?? booking.clientPhone,
       ),
+      counterpartName: _driverName(),
     );
-    controller.dispose();
-    if (text == null || text.trim().isEmpty || !mounted) return;
-    try {
-      final clientId = (await SessionService.getClientId())?.trim();
-      final clientPhone = (await SessionService.getClientPhoneE164())?.trim();
-      final clientName = (await SessionService.getClientName())?.trim();
-      final senderId = (clientId != null && clientId.isNotEmpty)
-          ? clientId
-          : ((clientPhone != null && clientPhone.isNotEmpty)
-              ? clientPhone
-              : (booking.clientId ?? booking.clientPhone ?? 'client_unknown'));
-      await _firestore.sendRideChatMessage(
-        bookingId: widget.bookingId,
-        senderRole: 'client',
-        senderId: senderId,
-        senderName: (clientName != null && clientName.isNotEmpty)
-            ? clientName
-            : (booking.clientName ?? 'Client'),
-        senderPhone: clientPhone ?? booking.clientPhone,
-        text: text.trim(),
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Message envoyé au chauffeur.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Impossible d’envoyer le message: $e'),
-          backgroundColor: AppTheme.errorRed,
-        ),
-      );
-    }
+    if (mounted) setState(() => _chatSheetOpen = false);
   }
 
   Widget _buildSafetyPanel() {
@@ -2133,6 +2119,12 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 onTap: _openLostItemSheet,
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          RideChatButton(
+            onTap: _openRideChat,
+            unreadCount: _chatUnreadCount,
+            label: 'Message au chauffeur',
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -2750,9 +2742,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                   ],
                                 ),
                               ),
-                              IconButton(
-                                onPressed: _openRideChat,
-                                icon: const Icon(Icons.message_outlined),
+                              RideChatButton(
+                                onTap: _openRideChat,
+                                unreadCount: _chatUnreadCount,
+                                compact: true,
                               ),
                             ],
                           ),
@@ -3187,7 +3180,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 }
 
-/// Bouton pill moderne pour actions secondaires (Réduire, Masquer)
+/// Bouton pill moderne pour actions secondaires (ex. Masquer).
 class _ModernPillButton extends StatelessWidget {
   const _ModernPillButton({
     required this.icon,

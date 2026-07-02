@@ -10,10 +10,33 @@ import '../models/booking_model.dart';
 import '../theme/app_theme.dart';
 import 'firestore_service.dart';
 import 'session_service.dart';
+import 'sound_service.dart';
 import '../routing/app_router.dart';
 
 const String _kNotificationChannelId =
-    'dreba_vtc_channel_v2'; // v2 : bannière + son + vibration
+    'dreba_vtc_channel_v2'; // v2 : heads-up + son custom + vibration
+const String _kAndroidNotificationSound = 'dreba_notification';
+
+bool _isUrgentNotificationType(String? type, {String? urgency}) {
+  if (urgency == 'critical' || urgency == 'high') return true;
+  const urgent = {
+    'new_booking',
+    'ride_chat',
+    'driver_arrived',
+    'driver_en_route',
+    'ride_started',
+    'arrived_destination',
+    'booking_update',
+  };
+  return urgent.contains(type);
+}
+
+Int64List _vibrationPattern({required bool urgent}) {
+  if (urgent) {
+    return Int64List.fromList([0, 400, 200, 400, 200, 400]);
+  }
+  return Int64List.fromList([0, 250, 250, 250]);
+}
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -37,10 +60,11 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     channelId,
     channelName,
     description: channelDescription,
-    importance: Importance.high,
+    importance: Importance.max,
     playSound: true,
     enableVibration: true,
     showBadge: true,
+    sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
   );
 
   final localNotifications = FlutterLocalNotificationsPlugin();
@@ -58,6 +82,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await androidPlatform?.createNotificationChannel(backgroundChannel);
 
     final type = message.data['type']?.toString() ?? 'notification';
+    final urgency = message.data['urgency']?.toString();
+    final urgent = _isUrgentNotificationType(type, urgency: urgency);
     final bookingId = message.data['bookingId']?.toString() ?? '';
     final titleFromData = message.data['title']?.toString().trim();
     final bodyFromData = message.data['body']?.toString().trim();
@@ -77,14 +103,18 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
           channelId,
           channelName,
           channelDescription: channelDescription,
-          importance: Importance.high,
-          priority: Priority.high,
+          importance: Importance.max,
+          priority: Priority.max,
+          category: urgent
+              ? AndroidNotificationCategory.transport
+              : AndroidNotificationCategory.message,
           visibility: NotificationVisibility.public,
           icon: '@drawable/ic_notification',
           color: const Color(0xFFEDAE10),
           playSound: true,
           enableVibration: true,
-          vibrationPattern: Int64List.fromList([0, 250, 250, 250]),
+          vibrationPattern: _vibrationPattern(urgent: urgent),
+          sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
         ),
         iOS: const DarwinNotificationDetails(
           presentAlert: true,
@@ -104,6 +134,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 NotificationDetails _drebaNotificationDetails({
   required String title,
   required String body,
+  bool urgent = true,
 }) {
   return NotificationDetails(
     android: AndroidNotificationDetails(
@@ -111,14 +142,19 @@ NotificationDetails _drebaNotificationDetails({
       'Taxi DREBA',
       channelDescription:
           'Notifications Taxi DREBA – courses, réservations, portefeuille',
-      importance: Importance.high,
-      priority: Priority.high,
+      importance: Importance.max,
+      priority: Priority.max,
+      category: urgent
+          ? AndroidNotificationCategory.transport
+          : AndroidNotificationCategory.message,
       visibility: NotificationVisibility.public,
       icon: '@drawable/ic_notification',
       color: Color(AppTheme.accentGold.toARGB32()),
       playSound: true,
       enableVibration: true,
-      vibrationPattern: Int64List.fromList([0, 250, 250, 250]),
+      vibrationPattern: _vibrationPattern(urgent: urgent),
+      sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
+      ticker: title,
       styleInformation: BigTextStyleInformation(
         body,
         contentTitle: title,
@@ -144,8 +180,9 @@ class NotificationService {
     _channelId,
     _channelName,
     description: _channelDescription,
-    importance: Importance.high,
+    importance: Importance.max,
     playSound: true,
+    sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
     enableVibration: true,
     showBadge: true,
   );
@@ -161,6 +198,7 @@ class NotificationService {
   static bool _androidChannelCreated = false;
   static String? _lastDriverId;
   static String? _lastClientPhoneE164;
+  static String? _lastClientId;
 
   static Future<void> initialize({bool requestPermission = true}) async {
     // Skip on web - notifications not fully supported
@@ -204,6 +242,7 @@ class NotificationService {
             _localNotifications.resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         await androidPlatform?.createNotificationChannel(_androidChannel);
+        await androidPlatform?.requestNotificationsPermission();
         _androidChannelCreated = true;
       }
 
@@ -247,6 +286,11 @@ class NotificationService {
               settings.authorizationStatus == AuthorizationStatus.provisional;
       if (!authorized) return false;
 
+      final androidPlatform =
+          _localNotifications.resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      await androidPlatform?.requestNotificationsPermission();
+
       // Get FCM token (ne pas logger le token en production - données sensibles)
       await _firebaseMessaging.getToken();
 
@@ -265,6 +309,7 @@ class NotificationService {
               await FirestoreService().updateClientFcmToken(
                 _lastClientPhoneE164!,
                 token,
+                clientId: _lastClientId,
               );
             }
           } catch (e) {
@@ -330,6 +375,17 @@ class NotificationService {
         final isDriver = driverId != null && driverId.isNotEmpty;
         final isClient = clientPhone != null && clientPhone.isNotEmpty;
         final s = (screen ?? '').trim().toLowerCase();
+
+        if (type == 'ride_chat' && bookingId.isNotEmpty) {
+          if (isDriver) {
+            AppRouter.router.go('/driver-active-ride/$bookingId');
+            return;
+          }
+          if (isClient) {
+            AppRouter.router.go('/active-ride/$bookingId');
+            return;
+          }
+        }
 
         // Mode "direct" (recommandé) : si le backend fournit `screen/target/route`,
         // on redirige sans lire Firestore → plus rapide et plus fiable.
@@ -448,6 +504,8 @@ class NotificationService {
 
   static Future<void> _handleForegroundMessage(RemoteMessage message) async {
     final type = message.data['type'] as String? ?? 'new_booking';
+    final urgency = message.data['urgency'] as String?;
+    final urgent = _isUrgentNotificationType(type, urgency: urgency);
     final bookingId = message.data['bookingId'] as String? ?? '';
     final payload = bookingId.isNotEmpty ? '$type:$bookingId' : null;
     final title = message.notification?.title?.trim() ??
@@ -457,11 +515,22 @@ class NotificationService {
         (message.data['body'] as String?)?.trim() ??
         'Nouvelle notification';
     final id = message.messageId?.hashCode ?? message.hashCode;
+
+    try {
+      await SoundService().playNotificationBackground();
+    } catch (e) {
+      debugPrint('NotificationService foreground sound error: $e');
+    }
+
     await _localNotifications.show(
       id: id & 0x7FFFFFFF,
       title: title,
       body: body,
-      notificationDetails: _drebaNotificationDetails(title: title, body: body),
+      notificationDetails: _drebaNotificationDetails(
+        title: title,
+        body: body,
+        urgent: urgent,
+      ),
       payload: payload,
     );
   }
@@ -493,13 +562,21 @@ class NotificationService {
   }
 
   /// Enregistre le token FCM du client dans Firestore pour recevoir les push.
-  static Future<void> saveTokenToClient(String clientPhoneE164) async {
+  static Future<void> saveTokenToClient(
+    String clientPhoneE164, {
+    String? clientId,
+  }) async {
     if (kIsWeb) return;
     _lastClientPhoneE164 = clientPhoneE164;
+    _lastClientId = clientId;
     try {
       final token = await _ensureFcmToken();
       if (token != null && token.isNotEmpty) {
-        await FirestoreService().updateClientFcmToken(clientPhoneE164, token);
+        await FirestoreService().updateClientFcmToken(
+          clientPhoneE164,
+          token,
+          clientId: clientId,
+        );
         debugPrint('FCM token saved for client');
       }
     } catch (e) {
@@ -511,12 +588,17 @@ class NotificationService {
     required String title,
     required String body,
     String? payload,
+    bool urgent = true,
   }) async {
     await _localNotifications.show(
       id: DateTime.now().millisecondsSinceEpoch % 100000,
       title: title,
       body: body,
-      notificationDetails: _drebaNotificationDetails(title: title, body: body),
+      notificationDetails: _drebaNotificationDetails(
+        title: title,
+        body: body,
+        urgent: urgent,
+      ),
       payload: payload,
     );
   }

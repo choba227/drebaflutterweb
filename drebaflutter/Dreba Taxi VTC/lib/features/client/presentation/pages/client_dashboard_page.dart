@@ -119,20 +119,25 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   /// Chargement initial : session client.
   Future<void> _initialLoad() async {
     final phone = await SessionService.getClientPhoneE164();
-    if (phone != null && phone.isNotEmpty) {
-      NotificationService.saveTokenToClient(phone);
-    }
     final explicitClientId = await SessionService.getClientId();
     final phone8 = phone != null
         ? phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '')
         : null;
+    final resolvedClientId = explicitClientId ??
+        (phone8 != null && phone8.isNotEmpty ? phone8 : null);
     if (!mounted) return;
     setState(() {
       _clientPhoneE164 = phone;
-      _clientId = explicitClientId ??
-          (phone8 != null && phone8.isNotEmpty ? phone8 : null);
+      _clientId = resolvedClientId;
       _isLoadingSession = false;
     });
+    if (phone != null && phone.isNotEmpty) {
+      await NotificationService.requestNotificationPermission();
+      await NotificationService.saveTokenToClient(
+        phone,
+        clientId: resolvedClientId,
+      );
+    }
     _bindFirestoreStreams();
     _bindClientProfileStream();
     _bindActiveBookingGuard();

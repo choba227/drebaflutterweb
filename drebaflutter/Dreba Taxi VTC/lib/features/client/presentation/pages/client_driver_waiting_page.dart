@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/models/booking_model.dart';
 import '../../../../core/models/driver_model.dart';
@@ -25,6 +24,8 @@ import '../../../../core/utils/local_eta_tracker.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
+import '../../../../core/widgets/ride_chat_fab.dart';
+import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 import 'active_ride_page.dart';
@@ -61,6 +62,9 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   bool _isDisposed = false;
   bool _redirectedToLegacy = false;
   bool _isBottomPanelCollapsed = false;
+  int _chatUnreadCount = 0;
+  bool _chatSheetOpen = false;
+  RideChatInAppListener? _chatListener;
   String? _lastDriverLocationKey;
   bool _routeRefreshInFlight = false;
 
@@ -90,6 +94,16 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     _loadClientPosition();
     _bookingSubscription =
         _firestore.watchBooking(widget.bookingId).listen(_onBookingUpdate);
+    _chatListener = RideChatInAppListener(
+      firestore: _firestore,
+      bookingId: widget.bookingId,
+      ownRole: 'client',
+      isChatOpen: () => _chatSheetOpen,
+      onUnreadChanged: (delta) {
+        if (!mounted) return;
+        setState(() => _chatUnreadCount += delta);
+      },
+    )..start();
   }
 
   @override
@@ -99,6 +113,8 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     _driverMarkerAnimator.dispose();
     _bookingSubscription?.cancel();
     _bookingSubscription = null;
+    _chatListener?.dispose();
+    _chatListener = null;
     super.dispose();
   }
 
@@ -548,6 +564,10 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
             : (booking.clientId ?? booking.clientPhone ?? 'client_unknown'));
 
     if (!mounted) return;
+    setState(() {
+      _chatSheetOpen = true;
+      _chatUnreadCount = 0;
+    });
     await showRideChatSheet(
       context: context,
       bookingId: widget.bookingId,
@@ -559,6 +579,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       ),
       counterpartName: _driverName(),
     );
+    if (mounted) setState(() => _chatSheetOpen = false);
   }
 
   Future<void> _shareCurrentRide() async {
@@ -905,9 +926,10 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                               ],
                             ),
                           ),
-                          _iconActionCircle(
-                            icon: Icons.chat_bubble_outline,
+                          RideChatButton(
                             onTap: _openRideChat,
+                            unreadCount: _chatUnreadCount,
+                            compact: true,
                           ),
                         ],
                       ),
@@ -1173,9 +1195,10 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                                 ],
                               ),
                             ),
-                            _iconActionCircle(
-                              icon: Icons.chat,
+                            RideChatButton(
                               onTap: _openRideChat,
+                              unreadCount: _chatUnreadCount,
+                              compact: true,
                             ),
                           ],
                         ),
@@ -1257,25 +1280,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
           width: 44,
           height: 44,
           child: Icon(icon, color: AppTheme.primaryBlack),
-        ),
-      ),
-    );
-  }
-
-  Widget _iconActionCircle({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: AppTheme.grey100,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: SizedBox(
-          width: 38,
-          height: 38,
-          child: Icon(icon, size: 20),
         ),
       ),
     );
@@ -1494,13 +1498,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                                 ),
                               ),
                             ),
-                            IconButton(
-                              onPressed: () => setState(
-                                  () => _isBottomPanelCollapsed = true),
-                              icon:
-                                  const Icon(Icons.keyboard_arrow_down_rounded),
-                              tooltip: 'Réduire',
-                            ),
                           ],
                         ),
                         Row(
@@ -1609,21 +1606,14 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                           ],
                         ),
                         const SizedBox(height: 14),
+                        RideChatButton(
+                          onTap: _openRideChat,
+                          unreadCount: _chatUnreadCount,
+                          label: 'Message au chauffeur',
+                        ),
+                        const SizedBox(height: 10),
                         Row(
                           children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: _openRideChat,
-                                icon: const Icon(
-                                    Icons.chat_bubble_outline_rounded),
-                                label: const Text('Message'),
-                                style: OutlinedButton.styleFrom(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 14),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
                             Expanded(
                               child: FilledButton.tonalIcon(
                                 onPressed: _onSOS,

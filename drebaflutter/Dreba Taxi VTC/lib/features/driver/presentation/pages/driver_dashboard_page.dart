@@ -299,7 +299,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       _isLoadingSession = false;
     });
     if (id != null && id.isNotEmpty) {
-      NotificationService.saveTokenToDriver(id);
+      await NotificationService.saveTokenToDriver(id);
+      await NotificationService.requestNotificationPermission();
       _loadDriverData();
       _loadStatistics();
       _startHistorySubscription();

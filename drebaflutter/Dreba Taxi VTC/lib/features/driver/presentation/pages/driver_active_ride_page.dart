@@ -21,6 +21,8 @@ import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
+import '../../../../core/widgets/ride_chat_fab.dart';
+import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/widgets/ride_contact_card.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
@@ -56,6 +58,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   bool _isCancelling = false;
   Timer? _locationTimer;
   bool _isDisposed = false;
+  int _chatUnreadCount = 0;
+  bool _chatSheetOpen = false;
+  RideChatInAppListener? _chatListener;
 
   /// Points de la route pour la médiane (évite recalcul à chaque frame).
   List<LatLng>? _routePoints;
@@ -117,6 +122,16 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     _locationTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!_isDisposed) _updateDriverLocation();
     });
+    _chatListener = RideChatInAppListener(
+      firestore: _firestore,
+      bookingId: widget.bookingId,
+      ownRole: 'driver',
+      isChatOpen: () => _chatSheetOpen,
+      onUnreadChanged: (delta) {
+        if (!mounted) return;
+        setState(() => _chatUnreadCount += delta);
+      },
+    )..start();
   }
 
   @override
@@ -126,6 +141,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     _bookingSubscription = null;
     _locationTimer?.cancel();
     _locationTimer = null;
+    _chatListener?.dispose();
+    _chatListener = null;
     _driverPositionNotifier.dispose();
     super.dispose();
   }
@@ -410,6 +427,10 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             : 'Client');
 
     if (!mounted) return;
+    setState(() {
+      _chatSheetOpen = true;
+      _chatUnreadCount = 0;
+    });
     await showRideChatSheet(
       context: context,
       bookingId: widget.bookingId,
@@ -421,6 +442,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       ),
       counterpartName: counterpart,
     );
+    if (mounted) setState(() => _chatSheetOpen = false);
   }
 
   Future<void> _publishArrivalInRideChat() async {
@@ -800,11 +822,13 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             tooltip: 'SOS',
             onPressed: _onSOS,
           ),
-          IconButton(
-            icon:
-                Icon(Icons.chat_bubble_outline_rounded, color: appBarIconColor),
-            tooltip: 'Messagerie',
-            onPressed: _openRideChat,
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: RideChatButton(
+              onTap: _openRideChat,
+              unreadCount: _chatUnreadCount,
+              compact: true,
+            ),
           ),
           IconButton(
             icon: _isCancelling

@@ -247,9 +247,24 @@ class MatchingService {
         'batchMatchingSentAt': DateTime.now().toIso8601String(),
       });
 
-      // Les notifications seront envoyées par Cloud Functions
-      // qui écoute les changements de bookings
-      return topDrivers.length;
+      // Notifier explicitement les chauffeurs ciblés (push via Cloud Functions).
+      var notified = 0;
+      for (final match in topDrivers) {
+        try {
+          await _firestoreService.addDriverNotification(
+            driverId: match.driverId,
+            title: 'Nouvelle demande de course',
+            message: 'Une course proche de vous est disponible. Ouvrez l\'app pour accepter.',
+            bookingId: bookingId,
+            type: 'new_booking',
+          );
+          notified++;
+        } catch (e) {
+          debugPrint('Notification chauffeur ${match.driverId}: $e');
+        }
+      }
+
+      return notified > 0 ? notified : topDrivers.length;
     } catch (e) {
       debugPrint('Erreur batch matching: $e');
       return 0;

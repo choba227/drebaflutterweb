@@ -11,6 +11,129 @@ admin.initializeApp();
 const RADIUS_KM = 15; // Rayon par défaut pour trouver les chauffeurs
 const EARTH_RADIUS_KM = 6371;
 const DEFAULT_COUNTRY_CODE = '227';
+const FCM_ANDROID_CHANNEL = 'dreba_vtc_channel_v2';
+const FCM_ANDROID_SOUND = 'dreba_notification';
+
+const VTC_CRITICAL_TYPES = new Set(['new_booking']);
+
+const VTC_URGENT_TYPES = new Set([
+  'new_booking',
+  'ride_chat',
+  'driver_arrived',
+  'driver_en_route',
+  'ride_started',
+  'arrived_destination',
+  'booking_update',
+]);
+
+function fcmUrgencyForType(type) {
+  if (VTC_CRITICAL_TYPES.has(type)) return 'critical';
+  if (VTC_URGENT_TYPES.has(type)) return 'high';
+  return 'normal';
+}
+
+function fcmScreenForType(type, role) {
+  const t = String(type || '');
+  if (t === 'ride_chat') {
+    return role === 'driver' ? 'driver_active_ride' : 'client_active_ride';
+  }
+  if (t === 'new_booking') return 'driver_requests';
+  if (t === 'driver_arrived' || t === 'driver_en_route') {
+    return role === 'driver' ? 'driver_active_ride' : 'client_waiting';
+  }
+  if (t === 'ride_started' || t === 'arrived_destination') {
+    return role === 'driver' ? 'driver_active_ride' : 'client_active_ride';
+  }
+  if (t === 'booking_update') {
+    return role === 'driver' ? 'driver_active_ride' : 'client_active_ride';
+  }
+  if (t === 'recharge_update' || t === 'withdrawal_update') {
+    return role === 'driver' ? 'driver_history' : 'client_bookings';
+  }
+  return '';
+}
+
+function stringifyFcmData(extraData = {}) {
+  const out = {};
+  Object.entries(extraData).forEach(([key, value]) => {
+    if (value === undefined || value === null) return;
+    if (String(key).startsWith('_')) return;
+    out[String(key)] = String(value);
+  });
+  return out;
+}
+
+/**
+ * Payload push style grandes apps VTC : son custom, vibration, heads-up, TTL course.
+ */
+function buildVtcPushMessage({
+  token,
+  title,
+  body,
+  type = 'notification',
+  bookingId = '',
+  screen = '',
+  urgency,
+  role = '',
+  extraData = {},
+}) {
+  const normalizedType = String(type || 'notification');
+  const resolvedUrgency = urgency || fcmUrgencyForType(normalizedType);
+  const isCritical = resolvedUrgency === 'critical';
+  const isHigh = isCritical || resolvedUrgency === 'high';
+  const resolvedScreen = screen || fcmScreenForType(normalizedType, role);
+
+  const data = stringifyFcmData({
+    type: normalizedType,
+    bookingId,
+    screen: resolvedScreen,
+    title,
+    body,
+    click_action: 'FLUTTER_NOTIFICATION_CLICK',
+    urgency: resolvedUrgency,
+    ...extraData,
+  });
+
+  const androidNotification = {
+    channelId: FCM_ANDROID_CHANNEL,
+    sound: FCM_ANDROID_SOUND,
+    defaultSound: true,
+    defaultVibrateTimings: true,
+    visibility: 'public',
+    notificationPriority: isCritical ? 'PRIORITY_MAX' : 'PRIORITY_HIGH',
+    priority: isCritical ? 'max' : 'high',
+    ...(bookingId ? { tag: `dreba_${bookingId}` } : {}),
+  };
+
+  return {
+    token,
+    notification: { title, body },
+    data,
+    android: {
+      priority: 'high',
+      ttl: isCritical ? 45000 : (isHigh ? 600000 : 3600000),
+      ...(bookingId ? { collapseKey: `ride_${bookingId}` } : {}),
+      notification: androidNotification,
+    },
+    apns: {
+      headers: {
+        'apns-priority': isCritical || isHigh ? '10' : '5',
+      },
+      payload: {
+        aps: {
+          alert: { title, body },
+          sound: 'default',
+          badge: 1,
+          ...(isCritical || isHigh ? { 'interruption-level': 'time-sensitive' } : {}),
+        },
+      },
+    },
+  };
+}
+
+async function sendVtcPush(params) {
+  return admin.messaging().send(buildVtcPushMessage(params));
+}
 
 /**
  * Normalise un numéro de téléphone au format E.164 (+227XXXXXXXX).
@@ -348,22 +471,19 @@ exports.notifyDriversOnNewBooking = functions.firestore
       const title = 'Nouvelle demande';
       const body = `${pickupAddress} • ${Math.round(distance * 10) / 10} km`;
 
-      messages.push({
+      messages.push(buildVtcPushMessage({
         token: fcmToken,
-        notification: { title, body },
-        data: {
-          type: 'new_booking',
-          bookingId,
-          click_action: 'FLUTTER_NOTIFICATION_CLICK',
+        title,
+        body,
+        type: 'new_booking',
+        bookingId,
+        screen: 'driver_requests',
+        urgency: 'critical',
+        role: 'driver',
+        extraData: {
+          distanceKm: String(Math.round(distance * 10) / 10),
         },
-        android: {
-          priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel_v2' },
-        },
-        apns: {
-          payload: { aps: { sound: 'default' } },
-        },
-      });
+      }));
 
       notificationsToWrite.push({
         driverId,
@@ -433,24 +553,17 @@ async function sendClientBookingNotification(
   }
 
   try {
-    await admin.messaging().send({
+    await sendVtcPush({
       token,
-      notification: { title, body },
-      data: {
-        type: type || 'booking_update',
-        bookingId,
+      title,
+      body,
+      type: type || 'booking_update',
+      bookingId,
+      screen: screen || '',
+      role: 'client',
+      extraData: {
         status: String(after.status || ''),
         rideStatus: String(after.rideStatus || ''),
-        screen: screen || '',
-        title,
-        body,
-      },
-      android: {
-        priority: 'high',
-        notification: { channelId: 'dreba_vtc_channel_v2' },
-      },
-      apns: {
-        payload: { aps: { sound: 'default' } },
       },
     });
     console.log(`Sent client notification for booking ${bookingId}: ${title}`);
@@ -649,22 +762,19 @@ exports.notifyClientOnNotificationCreate = functions.firestore
     const body = String(data.message || data.body || 'Nouvelle notification');
     const type = String(data.type || 'booking_update');
     const bookingId = data.bookingId ? String(data.bookingId) : '';
+    const screen = fcmScreenForType(type, 'client') || (data.screen ? String(data.screen) : '');
 
     try {
-      await admin.messaging().send({
+      await sendVtcPush({
         token,
-        notification: { title, body },
-        data: {
-          type,
-          bookingId,
+        title,
+        body,
+        type,
+        bookingId,
+        screen,
+        role: 'client',
+        extraData: {
           notificationId: context.params.itemId,
-        },
-        android: {
-          priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel_v2' },
-        },
-        apns: {
-          payload: { aps: { sound: 'default' } },
         },
       });
 
@@ -702,22 +812,20 @@ exports.notifyDriverOnNotificationCreate = functions.firestore
     const body = String(data.message || data.body || 'Nouvelle notification');
     const type = String(data.type || 'new_booking');
     const bookingId = data.bookingId ? String(data.bookingId) : '';
+    const screen = fcmScreenForType(type, 'driver') || (data.screen ? String(data.screen) : '');
 
     try {
-      await admin.messaging().send({
+      await sendVtcPush({
         token,
-        notification: { title, body },
-        data: {
-          type,
-          bookingId,
+        title,
+        body,
+        type,
+        bookingId,
+        screen,
+        role: 'driver',
+        urgency: type === 'new_booking' ? 'critical' : undefined,
+        extraData: {
           notificationId: context.params.itemId,
-        },
-        android: {
-          priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel_v2' },
-        },
-        apns: {
-          payload: { aps: { sound: 'default' } },
         },
       });
 
@@ -787,20 +895,15 @@ exports.notifyClientOnRechargeUpdate = functions.firestore
     }
 
     try {
-      await admin.messaging().send({
+      await sendVtcPush({
         token,
-        notification: { title, body },
-        data: {
-          type: 'recharge_update',
+        title,
+        body,
+        type: 'recharge_update',
+        role: 'client',
+        extraData: {
           requestId,
           status: newStatus,
-        },
-        android: {
-          priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel_v2' },
-        },
-        apns: {
-          payload: { aps: { sound: 'default' } },
         },
       });
 
@@ -875,20 +978,15 @@ exports.notifyDriverOnRechargeUpdate = functions.firestore
     }
 
     try {
-      await admin.messaging().send({
+      await sendVtcPush({
         token,
-        notification: { title, body },
-        data: {
-          type: 'recharge_update',
+        title,
+        body,
+        type: 'recharge_update',
+        role: 'driver',
+        extraData: {
           requestId,
           status: newStatus,
-        },
-        android: {
-          priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel_v2' },
-        },
-        apns: {
-          payload: { aps: { sound: 'default' } },
         },
       });
 
@@ -950,45 +1048,23 @@ exports.notifyAdminOnNotificationCreate = functions.firestore
     const type = String(data.type || 'admin_notification');
     const priority = data.priority || 'medium';
 
-    // Construire le message selon la priorité
-    const notification = {
+    const adminUrgency =
+      priority === 'critical' ? 'critical' : (priority === 'high' ? 'high' : 'normal');
+
+    const messages = adminTokens.map((token) => buildVtcPushMessage({
+      token,
       title,
       body,
-    };
-
-    const messageData = {
       type,
-      notificationId: context.params.notificationId,
-      priority,
-    };
-
-    // Ajouter des données spécifiques selon le type
-    if (data.bookingId) messageData.bookingId = String(data.bookingId);
-    if (data.driverId) messageData.driverId = String(data.driverId);
-    if (data.clientId) messageData.clientId = String(data.clientId);
-    if (data.disputeId) messageData.disputeId = String(data.disputeId);
-    if (data.alertId) messageData.alertId = String(data.alertId);
-
-    // Envoyer à tous les admins
-    const messages = adminTokens.map(token => ({
-      token,
-      notification,
-      data: messageData,
-      android: {
-        priority: priority === 'high' || priority === 'critical' ? 'high' : 'normal',
-        notification: {
-          channelId: 'dreba_vtc_channel_v2',
-          sound: 'default',
-        },
-      },
-      apns: {
-        payload: {
-          aps: {
-            sound: 'default',
-            badge: 1,
-            priority: priority === 'critical' ? 10 : 5,
-          },
-        },
+      urgency: adminUrgency,
+      extraData: {
+        notificationId: context.params.notificationId,
+        priority,
+        ...(data.bookingId ? { bookingId: String(data.bookingId) } : {}),
+        ...(data.driverId ? { driverId: String(data.driverId) } : {}),
+        ...(data.clientId ? { clientId: String(data.clientId) } : {}),
+        ...(data.disputeId ? { disputeId: String(data.disputeId) } : {}),
+        ...(data.alertId ? { alertId: String(data.alertId) } : {}),
       },
     }));
 
@@ -1060,20 +1136,15 @@ exports.notifyDriverOnWithdrawalUpdate = functions.firestore
     }
 
     try {
-      await admin.messaging().send({
+      await sendVtcPush({
         token,
-        notification: { title, body },
-        data: {
-          type: 'withdrawal_update',
+        title,
+        body,
+        type: 'withdrawal_update',
+        role: 'driver',
+        extraData: {
           withdrawalId,
           status: newStatus,
-        },
-        android: {
-          priority: 'high',
-          notification: { channelId: 'dreba_vtc_channel_v2' },
-        },
-        apns: {
-          payload: { aps: { sound: 'default' } },
         },
       });
 

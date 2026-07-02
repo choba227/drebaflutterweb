@@ -1,22 +1,19 @@
-import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/utils/responsive_helper.dart';
 
 /// Clé pour marquer l'onboarding comme vu (nouveaux utilisateurs uniquement).
 const String _kOnboardingCompleted = 'onboarding_completed';
 
-const String _kOutboardingImage = 'assets/icons/outboarding.png';
-const String _kButtonAsset = 'assets/icons/onboarding_bouton1.png';
+const String _kOnboardingImage = 'assets/images/onboarding_dreba.png';
 
-/// Onboarding : écran hero (Outboarding) + catégories taxi.
+/// Onboarding unique — maquette « Déplacez-vous en toute sécurité avec Dreba ».
 class OnboardingPage extends StatefulWidget {
   const OnboardingPage({super.key});
 
@@ -25,82 +22,14 @@ class OnboardingPage extends StatefulWidget {
 }
 
 class _OnboardingPageState extends State<OnboardingPage> {
-  final PageController _pageController = PageController();
-  int _currentPage = 0;
-  bool _isCheckingConnectivity = false;
-  bool _isValidatingFinalStep = false;
-  bool? _hasConnectivity;
+  bool _isLoading = false;
   bool _permissionsRequested = false;
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
 
   Future<void> _completeOnboarding() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kOnboardingCompleted, true);
     if (!mounted) return;
     context.go('/welcome-choice');
-  }
-
-  void _onNext() {
-    if (_currentPage < 1) {
-      _pageController.nextPage(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
-    } else {
-      _validateFinalStepAndComplete();
-    }
-  }
-
-  Future<bool> _checkConnectivity() async {
-    if (mounted) {
-      setState(() => _isCheckingConnectivity = true);
-    }
-    try {
-      // 1) Vérifier d'abord si le périphérique a un réseau (wifi/mobile)
-      final list = await Connectivity().checkConnectivity();
-      final hasNetwork = list.isNotEmpty &&
-          list.any((r) =>
-              r != ConnectivityResult.none &&
-              r != ConnectivityResult.bluetooth);
-      // 2) Tester un accès HTTP (certains réseaux bloquent Google)
-      bool httpOk = false;
-      final urls = [
-        'https://clients3.google.com/generate_204',
-        'https://www.google.com/generate_204',
-      ];
-      for (final url in urls) {
-        try {
-          final response = await http
-              .get(Uri.parse(url))
-              .timeout(const Duration(seconds: 4));
-          if (response.statusCode == 204 ||
-              (response.statusCode >= 200 && response.statusCode < 400)) {
-            httpOk = true;
-            break;
-          }
-        } catch (_) {}
-      }
-      // Considérer connecté si HTTP OK, ou si le périphérique a du réseau (évite blocage en debug/firewall)
-      final connected = httpOk || hasNetwork;
-      if (mounted) {
-        setState(() => _hasConnectivity = connected);
-      }
-      return connected;
-    } catch (_) {
-      if (mounted) {
-        setState(() => _hasConnectivity = false);
-      }
-      return false;
-    } finally {
-      if (mounted) {
-        setState(() => _isCheckingConnectivity = false);
-      }
-    }
   }
 
   Future<void> _requestOnboardingPermissions() async {
@@ -110,7 +39,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final isAndroid =
         mounted && Theme.of(context).platform == TargetPlatform.android;
 
-    // S'assurer que le service notifications est prêt avant la demande
     await NotificationService.initialize(requestPermission: false);
 
     final locationStatus = await Permission.locationWhenInUse.request();
@@ -118,11 +46,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
       denied.add('localisation');
     }
 
-    // Petit délai pour éviter que la 2ᵉ boîte de dialogue soit bloquée (Android)
     await Future<void>.delayed(const Duration(milliseconds: 400));
 
-    // Sur Android 13+, permission_handler déclenche la boîte POST_NOTIFICATIONS.
-    // Sur iOS, Firebase Messaging gère la demande.
     if (isAndroid) {
       await Permission.notification.request();
     }
@@ -137,7 +62,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Autorisations ${denied.join(' et ')} refusées. Vous pourrez les activer plus tard dans les paramètres.',
+            'Autorisations ${denied.join(' et ')} refusées. '
+            'Vous pourrez les activer plus tard dans les paramètres.',
           ),
           backgroundColor: AppTheme.errorRed,
         ),
@@ -145,442 +71,194 @@ class _OnboardingPageState extends State<OnboardingPage> {
     }
   }
 
-  Future<void> _validateFinalStepAndComplete() async {
-    if (_isValidatingFinalStep || _isCheckingConnectivity) return;
-    if (mounted) {
-      setState(() => _isValidatingFinalStep = true);
-    }
-
-    final connected = await _checkConnectivity();
-    if (!connected && mounted) {
-      final continueAnyway = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            'Connexion non détectée',
-            style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
-          ),
-          content: Text(
-            'Nous n\'avons pas pu vérifier votre connexion Internet. '
-            'Vous pouvez réessayer ou continuer quand même (l\'app fonctionnera lorsque le réseau sera disponible).',
-            style: GoogleFonts.poppins(fontSize: 15),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Réessayer'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.primaryGreen,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Continuer quand même'),
-            ),
-          ],
-        ),
-      );
+  Future<void> _onContinue() async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      await _requestOnboardingPermissions();
       if (!mounted) return;
-      setState(() => _isValidatingFinalStep = false);
-      if (continueAnyway == true) {
-        await _requestOnboardingPermissions();
-        if (!mounted) return;
-        setState(() => _isValidatingFinalStep = false);
-        await _completeOnboarding();
-      }
-      return;
+      await _completeOnboarding();
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
-
-    await _requestOnboardingPermissions();
-    if (!mounted) return;
-    setState(() => _isValidatingFinalStep = false);
-    await _completeOnboarding();
-  }
-
-  Future<void> _retryConnectivity() async {
-    final connected = await _checkConnectivity();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          connected
-              ? 'Connexion rétablie. Vous pouvez continuer.'
-              : 'Toujours hors ligne. Réessayez dans un instant.',
-        ),
-        backgroundColor: connected ? AppTheme.primaryGreen : AppTheme.errorRed,
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    const double designWidth = 393;
-    final scaleW = size.width / designWidth;
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final vp = ResponsiveHelper.verticalPadding(context);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    const horizontalMargin = 24.0;
+    final buttonHeight = (size.width - horizontalMargin * 2) * 0.155;
+    final buttonBottom = bottomInset + 12;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFBC02D),
-      body: SafeArea(
-        child: Stack(
-          children: [
-            PageView(
-              controller: _pageController,
-              onPageChanged: (i) {
-                setState(() => _currentPage = i);
-                if (i == 1 && _hasConnectivity == null && !_isCheckingConnectivity) {
-                  _checkConnectivity();
-                }
-              },
-              children: const [
-                _OnboardingHeroSlide(imagePath: _kOutboardingImage),
-                _OnboardingCategoriesSlide(),
-              ],
-            ),
-            // Ignorer (Skip) — coin supérieur droit
-            Positioned(
-              top: vp * 2,
-              right: hp * 1.5,
-              child: TextButton(
-                onPressed: _currentPage == 1
-                    ? _validateFinalStepAndComplete
-                    : _completeOnboarding,
-                child: Text(
-                  'Ignorer',
-                  style: GoogleFonts.inter(
-                    fontSize: ResponsiveHelper.bodyFontSize(context) + 2,
-                    fontWeight: FontWeight.w500,
-                    color: AppTheme.grey700,
-                  ),
-                ),
-              ),
-            ),
-            if (_currentPage == 1)
-              Positioned(
-                left: hp * 1.5,
-                right: hp * 1.5,
-                bottom: 192,
-                child: _buildConnectivityCard(),
-              ),
-            // Bouton PNG cliquable — bas centre
-            Positioned(
-              left: (size.width - 86 * scaleW) / 2,
-              bottom: 80,
-              child: GestureDetector(
-                onTap: (_isValidatingFinalStep || _isCheckingConnectivity)
-                    ? null
-                    : _onNext,
-                behavior: HitTestBehavior.opaque,
-                child: SizedBox(
-                  width: 86 * scaleW,
-                  height: 86 * scaleW,
-                  child: Image.asset(
-                    _kButtonAsset,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => _buildFallbackButton(),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildConnectivityCard() {
-    final isOffline = _hasConnectivity == false;
-    final isOnline = _hasConnectivity == true;
-    final cardColor = isOffline
-        ? const Color(0xFFFFF1F0)
-        : isOnline
-            ? const Color(0xFFF2FBF4)
-            : AppTheme.grey100;
-    final borderColor = isOffline
-        ? AppTheme.errorRed.withOpacity(0.3)
-        : isOnline
-            ? AppTheme.primaryGreen.withOpacity(0.3)
-            : AppTheme.grey300;
-    final iconColor = isOffline
-        ? AppTheme.errorRed
-        : isOnline
-            ? AppTheme.primaryGreen
-            : AppTheme.grey600;
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: Colors.white,
+      body: Stack(
+        fit: StackFit.expand,
         children: [
-          Row(
-            children: [
-              if (_isCheckingConnectivity)
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: iconColor,
-                  ),
-                )
-              else
-                Icon(
-                  isOffline ? Icons.wifi_off_rounded : Icons.wifi_rounded,
-                  size: 18,
-                  color: iconColor,
-                ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _isCheckingConnectivity
-                      ? 'Vérification de la connexion...'
-                      : isOffline
-                          ? 'Connexion Internet indisponible'
-                          : isOnline
-                              ? 'Connexion détectée'
-                              : 'Vérification réseau',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
+          Positioned.fill(
+            child: Image.asset(
+              _kOnboardingImage,
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+              errorBuilder: (_, __, ___) => _OnboardingFallback(
+                onContinue: _isLoading ? null : _onContinue,
+              ),
+            ),
+          ),
+          Positioned(
+            left: horizontalMargin,
+            right: horizontalMargin,
+            bottom: buttonBottom,
+            height: buttonHeight.clamp(52.0, 64.0),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _isLoading ? null : _onContinue,
+                borderRadius: BorderRadius.circular(18),
+                child: Center(
+                  child: _isLoading
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: AppTheme.primaryBlack,
+                          ),
+                        )
+                      : const SizedBox.expand(),
                 ),
               ),
-              if (isOffline)
-                TextButton(
-                  onPressed:
-                      _isCheckingConnectivity ? null : _retryConnectivity,
-                  style: TextButton.styleFrom(
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                  ),
-                  child: Text(
-                    'Réessayer',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.errorRed,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'En continuant, l\'app demandera les autorisations localisation et notifications.',
-            style: GoogleFonts.inter(
-              fontSize: 12,
-              color: AppTheme.grey600,
-              height: 1.25,
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildFallbackButton() {
-    return Container(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: AppTheme.accentYellow,
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.accentYellow.withOpacity(0.5),
-            blurRadius: 12,
-            spreadRadius: 2,
-          ),
-        ],
-      ),
-      child: Icon(
-        Icons.arrow_forward_rounded,
-        color: Theme.of(context).colorScheme.onSurface,
-        size: 36,
       ),
     );
   }
 }
 
-/// Slide expliquant les catégories Simple, Standard, VIP.
-class _OnboardingCategoriesSlide extends StatelessWidget {
-  const _OnboardingCategoriesSlide();
+/// Repli si l'image maquette est absente — même structure texte / illustration / CTA.
+class _OnboardingFallback extends StatelessWidget {
+  const _OnboardingFallback({this.onContinue});
+
+  final VoidCallback? onContinue;
+
+  static const Color _drebaYellow = Color(0xFFF5B800);
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    const double designWidth = 393;
-    final scaleW = size.width / designWidth;
-    final titleSize = (22 * scaleW).clamp(18.0, 26.0);
-    final bodySize = (14 * scaleW).clamp(12.0, 16.0);
+    final width = MediaQuery.sizeOf(context).width;
+    final horizontal = width > 440 ? (width - 440) / 2 + 28 : 28.0;
 
     return ColoredBox(
       color: Colors.white,
-      child: SingleChildScrollView(
-      padding: EdgeInsets.symmetric(
-        horizontal: 28 * scaleW,
-        vertical: 48,
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 48),
-          Text(
-            'Choisissez votre taxi',
-            style: GoogleFonts.inter(
-              fontSize: titleSize,
-              fontWeight: FontWeight.w700,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Trois catégories pour s\'adapter à vos besoins',
-            style: GoogleFonts.inter(
-              fontSize: bodySize,
-              fontWeight: FontWeight.w400,
-              color: AppTheme.grey600,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 32),
-          _CategoryRow(
-            imagePath: 'assets/icons/SIMPLE.png',
-            title: 'Simple',
-            desc: 'Prix attractif, idéal pour vos trajets quotidiens.',
-            color: AppTheme.grey700,
-          ),
-          const SizedBox(height: 16),
-          _CategoryRow(
-            imagePath: 'assets/icons/STANDARD.png',
-            title: 'Standard',
-            desc: 'Confort et qualité au meilleur rapport prix.',
-            color: AppTheme.primaryOrange,
-          ),
-          const SizedBox(height: 16),
-          _CategoryRow(
-            imagePath: 'assets/icons/VIP.png',
-            title: 'VIP',
-            desc: 'Véhicules premium et chauffeurs expérimentés.',
-            color: AppTheme.accentGold,
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'Le prix s\'affiche avant validation.',
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: AppTheme.grey500,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    ),
-    );
-  }
-}
-
-class _CategoryRow extends StatelessWidget {
-  final String imagePath;
-  final String title;
-  final String desc;
-  final Color color;
-
-  const _CategoryRow({
-    required this.imagePath,
-    required this.title,
-    required this.desc,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 48,
-            height: 48,
-            child: Image.asset(
-              imagePath,
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => Icon(
-                Icons.directions_car,
-                color: color,
-                size: 36,
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
+          SizedBox(height: MediaQuery.paddingOf(context).top + 24),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontal),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
-                  style: GoogleFonts.inter(
-                    fontSize: 16,
+                  'Déplacez-vous',
+                  style: GoogleFonts.poppins(
+                    fontSize: 34,
                     fontWeight: FontWeight.w700,
-                    color: Theme.of(context).colorScheme.onSurface,
+                    height: 1.15,
+                    color: AppTheme.primaryBlack,
                   ),
                 ),
-                const SizedBox(height: 4),
                 Text(
-                  desc,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
+                  'en toute sécurité',
+                  style: GoogleFonts.poppins(
+                    fontSize: 34,
+                    fontWeight: FontWeight.w700,
+                    height: 1.15,
+                    color: AppTheme.primaryBlack,
+                  ),
+                ),
+                RichText(
+                  text: TextSpan(
+                    style: GoogleFonts.poppins(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                      color: AppTheme.primaryBlack,
+                    ),
+                    children: const [
+                      TextSpan(text: 'avec '),
+                      TextSpan(
+                        text: 'Dreba',
+                        style: TextStyle(color: _drebaYellow),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Réservez un taxi en quelques secondes et arrivez à '
+                  'destination en toute tranquilité.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w400,
+                    height: 1.45,
                     color: AppTheme.grey600,
                   ),
                 ),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Écran hero plein écran (remplace les anciens onboarding 1 et 2).
-class _OnboardingHeroSlide extends StatelessWidget {
-  final String imagePath;
-
-  const _OnboardingHeroSlide({required this.imagePath});
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: const Color(0xFFFBC02D),
-      child: SizedBox.expand(
-        child: Image.asset(
-          imagePath,
-          fit: BoxFit.cover,
-          alignment: Alignment.topCenter,
-          errorBuilder: (_, __, ___) => const Center(
-            child: Icon(
-              Icons.image_not_supported,
-              size: 48,
-              color: AppTheme.grey700,
+          const Spacer(),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(4, (index) {
+              final active = index == 0;
+              return Container(
+                width: active ? 10 : 8,
+                height: active ? 10 : 8,
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: active ? _drebaYellow : AppTheme.grey300,
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 28),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontal,
+              0,
+              horizontal,
+              MediaQuery.paddingOf(context).bottom + 20,
+            ),
+            child: SizedBox(
+              height: 56,
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: onContinue,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _drebaYellow,
+                  foregroundColor: AppTheme.primaryBlack,
+                  elevation: 0,
+                  shadowColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                ),
+                child: Text(
+                  'Continuer',
+                  style: GoogleFonts.poppins(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

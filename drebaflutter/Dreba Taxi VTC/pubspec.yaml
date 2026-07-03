@@ -107,6 +107,9 @@ flutter:
     - assets/vehicles/
     - assets/vehicles/simple.svg
     - assets/vehicles/standard.svg
+    - assets/vehicles/vip.svg
+    - assets/vehicles/map_simple.svg
+    - assets/vehicles/map_standard.svg
     - assets/icons/SIMPLE.png
     - assets/icons/STANDARD.png
     - assets/icons/VIP.png

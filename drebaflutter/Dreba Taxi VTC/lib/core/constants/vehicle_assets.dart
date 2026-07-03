@@ -10,8 +10,11 @@ class VehicleAssets {
   /// Active le kit vectoriel Figma pour les types listés dans [figmaSvgTypes].
   static const bool useFigmaVectorKit = true;
 
-  /// Types avec export SVG déjà déposé (VIP : PNG legacy en attendant).
-  static const Set<String> figmaSvgTypes = {'simple', 'standard'};
+  /// Types avec export SVG Figma déposé dans [kVehiclesFolder].
+  static const Set<String> figmaSvgTypes = {'simple', 'standard', 'vip'};
+
+  /// Marqueurs carte : `map_simple.svg` (simple + vip), `map_standard.svg`.
+  static const Set<String> figmaMapSvgTypes = {'simple', 'standard', 'vip'};
 
   static const Set<String> _knownTypes = {'SIMPLE', 'STANDARD', 'VIP'};
 
@@ -29,6 +32,18 @@ class VehicleAssets {
       return '$kVehiclesFolder/$key.svg';
     }
     return '$kLegacyIconsFolder/$type.png';
+  }
+
+  /// Icône carte Google Maps (orientation nord = haut du bitmap).
+  static String mapMarkerPath(String? serviceType) {
+    final type = normalizeType(serviceType);
+    if (useFigmaVectorKit && figmaMapSvgTypes.contains(type.toLowerCase())) {
+      if (type == 'STANDARD') {
+        return '$kVehiclesFolder/map_standard.svg';
+      }
+      return '$kVehiclesFolder/map_simple.svg';
+    }
+    return illustrationPath(serviceType);
   }
 
   static bool isSvgPath(String path) => path.toLowerCase().endsWith('.svg');

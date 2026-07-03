@@ -1,19 +1,20 @@
-import '../constants/vehicle_assets.dart';
-
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+
+import '../constants/vehicle_assets.dart';
 
 /// Helper pour obtenir l'icône appropriée selon le type de service du chauffeur.
 ///
-/// **Spec icônes carte (client) :**
-/// - Marqueur taxi style Uber généré en mémoire (plus d'icônes PNG chauffeur sur la carte)
-/// - Taille cohérente et ancre centrée pour rotation/animation fluides
+/// **Spec icônes carte :**
+/// - Marqueurs SVG Figma (`map_simple.svg`, `map_standard.svg`) rasterisés en PNG
+/// - Orientation nord = haut du bitmap ; rotation carte via [Marker.rotation]
 class DriverIconHelper {
-  /// Taille d'affichage des marqueurs voiture sur la carte (cohérente avec pins A/B).
-  static const double mapMarkerSize = 48.0;
-  static const double mapMarkerImageSize = 48.0;
+  /// Hauteur d'affichage des marqueurs voiture sur la carte.
+  static const double mapMarkerPrimarySize = 48.0;
 
   static final Map<String, BitmapDescriptor> _mapIconCache = {};
 
@@ -42,65 +43,67 @@ class DriverIconHelper {
     return _mapIconCache[_normalizeType(serviceType)];
   }
 
-  static Color _colorForType(String type) {
+  static double _devicePixelRatio() {
+    final views = ui.PlatformDispatcher.instance.views;
+    if (views.isEmpty) return 2.0;
+    return views.first.devicePixelRatio;
+  }
+
+  static Size _renderSizeForType(String type) {
+    const h = mapMarkerPrimarySize;
     switch (type) {
-      case 'VIP':
-        return const Color(0xFF111111);
       case 'STANDARD':
-        return const Color(0xFFF59E0B);
+        return Size(h * (141 / 259), h);
+      case 'VIP':
       case 'SIMPLE':
       default:
-        return const Color(0xFF2F2F2F);
+        return Size(h * (101 / 256), h);
     }
   }
 
-  static Future<BitmapDescriptor> _buildUberTaxiMarker(Color color) async {
-    const size = 48.0;
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    const center = Offset(size / 2, size / 2);
-    const radius = 15.0;
+  static Future<BitmapDescriptor> _buildMapMarkerFromSvg(String type) async {
+    final assetPath = VehicleAssets.mapMarkerPath(type);
+    final size = _renderSizeForType(type);
+    final dpr = _devicePixelRatio();
+    final outW = (size.width * dpr).ceil();
+    final outH = (size.height * dpr).ceil();
 
-    final shadowPaint = Paint()
-      ..color = Colors.black.withOpacity(0.12)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
-    canvas.drawCircle(center.translate(0, 1), radius, shadowPaint);
+    try {
+      final pictureInfo = await vg.loadPicture(SvgAssetLoader(assetPath), null);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.scale(dpr);
 
-    final fillPaint = Paint()..color = color;
-    final borderPaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
+      if (type == 'STANDARD') {
+        // Export Figma horizontal : capot vers la droite → pivoter vers le nord.
+        canvas.translate(size.width / 2, size.height / 2);
+        canvas.rotate(-math.pi / 2);
+        final scale = size.height / pictureInfo.size.width;
+        canvas.scale(scale);
+        canvas.translate(
+          -pictureInfo.size.width / 2,
+          -pictureInfo.size.height / 2,
+        );
+        canvas.drawPicture(pictureInfo.picture);
+      } else {
+        final scaleX = size.width / pictureInfo.size.width;
+        final scaleY = size.height / pictureInfo.size.height;
+        canvas.scale(scaleX, scaleY);
+        canvas.drawPicture(pictureInfo.picture);
+      }
 
-    canvas.drawCircle(center, radius - 0.5, fillPaint);
-    canvas.drawCircle(center, radius - 0.5, borderPaint);
-
-    final iconPainter = TextPainter(
-      textDirection: TextDirection.ltr,
-      text: TextSpan(
-        text: String.fromCharCode(Icons.local_taxi_rounded.codePoint),
-        style: TextStyle(
-          fontSize: 20,
-          fontFamily: Icons.local_taxi_rounded.fontFamily,
-          package: Icons.local_taxi_rounded.fontPackage,
-          color: Colors.white,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    )..layout();
-    iconPainter.paint(
-      canvas,
-      Offset(center.dx - iconPainter.width / 2, center.dy - iconPainter.height / 2),
-    );
-
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(size.toInt(), size.toInt());
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    final bytes = byteData?.buffer.asUint8List();
-    if (bytes == null || bytes.isEmpty) {
-      return BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(outW, outH);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      final bytes = byteData?.buffer.asUint8List();
+      if (bytes != null && bytes.isNotEmpty) {
+        return BitmapDescriptor.bytes(bytes);
+      }
+    } catch (_) {
+      // Fallback ci-dessous.
     }
-    return BitmapDescriptor.bytes(bytes);
+
+    return BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
   }
 
   /// Retourne l'icône Google Maps (avec cache).
@@ -109,7 +112,7 @@ class DriverIconHelper {
     final cached = _mapIconCache[type];
     if (cached != null) return cached;
 
-    final icon = await _buildUberTaxiMarker(_colorForType(type));
+    final icon = await _buildMapMarkerFromSvg(type);
     _mapIconCache[type] = icon;
     return icon;
   }

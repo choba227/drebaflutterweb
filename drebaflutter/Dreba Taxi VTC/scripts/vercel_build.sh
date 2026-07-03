@@ -50,13 +50,20 @@ _add_define FIREBASE_WEB_STORAGE_BUCKET
 _add_define FIREBASE_WEB_AUTH_DOMAIN
 _add_define FIREBASE_WEB_MEASUREMENT_ID
 _add_define SENTRY_DSN
-# Clé Maps dédiée (2e entrée api_key dans android/app/google-services.json) — PAS la clé Firebase Web.
+# Clé Maps dédiée — PAS une clé Firebase (Bavv = Android, D0Fv = Web).
 _DEFAULT_MAPS_KEY="AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU"
-if [ -n "${GOOGLE_MAPS_API_KEY:-}" ] && [ -n "${FIREBASE_WEB_API_KEY:-}" ]; then
-  if [ "${GOOGLE_MAPS_API_KEY}" = "${FIREBASE_WEB_API_KEY}" ]; then
-    echo ">> ERREUR CONFIG: GOOGLE_MAPS_API_KEY = FIREBASE_WEB_API_KEY sur Vercel."
-    echo ">> La clé Firebase (AIzaSyBavv...) ne sert pas à Maps JavaScript."
-    echo ">> Correction auto: utilisation de la clé Maps Android (${_DEFAULT_MAPS_KEY:0:12}...)."
+_is_firebase_maps_key() {
+  case "$1" in
+    AIzaSyBavv*|AIzaSyD0Fv*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+if [ -n "${GOOGLE_MAPS_API_KEY:-}" ]; then
+  if _is_firebase_maps_key "${GOOGLE_MAPS_API_KEY}"; then
+    echo ">> GOOGLE_MAPS_API_KEY ressemble à une clé Firebase — correction auto."
+    export GOOGLE_MAPS_API_KEY="$_DEFAULT_MAPS_KEY"
+  elif [ -n "${FIREBASE_WEB_API_KEY:-}" ] && [ "${GOOGLE_MAPS_API_KEY}" = "${FIREBASE_WEB_API_KEY}" ]; then
+    echo ">> GOOGLE_MAPS_API_KEY = FIREBASE_WEB_API_KEY — correction auto."
     export GOOGLE_MAPS_API_KEY="$_DEFAULT_MAPS_KEY"
   fi
 fi
@@ -67,12 +74,25 @@ fi
 _add_define GOOGLE_MAPS_API_KEY
 
 if [ -f web/index.html ]; then
-  echo ">> Injection clé Google Maps dans web/index.html"
-  sed -i "s|key=[A-Za-z0-9_-]*|key=${GOOGLE_MAPS_API_KEY}|g" web/index.html || true
+  echo ">> Injection clé Google Maps dans web/index.html (${GOOGLE_MAPS_API_KEY:0:12}...)"
+  sed -i "s|__GOOGLE_MAPS_API_KEY__|${GOOGLE_MAPS_API_KEY}|g" web/index.html || true
 fi
 
 echo ">> flutter build web --release --base-href /"
 flutter build web --release --base-href / "${DART_DEFINES[@]}"
+
+# Vérifier que la clé Maps injectée n'est pas une clé Firebase
+if [ -f build/web/index.html ]; then
+  if grep -q '__GOOGLE_MAPS_API_KEY__' build/web/index.html; then
+    echo ">> ERREUR: placeholder Maps non remplacé dans build/web/index.html"
+    sed -i "s|__GOOGLE_MAPS_API_KEY__|${GOOGLE_MAPS_API_KEY}|g" build/web/index.html || true
+  fi
+  if grep -q 'AIzaSyBavv' build/web/index.html || grep -q 'AIzaSyD0Fv' build/web/index.html; then
+    echo ">> ERREUR: clé Firebase détectée dans Maps — correction build/web/index.html"
+    sed -i "s|AIzaSyBavv[^\"&]*|${GOOGLE_MAPS_API_KEY}|g" build/web/index.html || true
+    sed -i "s|AIzaSyD0Fv[^\"&]*|${GOOGLE_MAPS_API_KEY}|g" build/web/index.html || true
+  fi
+fi
 
 # PWA : URL de démarrage à la racine (pas /app/ Firebase)
 if [ -f build/web/manifest.json ]; then

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -154,7 +155,9 @@ class AppRouter {
       }
       // Si on demande /welcome et qu'une session existe → dashboard direct
       // (pas de verrou biométrique au démarrage : uniquement après déconnexion manuelle)
-      if (state.matchedLocation == '/welcome') {
+      // Sur web : ne pas bloquer le splash avec des appels Firestore (session).
+      // La navigation se fait au tap sur WelcomePage.
+      if (state.matchedLocation == '/welcome' && !kIsWeb) {
         final hasClient = await SessionService.hasClientSession();
         final clientPhone = await SessionService.getClientPhoneE164();
         final driverId = await SessionService.getDriverId();

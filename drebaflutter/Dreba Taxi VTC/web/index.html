@@ -23,25 +23,8 @@
   <meta name="twitter:description" content="Réservation de taxis et VTC au Niger."/>
   <meta name="twitter:image" content="icons/Icon-512.png"/>
 
-  <!-- Google Maps JavaScript API — clé injectée au build (GOOGLE_MAPS_API_KEY) -->
-  <script>
-    window.drebaMapsReady = false;
-    window.drebaMapsLoadError = null;
-    function drebaOnGoogleMapsReady() {
-      window.drebaMapsReady = true;
-      window.dispatchEvent(new Event('dreba-maps-ready'));
-    }
-    function drebaOnGoogleMapsError() {
-      window.drebaMapsLoadError = 'Google Maps API refusée (clé ou domaine).';
-      window.dispatchEvent(new Event('dreba-maps-error'));
-    }
-  </script>
-  <script
-    async
-    defer
-    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU&libraries=places,geometry&callback=drebaOnGoogleMapsReady"
-    onerror="drebaOnGoogleMapsError()">
-  </script>
+  <!-- Google Maps JavaScript API — placeholder remplacé au build Vercel -->
+  <script async defer src="https://maps.googleapis.com/maps/api/js?key=__GOOGLE_MAPS_API_KEY__&libraries=places,geometry&loading=async"></script>
 
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -49,42 +32,9 @@
 
   <title>Dréba VTC - Taxi et VTC au Niger</title>
   <link rel="manifest" href="manifest.json">
-
-  <style>
-    #dreba-boot {
-      position: fixed;
-      inset: 0;
-      z-index: 99998;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background: #FEC400;
-      font-family: system-ui, sans-serif;
-      transition: opacity 0.4s ease;
-    }
-    #dreba-boot.hide { opacity: 0; pointer-events: none; }
-    #dreba-boot h1 { margin: 0 0 8px; font-size: 2rem; color: #fff; letter-spacing: 0.15em; }
-    #dreba-boot p { margin: 0; color: rgba(255,255,255,0.9); font-size: 0.95rem; }
-  </style>
 </head>
 <body>
-  <div id="dreba-boot" aria-live="polite">
-    <h1>DRÉBA</h1>
-    <p>Chargement de l'application…</p>
-  </div>
-
   <div id="recaptcha-container" style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:99999;"></div>
-  <script>
-    function drebaHideBoot() {
-      var el = document.getElementById('dreba-boot');
-      if (!el || el.classList.contains('hide')) return;
-      el.classList.add('hide');
-      setTimeout(function () { el.remove(); }, 500);
-    }
-    window.addEventListener('flutter-first-frame', drebaHideBoot);
-    setTimeout(drebaHideBoot, 25000);
-  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

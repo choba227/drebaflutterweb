@@ -25,7 +25,6 @@ class _WelcomePageState extends State<WelcomePage>
   bool _showTouchHint = false;
   bool _isNavigating = false;
   Timer? _hintTimer;
-  Timer? _webAutoContinueTimer;
 
   @override
   void initState() {
@@ -35,20 +34,13 @@ class _WelcomePageState extends State<WelcomePage>
       duration: const Duration(milliseconds: 3000),
     )..repeat();
     _hintTimer = Timer(const Duration(seconds: 3), () {
-      if (!mounted) return;
-      setState(() => _showTouchHint = true);
-      if (kIsWeb) {
-        _webAutoContinueTimer = Timer(const Duration(seconds: 5), () {
-          if (mounted && !_isNavigating) _goToNext(context);
-        });
-      }
+      if (mounted) setState(() => _showTouchHint = true);
     });
   }
 
   @override
   void dispose() {
     _hintTimer?.cancel();
-    _webAutoContinueTimer?.cancel();
     _waveController.dispose();
     super.dispose();
   }
@@ -56,15 +48,18 @@ class _WelcomePageState extends State<WelcomePage>
   Future<void> _goToNext(BuildContext context) async {
     if (_isNavigating) return;
     _isNavigating = true;
-    _webAutoContinueTimer?.cancel();
     try {
-      final completed = await hasCompletedOnboarding();
+      final completed = await hasCompletedOnboarding()
+          .timeout(const Duration(seconds: 3), onTimeout: () => false);
       if (!context.mounted) return;
       if (completed) {
         context.go('/welcome-choice');
       } else {
         context.go('/onboarding');
       }
+    } catch (_) {
+      if (!context.mounted) return;
+      context.go('/onboarding');
     } finally {
       _isNavigating = false;
     }
@@ -83,55 +78,36 @@ class _WelcomePageState extends State<WelcomePage>
             Positioned(
               left: 24,
               right: 24,
-              bottom: kIsWeb ? 120 : 80,
+              bottom: 80,
               child: AnimatedOpacity(
                 opacity: _showTouchHint ? 1.0 : 0.0,
                 duration: const Duration(milliseconds: 500),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      kIsWeb
-                          ? 'Cliquez pour continuer'
-                          : 'Touchez l\'écran pour continuer',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.poppins(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                    if (kIsWeb) ...[
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed:
-                            _isNavigating ? null : () => _goToNext(context),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: _bgColor,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 32,
-                            vertical: 14,
-                          ),
-                        ),
-                        child: Text(
-                          'Continuer',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                child: Text(
+                  'Touchez l\'écran pour continuer',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.poppins(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ),
           Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _goToNext(context),
-              child: const SizedBox.expand(),
+            child: Material(
+              color: Colors.transparent,
+              child: kIsWeb
+                  ? Listener(
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: (_) => _goToNext(context),
+                      child: const SizedBox.expand(),
+                    )
+                  : InkWell(
+                      onTap: () => _goToNext(context),
+                      splashColor: Colors.transparent,
+                      highlightColor: Colors.transparent,
+                      child: const SizedBox.expand(),
+                    ),
             ),
           ),
         ],
@@ -150,14 +126,11 @@ class _WelcomePageState extends State<WelcomePage>
   /// Animation fluide comme l'eau : ondulation douce et continue.
   Widget _buildLogo(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    // Dimensions du logo : 280.86 x 202 (spec Android/iOS)
-    // Adaptation responsive : on scale si écran petit
     const designWidth = 393.0;
     const designHeight = 852.0;
     const logoWidth = 280.86;
     const logoHeight = 202.0;
-    const centerYOffset =
-        -71.0; // iOS spec : logo légèrement au-dessus du centre
+    const centerYOffset = -71.0;
 
     final scaleW = size.width / designWidth;
     final scaleH = size.height / designHeight;
@@ -172,7 +145,6 @@ class _WelcomePageState extends State<WelcomePage>
         child: AnimatedBuilder(
           animation: _waveController,
           builder: (context, child) {
-            // Ondulation fluide type eau : sin + cos pour mouvement organique
             final t = _waveController.value * 2 * math.pi;
             final floatY = math.sin(t) * 4;
             final scaleWave = 1.0 + math.sin(t * 0.7) * 0.02;
@@ -181,9 +153,9 @@ class _WelcomePageState extends State<WelcomePage>
               child: Transform.scale(
                 scale: scaleWave,
                 child: child,
-                ),
-              );
-            },
+              ),
+            );
+          },
           child: Image.asset(
             _logoPath,
             width: w,
@@ -207,7 +179,7 @@ class _WelcomePageState extends State<WelcomePage>
             fontSize: 32,
             fontWeight: FontWeight.w800,
             letterSpacing: 4,
-                  color: Colors.white,
+            color: Colors.white,
           ),
         ),
       ),

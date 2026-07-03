@@ -239,6 +239,15 @@ class AccountIdentityService {
     }
   }
 
+  /// Abandon d'inscription OAuth : supprime le brouillon si le numéro n'a pas été renseigné.
+  Future<void> abandonPlaceholderOAuthSignupIfNeeded({
+    required String firebaseUid,
+    String? phone8,
+  }) async {
+    if (phone8 != null && phone8.length == 8 && phone8 != '00000000') return;
+    await cleanupAbandonedPlaceholderClientsForUid(firebaseUid);
+  }
+
   /// Résout le client à partir de la session locale (répare les IDs obsolètes).
   Future<Client?> resolveClientFromSession({
     String? clientId,

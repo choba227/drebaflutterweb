@@ -408,74 +408,6 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
     }
   }
 
-  Future<({String firstName, String lastName})?> _showDriverSmsSignupDialog(String phoneInput) async {
-    final fnController = TextEditingController();
-    final lnController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    final result = await showDialog<({String firstName, String lastName})>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          'Créer votre compte chauffeur',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-        ),
-        content: SingleChildScrollView(
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Numéro vérifié : ${_authService.phoneToE164(phoneInput)}',
-                  style: GoogleFonts.poppins(fontSize: 13, color: AppTheme.grey600),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: fnController,
-                  decoration: const InputDecoration(labelText: 'Prénom'),
-                  textCapitalization: TextCapitalization.words,
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Requis' : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: lnController,
-                  decoration: const InputDecoration(labelText: 'Nom'),
-                  textCapitalization: TextCapitalization.words,
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Requis' : null,
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, null),
-            child: Text('Annuler', style: GoogleFonts.poppins(color: AppTheme.grey600)),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(ctx, (
-                  firstName: fnController.text.trim(),
-                  lastName: lnController.text.trim(),
-                ));
-              }
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: _ctaColor,
-              foregroundColor: AppTheme.primaryBlack,
-            ),
-            child: Text('Créer mon compte', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-          ),
-        ],
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      ),
-    );
-    return result;
-  }
-
   Future<void> _handleLoginWithGoogle() async {
     setState(() => _isLoading = true);
     try {
@@ -653,7 +585,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                         Text(
                           isWelcome
                               ? 'Recevez des courses, gérez vos gains et votre véhicule'
-                              : 'Entrez votre code PIN pour accéder à votre espace',
+                              : 'Entrez votre mot de passe pour accéder à votre espace',
                           style: GoogleFonts.poppins(
                             fontSize: ResponsiveHelper.bodyFontSize(context),
                             color: secondaryColor,

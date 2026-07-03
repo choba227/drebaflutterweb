@@ -943,65 +943,103 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 }
 
                 try {
-                  final clientPhone = await SessionService.getClientPhoneE164();
-                  if (clientPhone == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(l10n.sessionNotFound),
-                        backgroundColor: AppTheme.errorRed,
-                      ),
-                    );
-                    return;
-                  }
-
                   final auth = FirebaseAuthService();
                   final identity = AccountIdentityService();
-                  final sessionClientId = await SessionService.getClientId();
-
-                  final doc = await identity.findClientDoc(
-                    clientId: sessionClientId,
-                    phone: clientPhone,
-                  );
-
-                  if (doc == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(l10n.accountNotFound),
-                        backgroundColor: AppTheme.errorRed,
-                      ),
-                    );
-                    return;
-                  }
-
-                  final data = doc.data() ?? {};
-                  final docRef = doc.reference;
-                  final storedPinHash = data['pinHash'] as String?;
-
-                  // Vérifier l’ancien PIN
-                  final oldHash = auth.hashPin(oldPin);
-                  if (storedPinHash == null || storedPinHash != oldHash) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(l10n.oldPinIncorrect),
-                        backgroundColor: AppTheme.errorRed,
-                      ),
-                    );
-                    return;
-                  }
-
-                  // Mettre à jour avec le nouveau PIN
-                  final newHash = auth.hashPin(newPin);
-                  await docRef.update({
-                    'pinHash': newHash,
-                    'updatedAt': FieldValue.serverTimestamp(),
-                  });
-
                   final bio = BiometricAuthService();
-                  final phone8 = auth.normalizePhone(clientPhone);
-                  await bio.refreshClientPasswordIfStored(
-                    phone: phone8,
-                    password: newPin,
-                  );
+                  final oldHash = auth.hashPin(oldPin);
+                  final newHash = auth.hashPin(newPin);
+
+                  if (_isDriver) {
+                    final driverPhone = await SessionService.getDriverPhoneE164();
+                    if (driverPhone == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(l10n.sessionNotFound),
+                          backgroundColor: AppTheme.errorRed,
+                        ),
+                      );
+                      return;
+                    }
+                    final driverId = await SessionService.getDriverId();
+                    final doc = await identity.findDriverDoc(
+                      driverId: driverId,
+                      phone: driverPhone,
+                    );
+                    if (doc == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(l10n.accountNotFound),
+                          backgroundColor: AppTheme.errorRed,
+                        ),
+                      );
+                      return;
+                    }
+                    final storedPinHash = doc.data()?['pinHash'] as String?;
+                    if (storedPinHash == null || storedPinHash != oldHash) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(l10n.oldPinIncorrect),
+                          backgroundColor: AppTheme.errorRed,
+                        ),
+                      );
+                      return;
+                    }
+                    await doc.reference.update({
+                      'pinHash': newHash,
+                      'updatedAt': FieldValue.serverTimestamp(),
+                    });
+                    await bio.refreshDriverPasswordIfStored(
+                      phone: auth.normalizePhone(driverPhone),
+                      password: newPin,
+                    );
+                  } else {
+                    final clientPhone = await SessionService.getClientPhoneE164();
+                    if (clientPhone == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(l10n.sessionNotFound),
+                          backgroundColor: AppTheme.errorRed,
+                        ),
+                      );
+                      return;
+                    }
+
+                    final sessionClientId = await SessionService.getClientId();
+                    final doc = await identity.findClientDoc(
+                      clientId: sessionClientId,
+                      phone: clientPhone,
+                    );
+
+                    if (doc == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(l10n.accountNotFound),
+                          backgroundColor: AppTheme.errorRed,
+                        ),
+                      );
+                      return;
+                    }
+
+                    final storedPinHash = doc.data()?['pinHash'] as String?;
+                    if (storedPinHash == null || storedPinHash != oldHash) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(l10n.oldPinIncorrect),
+                          backgroundColor: AppTheme.errorRed,
+                        ),
+                      );
+                      return;
+                    }
+
+                    await doc.reference.update({
+                      'pinHash': newHash,
+                      'updatedAt': FieldValue.serverTimestamp(),
+                    });
+                    await bio.refreshClientPasswordIfStored(
+                      phone: auth.normalizePhone(clientPhone),
+                      password: newPin,
+                    );
+                  }
 
                   oldPinController.dispose();
                   newPinController.dispose();

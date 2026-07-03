@@ -41,12 +41,15 @@ class FirebaseAuthService {
     _googleSignInInitialized = true;
   }
 
-  /// Hash du PIN (SHA-256). Ne jamais logger ni persister le PIN en clair.
+  /// Hash du mot de passe local (SHA-256). Ne jamais logger ni persister en clair.
   String hashPin(String pin) {
     final bytes = utf8.encode(pin);
     final digest = sha256.convert(bytes);
     return digest.toString();
   }
+
+  /// Alias explicite pour le mot de passe local (téléphone).
+  String hashLocalPassword(String password) => hashPin(password);
 
   // Normalize phone number (8 chiffres Niger)
   String normalizePhone(String phone) => _identity.normalizePhone(phone);
@@ -783,39 +786,6 @@ class FirebaseAuthService {
     return client;
   }
 
-  /// Crée un chauffeur à partir du compte Google (inscription automatique si inexistant).
-  @Deprecated('Utiliser inscription complète ou linkFirebaseUserToDriver.')
-  Future<Driver> createDriverFromGoogleUser() async {
-    final user = _auth.currentUser;
-    if (user == null) throw Exception('Aucun utilisateur Google connecté.');
-    final uid = user.uid;
-
-    // Un même compte Google ne peut pas être chauffeur et client
-    final existingClient =
-        await _firestore.collection('clients').doc(uid).get();
-    if (existingClient.exists) {
-      throw Exception(
-          'Ce compte Google est déjà inscrit comme client. Un compte ne peut pas être à la fois chauffeur et client.');
-    }
-
-    final email = user.email ?? '';
-    final parts =
-        (user.displayName ?? 'Chauffeur').trim().split(RegExp(r'\s+'));
-    final firstName = parts.isNotEmpty ? parts.first : 'Chauffeur';
-    final lastName = parts.length > 1 ? parts.sublist(1).join(' ') : '';
-    final driver = Driver(
-      driverId: uid,
-      phone: '00000000',
-      firstName: firstName,
-      lastName: lastName,
-      email: email.isNotEmpty ? email : null,
-      status: 'pending',
-      createdAt: DateTime.now(),
-    );
-    await _firestore.collection('drivers').doc(uid).set(driver.toFirestore());
-    return driver;
-  }
-
   /// Création rapide chauffeur désactivée : inscription complète obligatoire (anti-compte fantôme).
   Future<Driver> createDriverFromPhoneAuth({
     required String phone,
@@ -1066,39 +1036,6 @@ class FirebaseAuthService {
     return client;
   }
 
-  /// Crée un chauffeur à partir du compte email (inscription).
-  @Deprecated('Utiliser inscription complète ou linkFirebaseUserToDriver.')
-  Future<Driver> createDriverFromEmailUser({
-    required String email,
-    required String firstName,
-    required String lastName,
-  }) async {
-    final user = _auth.currentUser;
-    if (user == null) throw Exception('Aucun utilisateur connecté.');
-    final uid = user.uid;
-
-    // Un même compte email ne peut pas être chauffeur et client
-    final existingClient =
-        await _firestore.collection('clients').doc(uid).get();
-    if (existingClient.exists) {
-      throw Exception(
-          'Ce compte est déjà inscrit comme client. Un compte ne peut pas être à la fois chauffeur et client.');
-    }
-
-    final driver = Driver(
-      driverId: uid,
-      phone: '00000000',
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      email: email.trim(),
-      status: 'pending',
-      firebaseUid: uid,
-      createdAt: DateTime.now(),
-    );
-    await _firestore.collection('drivers').doc(uid).set(driver.toFirestore());
-    return driver;
-  }
-
   /// Création d'un compte Firebase (email + mot de passe). Ensuite lier au compte client/chauffeur existant via linkFirebaseUserToClient/Driver.
   Future<User> registerWithEmailPassword(
       String email, String password, String displayName) async {
@@ -1157,6 +1094,7 @@ class FirebaseAuthService {
       ref: doc.reference,
       firebaseUid: user.uid,
     );
+    await _identity.cleanupAbandonedPlaceholderClientsForUid(user.uid);
     return Driver.fromFirestore(await doc.reference.get());
   }
 

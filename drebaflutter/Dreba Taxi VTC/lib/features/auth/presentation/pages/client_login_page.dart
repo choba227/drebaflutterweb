@@ -14,6 +14,7 @@ import '../../../../core/utils/auth_error_helper.dart';
 import '../../../../core/utils/auth_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
+import '../../../../core/utils/client_session_helper.dart';
 import '../../../../core/utils/oauth_account_resolution_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../widgets/niger_phone_field.dart';
@@ -185,7 +186,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
       }
       if (c != null) {
         await SessionService.setClientSession(
-          phoneE164: c.phone == '00000000' ? '+22700000000' : '+227${c.phone}',
+          phoneE164: ClientSessionHelper.phoneE164ForSession(c),
           name: c.fullName,
           clientId: c.clientId,
         );
@@ -327,7 +328,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
       }
       if (c != null) {
         await SessionService.setClientSession(
-          phoneE164: c.phone == '00000000' ? '+22700000000' : '+227${c.phone}',
+          phoneE164: ClientSessionHelper.phoneE164ForSession(c),
           name: c.fullName,
           clientId: c.clientId, // Toujours transmettre pour lookup Firestore (doc à clients/uid pour Google)
         );

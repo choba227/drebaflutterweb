@@ -54,6 +54,7 @@ import '../../core/models/client_model.dart';
 import '../../core/services/saved_places_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/config/transport_companies_config.dart';
+import '../../core/utils/client_session_helper.dart';
 import '../../core/utils/profile_completion_helper.dart';
 
 class AppRouter {
@@ -144,18 +145,19 @@ class AppRouter {
       }
       // /auth-lock : route dédiée (accès manuel uniquement, plus utilisé au démarrage)
       if (state.matchedLocation == '/auth-lock') {
-        final clientPhone = await SessionService.getClientPhoneE164();
+        final hasClient = await SessionService.hasClientSession();
         final driverId = await SessionService.getDriverId();
-        if (clientPhone == null && driverId == null) return '/welcome';
+        if (!hasClient && driverId == null) return '/welcome';
       }
       // Si on demande /welcome et qu'une session existe → dashboard direct
       // (pas de verrou biométrique au démarrage : uniquement après déconnexion manuelle)
       if (state.matchedLocation == '/welcome') {
+        final hasClient = await SessionService.hasClientSession();
         final clientPhone = await SessionService.getClientPhoneE164();
         final driverId = await SessionService.getDriverId();
         final identity = AccountIdentityService();
 
-        if (clientPhone != null) {
+        if (hasClient) {
           final clientId = await SessionService.getClientId();
           final client = await identity.resolveClientFromSession(
             clientId: clientId,
@@ -164,9 +166,11 @@ class AppRouter {
           if (client == null) {
             await SessionService.clearClientSession();
           } else {
-            if (client.clientId != clientId) {
+            if (client.clientId != clientId ||
+                (clientPhone == null &&
+                    ClientSessionHelper.phoneE164ForSession(client) != null)) {
               await SessionService.setClientSession(
-                phoneE164: clientPhone,
+                phoneE164: ClientSessionHelper.phoneE164ForSession(client),
                 name: client.fullName,
                 clientId: client.clientId,
               );
@@ -205,17 +209,19 @@ class AppRouter {
       }
       // Garde-fou : profil incomplet → compléter avant d'accéder au dashboard
       if (state.matchedLocation == '/client-dashboard') {
+        final clientId = await SessionService.getClientId();
         final clientPhone = await SessionService.getClientPhoneE164();
-        if (clientPhone != null) {
-          final clientId = await SessionService.getClientId();
+        if (await SessionService.hasClientSession()) {
           final activeRoute = await _routeForActiveClientBooking(
             clientPhoneE164: clientPhone,
             clientId: clientId,
           );
           if (activeRoute != null) return activeRoute;
 
-          final phone8 =
-              clientPhone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
+          final phone8 = clientPhone
+                  ?.replaceAll('+227', '')
+                  .replaceAll(RegExp(r'\D'), '') ??
+              '';
           Client? client;
           try {
             if (clientId != null && clientId.isNotEmpty) {

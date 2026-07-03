@@ -154,13 +154,13 @@
   "minBalanceRequired": "Solde minimum requis : {amount} FCFA pour recevoir des courses et utiliser la carte.",
   "@minBalanceRequired": {
     "placeholders": {
-      "amount": {"type": "String"}
+      "amount": {"type": "Object"}
     }
   },
   "rechargeMinAmount": "Rechargez au moins {amount} FCFA",
   "@rechargeMinAmount": {
     "placeholders": {
-      "amount": {"type": "String"}
+      "amount": {"type": "Object"}
     }
   },
   "serviceSimple": "Simple",

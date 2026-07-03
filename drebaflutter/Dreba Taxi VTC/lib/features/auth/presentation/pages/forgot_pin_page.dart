@@ -8,10 +8,11 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/auth_error_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/services/firebase_auth_service.dart';
+import '../../../../core/services/biometric_auth_service.dart';
 import '../widgets/otp_code_dialog.dart';
 
-/// Page d'aide à la réinitialisation du code PIN.
-/// Permet à l'utilisateur de contacter Dréba pour réinitialiser son code PIN de manière sécurisée.
+/// Page d'aide à la réinitialisation du mot de passe local.
+/// Permet de contacter Dréba ou de réinitialiser via SMS.
 class ForgotPinPage extends StatefulWidget {
   final String accountType;
   final String? initialPhone;
@@ -88,6 +89,8 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
             phoneNumber: _authService.phoneToE164(phoneInput),
             onSubmit: (code) async {
               await _showNewPinDialogWithUpdate(
+                phoneForBiometric: phoneInput,
+                isClientAccount: widget.accountType == 'client',
                 onConfirm: (newPin) => _authService.resetPinViaSms(
                   verificationId: verificationId!,
                   smsCode: code,
@@ -122,6 +125,8 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
 
   Future<void> _showNewPinDialogForAutoVerify(String phoneInput) async {
     final ok = await _showNewPinDialogWithUpdate(
+      phoneForBiometric: phoneInput,
+      isClientAccount: widget.accountType == 'client',
       onConfirm: (newPin) => _authService.updatePinForSignedInPhoneUser(
         newPin: newPin,
         isClient: widget.accountType == 'client',
@@ -134,6 +139,8 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
 
   Future<bool?> _showNewPinDialogWithUpdate({
     required Future<void> Function(String newPin) onConfirm,
+    String? phoneForBiometric,
+    bool? isClientAccount,
   }) async {
     final newPinController = TextEditingController();
     final confirmPinController = TextEditingController();
@@ -207,6 +214,24 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
               }
               try {
                 await onConfirm(newPin);
+                if (phoneForBiometric != null &&
+                    phoneForBiometric.trim().isNotEmpty &&
+                    isClientAccount != null) {
+                  final bio = BiometricAuthService();
+                  final phone8 =
+                      _authService.normalizePhone(phoneForBiometric);
+                  if (isClientAccount) {
+                    await bio.refreshClientPasswordIfStored(
+                      phone: phone8,
+                      password: newPin,
+                    );
+                  } else {
+                    await bio.refreshDriverPasswordIfStored(
+                      phone: phone8,
+                      password: newPin,
+                    );
+                  }
+                }
                 if (!context.mounted) return;
                 Navigator.pop(ctx, true);
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -243,9 +268,9 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
     final phone8 = phone.length >= 8 ? phone.substring(phone.length - 8) : phone;
     final msg = phone8.isNotEmpty
         ? Uri.encodeComponent(
-            'Bonjour, j\'ai oublié mon code PIN Dréba. Mon numéro: $phone8')
+            'Bonjour, j\'ai oublié mon mot de passe Dréba. Mon numéro: $phone8')
         : Uri.encodeComponent(
-            'Bonjour, j\'ai oublié mon code PIN de mon compte Dréba.');
+            'Bonjour, j\'ai oublié le mot de passe de mon compte Dréba.');
     final uri = Uri.parse('https://wa.me/$_drebaWhatsApp?text=$msg');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -399,7 +424,7 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Optionnel : recevez un code par SMS pour définir un nouveau code PIN.',
+                'Optionnel : recevez un code par SMS pour définir un nouveau mot de passe.',
                 style: GoogleFonts.poppins(fontSize: 12, color: secondaryColor),
                 textAlign: TextAlign.center,
               ),
@@ -464,7 +489,7 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
                     ),
                     const SizedBox(height: 12),
                     _buildStep('1', 'Vérifie votre identité via votre numéro'),
-                    _buildStep('2', 'Vous guide pour définir un nouveau code PIN'),
+                    _buildStep('2', 'Vous guide pour définir un nouveau mot de passe'),
                     _buildStep('3', 'Active le nouveau code sur votre compte'),
                   ],
                 ),

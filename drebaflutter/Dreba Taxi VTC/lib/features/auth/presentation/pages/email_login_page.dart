@@ -8,6 +8,7 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/auth_error_helper.dart';
 import '../../../../core/utils/auth_navigation_helper.dart';
+import '../../../../core/utils/client_session_helper.dart';
 import '../../../../core/utils/oauth_account_resolution_helper.dart';
 
 /// Connexion par email + mot de passe (Firebase Auth). Lie au compte client ou chauffeur si firebaseUid/email en base.
@@ -51,7 +52,7 @@ class _EmailLoginPageState extends State<EmailLoginPage> {
       if (widget.isClient && result.client != null) {
         final c = result.client!;
         await SessionService.setClientSession(
-          phoneE164: c.phone == '00000000' ? '+22700000000' : '+227${c.phone}',
+          phoneE164: ClientSessionHelper.phoneE164ForSession(c),
           name: c.fullName,
           clientId: c.clientId,
         );

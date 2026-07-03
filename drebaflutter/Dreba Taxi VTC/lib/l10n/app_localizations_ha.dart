@@ -110,14 +110,14 @@ class AppLocalizationsHa extends AppLocalizations {
   String get settingsChangePassword => 'Canza kalmar sirri';
 
   @override
-  String get settingsChangePin => 'Canza lambar PIN';
+  String get settingsChangePin => 'Canza kalmar sirri ta gida';
 
   @override
   String get settingsChangePasswordSubtitle =>
       'Sabunta kalmar sirri (asusu na imel)';
 
   @override
-  String get settingsChangePinSubtitle => 'Sabunta lambar PIN';
+  String get settingsChangePinSubtitle => 'Sabunta kalmar sirri (shiga da lamba)';
 
   @override
   String get settingsSectionSecurity => 'Tsaro';
@@ -209,19 +209,19 @@ class AppLocalizationsHa extends AppLocalizations {
   String get passwordChangeSuccess => 'An canza kalmar sirri cikin nasara.';
 
   @override
-  String get oldPin => 'Tsohuwar lambar PIN';
+  String get oldPin => 'Tsohuwar kalmar sirri';
 
   @override
-  String get newPin => 'Sabuwar lambar PIN';
+  String get newPin => 'Sabuwar kalmar sirri';
 
   @override
-  String get confirmPin => 'Tabbatar sabuwar lambar PIN';
+  String get confirmPin => 'Tabbatar sabuwar kalmar sirri';
 
   @override
-  String get pinMismatch => 'Lambobin PIN ba su daidaita';
+  String get pinMismatch => 'Kalmomin sirri ba su daidaita';
 
   @override
-  String get pinMinLength => 'Lambar PIN dole ta ƙunshi aƙalla lambobi 4';
+  String get pinMinLength => 'Kalmar sirri dole ta ƙunshi aƙalla haruffa 4';
 
   @override
   String get sessionNotFound => 'Ba a sami zaman aiki. Don Allah shiga kuma.';
@@ -230,10 +230,10 @@ class AppLocalizationsHa extends AppLocalizations {
   String get accountNotFound => 'Ba a sami asusu.';
 
   @override
-  String get oldPinIncorrect => 'Tsohuwar lambar PIN ba daidai ba.';
+  String get oldPinIncorrect => 'Tsohuwar kalmar sirri ba daidai ba.';
 
   @override
-  String get pinChangeSuccess => 'An canza lambar PIN cikin nasara.';
+  String get pinChangeSuccess => 'An canza kalmar sirri cikin nasara.';
 
   @override
   String get change => 'Canza';

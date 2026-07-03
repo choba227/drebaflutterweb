@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/session_provider.dart';
+import '../services/app_analytics_service.dart';
 import '../services/firebase_auth_service.dart';
 import '../services/session_service.dart';
 import 'auth_navigation_helper.dart';
+import 'client_session_helper.dart';
 import '../../features/auth/presentation/widgets/account_link_choice_sheet.dart';
 
 /// Résolution post-OAuth / email quand Firebase est connecté mais sans profil Firestore.
@@ -32,10 +34,10 @@ class OAuthAccountResolutionHelper {
     }
     final client = await auth.createClientFromGoogleUser();
     if (!context.mounted) return;
+    await AppAnalyticsService.logSignUp(method: providerLabel);
+    await AppAnalyticsService.setUserRole('client');
     await SessionService.setClientSession(
-      phoneE164: client.phone == '00000000'
-          ? '+22700000000'
-          : '+227${client.phone}',
+      phoneE164: ClientSessionHelper.phoneE164ForSession(client),
       name: client.fullName,
       clientId: client.clientId,
     );

@@ -426,7 +426,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
           if (!silent) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Le code PIN doit contenir au moins 4 chiffres'),
+                content: Text('Le mot de passe doit contenir au moins 4 caractères'),
               ),
             );
           }
@@ -435,7 +435,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
         if (pin != confirm) {
           if (!silent) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Les codes PIN ne correspondent pas')),
+              const SnackBar(content: Text('Les mots de passe ne correspondent pas')),
             );
           }
           return;
@@ -516,7 +516,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
                     Expanded(
                       child: Text(
                         'Complétez votre profil : téléphone, nom, permis et plaque. '
-                        '${!_hasPassword || widget.setupPassword ? 'Créez aussi un code PIN pour vos prochaines connexions.' : ''}',
+                        '${!_hasPassword || widget.setupPassword ? 'Créez aussi un mot de passe pour vos prochaines connexions.' : ''}',
                         style: GoogleFonts.poppins(fontSize: 13, color: Theme.of(context).colorScheme.onSurface),
                       ),
                     ),

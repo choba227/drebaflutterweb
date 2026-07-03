@@ -112,14 +112,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsChangePassword => 'Change password';
 
   @override
-  String get settingsChangePin => 'Change PIN code';
+  String get settingsChangePin => 'Change local password';
 
   @override
   String get settingsChangePasswordSubtitle =>
       'Update your password (email account)';
 
   @override
-  String get settingsChangePinSubtitle => 'Update your PIN code';
+  String get settingsChangePinSubtitle => 'Update your password (phone sign-in)';
 
   @override
   String get settingsSectionSecurity => 'Security';
@@ -212,19 +212,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get passwordChangeSuccess => 'Password changed successfully.';
 
   @override
-  String get oldPin => 'Old PIN code';
+  String get oldPin => 'Current password';
 
   @override
-  String get newPin => 'New PIN code';
+  String get newPin => 'New password';
 
   @override
-  String get confirmPin => 'Confirm new PIN code';
+  String get confirmPin => 'Confirm new password';
 
   @override
-  String get pinMismatch => 'PIN codes do not match';
+  String get pinMismatch => 'Passwords do not match';
 
   @override
-  String get pinMinLength => 'PIN must be at least 4 digits';
+  String get pinMinLength => 'Password must be at least 4 characters';
 
   @override
   String get sessionNotFound => 'Session not found. Please sign in again.';
@@ -233,10 +233,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountNotFound => 'Account not found.';
 
   @override
-  String get oldPinIncorrect => 'Old PIN incorrect.';
+  String get oldPinIncorrect => 'Current password incorrect.';
 
   @override
-  String get pinChangeSuccess => 'PIN code changed successfully.';
+  String get pinChangeSuccess => 'Password changed successfully.';
 
   @override
   String get change => 'Change';

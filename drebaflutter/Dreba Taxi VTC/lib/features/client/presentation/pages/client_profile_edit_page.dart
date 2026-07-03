@@ -13,6 +13,7 @@ import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/storage_service.dart';
+import '../../../../core/services/account_identity_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/utils/profile_completion_helper.dart';
@@ -75,6 +76,45 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     });
   }
 
+  Future<void> _cleanupAbandonedOAuthSignupIfNeeded() async {
+    final digits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
+    final phone8 =
+        digits.length >= 8 ? digits.substring(digits.length - 8) : digits;
+    if (phone8.length == 8 && phone8 != '00000000') return;
+
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+
+    final identity = AccountIdentityService();
+    await identity.abandonPlaceholderOAuthSignupIfNeeded(
+      firebaseUid: uid,
+      phone8: phone8.length == 8 ? phone8 : null,
+    );
+    await _authService.signOut();
+    await SessionService.clearClientSession();
+    notifySessionChanged();
+  }
+
+  Future<void> _handleBack() async {
+    HapticFeedbackHelper.light();
+    if (widget.requiredCompletion &&
+        !ProfileCompletionHelper.isClientProfileComplete(
+          Client(
+            clientId: _clientId ?? '',
+            phone: _authService.normalizePhone(_phoneController.text),
+            firstName: _firstNameController.text,
+            lastName: _lastNameController.text,
+            email: _emailController.text.trim().isEmpty
+                ? null
+                : _emailController.text.trim(),
+            pinHash: '',
+          ),
+        )) {
+      await _cleanupAbandonedOAuthSignupIfNeeded();
+    }
+    if (mounted) context.pop();
+  }
+
   @override
   void dispose() {
     _autoSaveDebounce?.cancel();
@@ -96,17 +136,23 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     setState(() => _isLoading = true);
     try {
       final phoneE164 = await SessionService.getClientPhoneE164();
-      if (phoneE164 == null) {
+      final explicitClientId = await SessionService.getClientId();
+      if (phoneE164 == null && (explicitClientId == null || explicitClientId.isEmpty)) {
         if (mounted) {
           context.go('/client-login');
         }
         return;
       }
 
-      final phone8 =
-          phoneE164.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
-      final explicitClientId = await SessionService.getClientId();
-      _clientId = explicitClientId ?? phone8;
+      final phone8 = phoneE164
+              ?.replaceAll('+227', '')
+              .replaceAll(RegExp(r'\D'), '') ??
+          '';
+      _clientId = explicitClientId ?? (phone8.length >= 8 ? phone8 : null);
+      if (_clientId == null || _clientId!.isEmpty) {
+        if (mounted) context.go('/client-login');
+        return;
+      }
       Client? client = await _firestoreService.getClient(_clientId!);
       if (client == null && explicitClientId != null) {
         client = await _firestoreService.getClient(phone8);
@@ -281,7 +327,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
           if (!silent) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Le mot de passe doit contenir au moins 4 chiffres'),
+                content: Text('Le mot de passe doit contenir au moins 4 caractères'),
               ),
             );
           }
@@ -303,7 +349,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
 
       // Mettre à jour la session (préserver clientId pour lookup cohérent, notamment Google/email)
       await SessionService.setClientSession(
-        phoneE164: '+227$phone',
+        phoneE164: phone.length == 8 && phone != '00000000' ? '+227$phone' : null,
         name: '$firstName $lastName'.trim(),
         clientId: _clientId,
       );
@@ -372,10 +418,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: theme.colorScheme.onSurface),
-          onPressed: () {
-            HapticFeedbackHelper.light();
-            context.pop();
-          },
+          onPressed: _isSaving ? null : _handleBack,
         ),
       ),
       body: SingleChildScrollView(

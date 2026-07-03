@@ -249,9 +249,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       if (mounted) context.go('/client-login');
       return;
     }
-    final phone8 = (phoneE164 ?? '+22700000000')
-        .replaceAll('+227', '')
-        .replaceAll(RegExp(r'\D'), '');
+    final phone8 = phoneE164
+            ?.replaceAll('+227', '')
+            .replaceAll(RegExp(r'\D'), '') ??
+        '';
     final effectiveClientId = clientId ?? (phone8.length >= 8 ? phone8 : null);
     if (effectiveClientId == null || effectiveClientId.isEmpty) {
       if (mounted) context.go('/client-login');

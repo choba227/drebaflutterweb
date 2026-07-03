@@ -13,13 +13,18 @@ class SessionService {
   static const _driverServiceTypeKey = 'dreba_driver_service_type';
 
   /// [clientId] requis pour les comptes email/Google (sans téléphone réel).
+  /// [phoneE164] optionnel si [clientId] est fourni (compte OAuth sans numéro).
   static Future<void> setClientSession({
-    required String phoneE164,
+    String? phoneE164,
     String? name,
     String? clientId,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_clientPhoneKey, phoneE164);
+    if (phoneE164 != null && phoneE164.trim().isNotEmpty) {
+      await prefs.setString(_clientPhoneKey, phoneE164.trim());
+    } else {
+      await prefs.remove(_clientPhoneKey);
+    }
     if (name != null && name.trim().isNotEmpty) {
       await prefs.setString(_clientNameKey, name.trim());
     }
@@ -41,6 +46,14 @@ class SessionService {
     final prefs = await SharedPreferences.getInstance();
     final v = prefs.getString(_clientPhoneKey);
     return (v == null || v.trim().isEmpty) ? null : v.trim();
+  }
+
+  /// Session client active (téléphone et/ou identifiant Firestore).
+  static Future<bool> hasClientSession() async {
+    final id = await getClientId();
+    if (id != null && id.isNotEmpty) return true;
+    final phone = await getClientPhoneE164();
+    return phone != null && phone.isNotEmpty;
   }
 
   static Future<String?> getClientName() async {

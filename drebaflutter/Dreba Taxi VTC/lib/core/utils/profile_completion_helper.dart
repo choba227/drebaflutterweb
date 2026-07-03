@@ -2,8 +2,8 @@ import '../models/client_model.dart';
 import '../models/driver_model.dart';
 
 /// Vérifie si les profils sont complets — seuls les comptes incomplets passent par la complétion.
-/// Client : prénom, nom, numéro valide, mot de passe (PIN ou compte Firebase email).
-/// Chauffeur : nom, numéro, permis, plaque, code PIN (ou compte Firebase email).
+/// Client : prénom, nom, numéro valide, mot de passe local (ou compte Firebase email/OAuth).
+/// Chauffeur : nom, numéro, permis, plaque, mot de passe local (ou compte Firebase email/OAuth).
 class ProfileCompletionHelper {
   ProfileCompletionHelper._();
 
@@ -24,7 +24,7 @@ class ProfileCompletionHelper {
   static bool hasClientPassword(Client? c) {
     if (c == null) return false;
     if (c.pinHash.trim().isNotEmpty) return true;
-    // Compte Firebase (email, Google, Apple) — pas de PIN téléphone obligatoire.
+    // Compte Firebase (email, Google, Apple) — mot de passe téléphone non obligatoire.
     return (c.firebaseUid ?? '').trim().isNotEmpty;
   }
 

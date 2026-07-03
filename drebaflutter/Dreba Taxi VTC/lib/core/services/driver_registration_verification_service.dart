@@ -66,7 +66,7 @@ class DriverRegistrationVerificationService {
         return DriverFieldVerificationResult(
           isValid: false,
           message:
-              'Ce numéro est déjà inscrit comme chauffeur. Connectez-vous avec votre PIN.',
+              'Ce numéro est déjà inscrit comme chauffeur. Connectez-vous avec votre mot de passe.',
           conflictDriverId: drivers.docs.first.id,
         );
       }

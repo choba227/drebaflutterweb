@@ -111,14 +111,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsChangePassword => 'تغيير كلمة المرور';
 
   @override
-  String get settingsChangePin => 'تغيير رمز PIN';
+  String get settingsChangePin => 'تغيير كلمة المرور المحلية';
 
   @override
   String get settingsChangePasswordSubtitle =>
       'تحديث كلمة المرور (حساب البريد)';
 
   @override
-  String get settingsChangePinSubtitle => 'تحديث رمز PIN';
+  String get settingsChangePinSubtitle => 'تحديث كلمة المرور (تسجيل الدخول بالهاتف)';
 
   @override
   String get settingsSectionSecurity => 'الأمان';
@@ -209,19 +209,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get passwordChangeSuccess => 'تم تغيير كلمة المرور بنجاح.';
 
   @override
-  String get oldPin => 'رمز PIN القديم';
+  String get oldPin => 'كلمة المرور الحالية';
 
   @override
-  String get newPin => 'رمز PIN الجديد';
+  String get newPin => 'كلمة المرور الجديدة';
 
   @override
-  String get confirmPin => 'تأكيد رمز PIN الجديد';
+  String get confirmPin => 'تأكيد كلمة المرور الجديدة';
 
   @override
-  String get pinMismatch => 'رموز PIN غير متطابقة';
+  String get pinMismatch => 'كلمات المرور غير متطابقة';
 
   @override
-  String get pinMinLength => 'يجب أن يحتوي رمز PIN على 4 أرقام على الأقل';
+  String get pinMinLength => 'يجب أن تحتوي كلمة المرور على 4 أحرف على الأقل';
 
   @override
   String get sessionNotFound =>
@@ -231,10 +231,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get accountNotFound => 'لم يتم العثور على الحساب.';
 
   @override
-  String get oldPinIncorrect => 'رمز PIN القديم غير صحيح.';
+  String get oldPinIncorrect => 'كلمة المرور الحالية غير صحيحة.';
 
   @override
-  String get pinChangeSuccess => 'تم تغيير رمز PIN بنجاح.';
+  String get pinChangeSuccess => 'تم تغيير كلمة المرور بنجاح.';
 
   @override
   String get change => 'تغيير';

@@ -4,7 +4,12 @@ import '../services/session_service.dart';
 import 'booking_navigation_helper.dart';
 import 'web_entry_route.dart';
 
-/// Vérifications d'accès et cohérence des routes course (client / chauffeur).
+/// Vérifications d'accès et cohérence des routes **course** (client / chauffeur).
+///
+/// Ne jamais rediriger les routes publiques (login, splash, onboarding) :
+/// filtrer d'abord par préfixe de parcours course, puis vérifier [bookingId].
+/// Régression connue : un `return` sur `bookingId == null` sans ce filtre
+/// renvoyait toute l'app vers le splash.
 class BookingRouteGuard {
   BookingRouteGuard._();
 
@@ -35,6 +40,12 @@ class BookingRouteGuard {
     }
 
     if (isPublicTrack) return null;
+
+    // Brouillon publication (/driver-selection sans ID, extra: Booking).
+    if (isClientSelection &&
+        (path == '/driver-selection' || path.endsWith('/driver-selection'))) {
+      return null;
+    }
 
     final bookingId = pathParameters['bookingId']?.trim();
     if (bookingId == null || bookingId.isEmpty) {

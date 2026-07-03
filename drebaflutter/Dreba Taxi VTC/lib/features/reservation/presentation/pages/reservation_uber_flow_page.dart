@@ -519,7 +519,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   void _scheduleRoutePolyline() {
-    if (_step != 1) return;
+    if (_pickupLocation == null || _destinationLocation == null) return;
     _routeDebounce?.cancel();
     _routeDebounce = Timer(const Duration(milliseconds: 400), () {
       _loadRoutePolyline();
@@ -835,9 +835,16 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _scheduleRoutePolyline();
   }
 
-  /// Marqueurs carte : le pin destination est l'overlay centré (accueil inchangé).
+  /// Marqueurs carte étape 1 : pin A départ (+ pin centre = destination).
   Set<Marker> _buildStep1Markers() {
-    return {};
+    final pickup = _pickupLocation;
+    if (pickup == null) return const {};
+    return {
+      MapUberStyleHelper.pickupMarker(
+        id: const MarkerId('pickup'),
+        position: pickup,
+      ),
+    };
   }
 
   Future<void> _moveMapTo(LatLng target) async {
@@ -1124,10 +1131,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       );
       return;
     }
+    await _loadRoutePolyline();
+    if (!mounted) return;
     setState(() => _step = 3);
   }
 
   Future<void> _goToStep4() async {
+    await _loadRoutePolyline();
+    if (!mounted) return;
     setState(() => _step = 4);
   }
 
@@ -1399,7 +1410,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
 
     // Passer le draft à BookingPublicationPage (batch matching intelligent)
-    context.push('/driver-selection', extra: draftBooking);
+    context.go('/driver-selection', extra: draftBooking);
   }
 
   @override
@@ -3281,11 +3292,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Widget _buildConfirmationTripMap() {
+    final routePoints = _routePolylines.isNotEmpty
+        ? _routePolylines.first.points
+        : null;
     return ModernMapWidget(
       key: const ValueKey('reservation_confirmation_map'),
       pickupLocation: _pickupLocation,
       destinationLocation: _destinationLocation,
       polylines: _routePolylines.isNotEmpty ? _routePolylines.toList() : null,
+      routePointsForAnimation: routePoints,
       show3DEffect: false,
       showMyLocationButton: false,
       showZoomControls: false,

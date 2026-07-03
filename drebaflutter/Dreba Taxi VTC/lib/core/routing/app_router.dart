@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -8,7 +7,7 @@ import 'route_observer.dart';
 import '../services/session_service.dart';
 import '../services/account_identity_service.dart';
 import '../../features/welcome/presentation/pages/welcome_page.dart';
-import '../../core/utils/web_entry_route.dart';
+import '../../core/utils/web_entry_route.dart' show kPublicEntryRoute;
 import '../../features/onboarding/presentation/pages/onboarding_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/welcome_choice_page.dart';
@@ -91,6 +90,79 @@ class AppRouter {
     return null;
   }
 
+  /// Redirige vers le dashboard si une session client/chauffeur est active.
+  static Future<String?> _redirectForExistingSession({
+    required String debugPrefix,
+  }) async {
+    final hasClient = await SessionService.hasClientSession();
+    final clientPhone = await SessionService.getClientPhoneE164();
+    final driverId = await SessionService.getDriverId();
+    final identity = AccountIdentityService();
+
+    if (hasClient) {
+      final clientId = await SessionService.getClientId();
+      final client = await guardWebAsync(
+        identity.resolveClientFromSession(
+          clientId: clientId,
+          phoneE164: clientPhone,
+        ),
+        debugLabel: 'resolveClientFromSession$debugPrefix',
+      );
+      if (client == null) {
+        await SessionService.clearClientSession();
+      } else {
+        if (client.clientId != clientId ||
+            (clientPhone == null &&
+                ClientSessionHelper.phoneE164ForSession(client) != null)) {
+          await SessionService.setClientSession(
+            phoneE164: ClientSessionHelper.phoneE164ForSession(client),
+            name: client.fullName,
+            clientId: client.clientId,
+          );
+        }
+        final activeRoute = await guardWebAsync(
+          _routeForActiveClientBooking(
+            clientPhoneE164: clientPhone,
+            clientId: client.clientId,
+          ),
+          debugLabel: 'activeClientBooking$debugPrefix',
+        );
+        if (activeRoute != null) return activeRoute;
+        return '/client-dashboard';
+      }
+    }
+
+    if (driverId != null) {
+      final driverPhone = await SessionService.getDriverPhoneE164();
+      final driver = await guardWebAsync(
+        identity.resolveDriverFromSession(
+          driverId: driverId,
+          phoneE164: driverPhone,
+        ),
+        debugLabel: 'resolveDriverFromSession$debugPrefix',
+      );
+      if (driver == null) {
+        await SessionService.clearDriverSession();
+      } else {
+        if (driver.driverId != driverId) {
+          await SessionService.setDriverSession(
+            driverId: driver.driverId,
+            phoneE164: driverPhone ?? '+227${driver.phone}',
+            name: driver.fullName,
+            serviceType: driver.serviceType,
+          );
+        }
+        final activeRoute = await guardWebAsync(
+          _routeForActiveDriverBooking(driver.driverId),
+          debugLabel: 'activeDriverBooking$debugPrefix',
+        );
+        if (activeRoute != null) return activeRoute;
+        return '/driver-dashboard';
+      }
+    }
+    return null;
+  }
+
   /// Transition par glissement (slide) : la nouvelle page glisse depuis la droite
   /// et recouvre l’ancienne, sans crossfade ni flash de fond.
   static Page<void> _pageWithTransition(GoRouterState state, Widget child) {
@@ -135,11 +207,11 @@ class AppRouter {
       TransportCompaniesConfig.getById(id);
 
   static final GoRouter router = GoRouter(
-    initialLocation: publicEntryRoute(),
+    initialLocation: kPublicEntryRoute,
     refreshListenable: sessionRefreshNotifier,
     redirect: (context, state) async {
       if (state.matchedLocation == '/') {
-        return publicEntryRoute();
+        return kPublicEntryRoute;
       }
 
       final rideGuard = await BookingRouteGuard.redirectForRidePath(
@@ -152,111 +224,18 @@ class AppRouter {
       if (state.matchedLocation == '/auth-lock') {
         final hasClient = await SessionService.hasClientSession();
         final driverId = await SessionService.getDriverId();
-        if (!hasClient && driverId == null) return publicEntryRoute();
-      }
-      // Web : jamais de splash interactif — redirection synchrone (pas d'await).
-      if (kIsWeb &&
-          (state.matchedLocation == '/welcome' ||
-              state.matchedLocation == '/onboarding')) {
-        return kWebPublicEntryRoute;
+        if (!hasClient && driverId == null) return kPublicEntryRoute;
       }
 
-      // Web : session existante → dashboard (évite de repasser par welcome-choice).
-      if (kIsWeb && state.matchedLocation == '/welcome-choice') {
-        final hasClient = await SessionService.hasClientSession();
-        if (hasClient) {
-          final clientId = await SessionService.getClientId();
-          final clientPhone = await SessionService.getClientPhoneE164();
-          final activeRoute = await guardWebAsync(
-            _routeForActiveClientBooking(
-              clientPhoneE164: clientPhone,
-              clientId: clientId,
-            ),
-            debugLabel: 'activeClientBooking/welcome-choice',
-          );
-          if (activeRoute != null) return activeRoute;
-          return '/client-dashboard';
-        }
-        final driverId = await SessionService.getDriverId();
-        if (driverId != null) {
-          final activeRoute = await guardWebAsync(
-            _routeForActiveDriverBooking(driverId),
-            debugLabel: 'activeDriverBooking/welcome-choice',
-          );
-          if (activeRoute != null) return activeRoute;
-          return '/driver-dashboard';
-        }
+      // Session existante → dashboard (splash / choix profil).
+      if (state.matchedLocation == '/welcome' ||
+          state.matchedLocation == '/welcome-choice') {
+        final sessionRoute = await _redirectForExistingSession(
+          debugPrefix: state.matchedLocation,
+        );
+        if (sessionRoute != null) return sessionRoute;
       }
 
-      // Mobile : session existante → dashboard direct depuis /welcome
-      if (state.matchedLocation == '/welcome' && !kIsWeb) {
-        final hasClient = await SessionService.hasClientSession();
-        final clientPhone = await SessionService.getClientPhoneE164();
-        final driverId = await SessionService.getDriverId();
-        final identity = AccountIdentityService();
-
-        if (hasClient) {
-          final clientId = await SessionService.getClientId();
-          final client = await guardWebAsync(
-            identity.resolveClientFromSession(
-              clientId: clientId,
-              phoneE164: clientPhone,
-            ),
-            debugLabel: 'resolveClientFromSession/welcome',
-          );
-          if (client == null) {
-            await SessionService.clearClientSession();
-          } else {
-            if (client.clientId != clientId ||
-                (clientPhone == null &&
-                    ClientSessionHelper.phoneE164ForSession(client) != null)) {
-              await SessionService.setClientSession(
-                phoneE164: ClientSessionHelper.phoneE164ForSession(client),
-                name: client.fullName,
-                clientId: client.clientId,
-              );
-            }
-            final activeRoute = await guardWebAsync(
-              _routeForActiveClientBooking(
-                clientPhoneE164: clientPhone,
-                clientId: client.clientId,
-              ),
-              debugLabel: 'activeClientBooking/welcome',
-            );
-            if (activeRoute != null) return activeRoute;
-            return '/client-dashboard';
-          }
-        }
-
-        if (driverId != null) {
-          final driverPhone = await SessionService.getDriverPhoneE164();
-          final driver = await guardWebAsync(
-            identity.resolveDriverFromSession(
-              driverId: driverId,
-              phoneE164: driverPhone,
-            ),
-            debugLabel: 'resolveDriverFromSession/welcome',
-          );
-          if (driver == null) {
-            await SessionService.clearDriverSession();
-          } else {
-            if (driver.driverId != driverId) {
-              await SessionService.setDriverSession(
-                driverId: driver.driverId,
-                phoneE164: driverPhone ?? '+227${driver.phone}',
-                name: driver.fullName,
-                serviceType: driver.serviceType,
-              );
-            }
-            final activeRoute = await guardWebAsync(
-              _routeForActiveDriverBooking(driver.driverId),
-              debugLabel: 'activeDriverBooking/welcome',
-            );
-            if (activeRoute != null) return activeRoute;
-            return '/driver-dashboard';
-          }
-        }
-      }
       // Garde-fou : profil incomplet → compléter avant d'accéder au dashboard
       if (state.matchedLocation == '/client-dashboard') {
         final clientId = await SessionService.getClientId();

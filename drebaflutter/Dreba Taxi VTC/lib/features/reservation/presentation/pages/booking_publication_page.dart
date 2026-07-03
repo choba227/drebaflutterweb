@@ -301,23 +301,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
       if (!mounted) return;
 
-      setState(() {
-        _isPublished = true;
-        _isPublishing = false;
-        _isSearching = true;
-        _statusMessage = 'Recherche de chauffeurs à proximité…';
-      });
-
-      HapticFeedbackHelper.medium();
-
-      _startBookingStatusWatch(_bookingId!);
-
-      // Démarrer le batch matching
-      _startBatchMatching(
-        bookingId: _bookingId!,
-        pickupLat: pickupLat.toDouble(),
-        pickupLng: pickupLng.toDouble(),
-      );
+      // URL canonique : évite perte d'état au refresh et garde-fous routeur.
+      context.go('/driver-selection/$_bookingId');
+      return;
     } catch (e) {
       if (!mounted) return;
       setState(() {

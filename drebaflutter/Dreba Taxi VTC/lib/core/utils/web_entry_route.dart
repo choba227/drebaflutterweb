@@ -1,6 +1,7 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+/// Route publique par défaut (splash) lorsqu'une garde renvoie hors parcours.
+///
+/// Important : ne pas rediriger les routes auth (login, onboarding, etc.)
+/// depuis [BookingRouteGuard] — voir le test `booking_route_guard_test.dart`.
+const String kPublicEntryRoute = '/welcome';
 
-/// Point d'entrée public : sur web, on évite le splash interactif (#FEC400).
-const String kWebPublicEntryRoute = '/welcome-choice';
-
-String publicEntryRoute() => kIsWeb ? kWebPublicEntryRoute : '/welcome';
+String publicEntryRoute() => kPublicEntryRoute;

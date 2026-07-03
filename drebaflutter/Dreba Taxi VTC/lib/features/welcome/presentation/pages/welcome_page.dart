@@ -25,6 +25,7 @@ class _WelcomePageState extends State<WelcomePage>
   bool _showTouchHint = false;
   bool _isNavigating = false;
   Timer? _hintTimer;
+  Timer? _webAutoAdvanceTimer;
 
   @override
   void initState() {
@@ -33,14 +34,13 @@ class _WelcomePageState extends State<WelcomePage>
       vsync: this,
       duration: const Duration(milliseconds: 3000),
     )..repeat();
+    _hintTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _showTouchHint = true);
+    });
     if (kIsWeb) {
-      // Filet de sécurité : ne jamais rester bloqué sur le splash web.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _goToNext(context);
-      });
-    } else {
-      _hintTimer = Timer(const Duration(seconds: 3), () {
-        if (mounted) setState(() => _showTouchHint = true);
+      // Filet de sécurité web : avance auto si le tap ne répond pas.
+      _webAutoAdvanceTimer = Timer(const Duration(seconds: 6), () {
+        if (mounted && !_isNavigating) _goToNext(context);
       });
     }
   }
@@ -48,6 +48,7 @@ class _WelcomePageState extends State<WelcomePage>
   @override
   void dispose() {
     _hintTimer?.cancel();
+    _webAutoAdvanceTimer?.cancel();
     _waveController.dispose();
     super.dispose();
   }
@@ -55,12 +56,8 @@ class _WelcomePageState extends State<WelcomePage>
   Future<void> _goToNext(BuildContext context) async {
     if (_isNavigating) return;
     _isNavigating = true;
+    _webAutoAdvanceTimer?.cancel();
     try {
-      if (kIsWeb) {
-        if (!context.mounted) return;
-        context.go('/welcome-choice');
-        return;
-      }
       final completed = await hasCompletedOnboarding()
           .timeout(const Duration(seconds: 3), onTimeout: () => false);
       if (!context.mounted) return;

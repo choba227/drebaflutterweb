@@ -1125,66 +1125,66 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             onTap: () => _onTabTap(2),
             borderRadius: BorderRadius.circular(20),
             child: Container(
-              padding: ResponsiveHelper.cardPadding(context),
-              decoration: BoxDecoration(
+          padding: ResponsiveHelper.cardPadding(context),
+          decoration: BoxDecoration(
                 gradient: const LinearGradient(
                   colors: [AppTheme.accentGold, AppTheme.primaryYellow],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
                     color: AppTheme.accentGold.withOpacity(0.35),
                     blurRadius: 16,
                     offset: const Offset(0, 6),
-                  ),
-                ],
               ),
-              child: Row(
+            ],
+          ),
+          child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
                           'Revenu net',
-                          style: GoogleFonts.poppins(
+                      style: GoogleFonts.poppins(
                             fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white.withOpacity(0.9),
-                          ),
-                        ),
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withOpacity(0.9),
+                      ),
+                    ),
                         const SizedBox(height: 4),
-                        Text(
+                    Text(
                           '${numberFormat.format(netRevenue.round())} FCFA',
-                          style: GoogleFonts.poppins(
+                      style: GoogleFonts.poppins(
                             fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
+                                        Text(
                           'Après commission Dréba',
-                          style: GoogleFonts.poppins(
+                                          style: GoogleFonts.poppins(
                             fontSize: 11,
                             color: Colors.white.withOpacity(0.85),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(
                     Icons.account_balance_wallet,
                     size: 48,
                     color: Colors.white.withOpacity(0.9),
-                  ),
-                ],
-              ),
-            ),
-          ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
         );
       },
     );
@@ -1701,14 +1701,14 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                 runSpacing: 8,
                                 children: [
                                   if (distanceStr.isNotEmpty)
-                                    _buildInfoChip(
+                            _buildInfoChip(
                                         distanceStr, AppTheme.grey600),
-                                  if (_serviceTypeLabel(first.serviceType)
+                            if (_serviceTypeLabel(first.serviceType)
                                       .isNotEmpty)
-                                    _buildInfoChip(
-                                      _serviceTypeLabel(first.serviceType),
-                                      Theme.of(context).colorScheme.onSurface,
-                                    ),
+                              _buildInfoChip(
+                                _serviceTypeLabel(first.serviceType),
+                                Theme.of(context).colorScheme.onSurface,
+                              ),
                                   if (first.paymentMethod != null)
                                     _buildInfoChip(
                                       '💳 ${_paymentLabel(first.paymentMethod)}',
@@ -1726,9 +1726,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Text(
+                            Text(
                           'Commission prélevée à l\'acceptation : ${firstCommission.toStringAsFixed(0)} FCFA',
-                          style: GoogleFonts.poppins(
+                              style: GoogleFonts.poppins(
                             fontSize: 11,
                             color: AppTheme.grey600,
                           ),
@@ -2189,8 +2189,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       ),
                     if (distance != null) ...[
                       const SizedBox(height: 6),
-                      _buildInfoChip(DistanceFormatHelper.formatMeters(distance),
-                          AppTheme.grey600),
+                  _buildInfoChip(DistanceFormatHelper.formatMeters(distance),
+                      AppTheme.grey600),
                     ],
                   ],
                 ),
@@ -2228,12 +2228,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ),
             ),
             const SizedBox(height: 8),
-            Text(
+                Text(
               'Commission à l\'acceptation : ${requiredCommission.toStringAsFixed(0)} FCFA',
-              style: GoogleFonts.poppins(
+                  style: GoogleFonts.poppins(
                 fontSize: 11,
                 color: AppTheme.grey600,
-              ),
+                ),
             ),
             const SizedBox(height: 14),
             Row(
@@ -2282,8 +2282,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             ),
           ],
         ),
+        ),
       ),
-    ),
     );
   }
 
@@ -2801,9 +2801,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             _formatBookingDate(booking),
                             style: GoogleFonts.poppins(
                               fontSize: 12,
-                              color: AppTheme.grey600,
+                                color: AppTheme.grey600,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -2840,26 +2840,26 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 if (booking.paymentMethod != null ||
                     booking.estimatedDistance != null) ...[
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (booking.paymentMethod != null)
-                        _buildInfoChip(
-                          '💳 ${_paymentLabel(booking.paymentMethod)}',
-                          AppTheme.grey600,
-                        ),
-                      if (booking.estimatedDistance != null)
-                        _buildInfoChip(
-                          '📏 ${booking.estimatedDistance!.toStringAsFixed(1)} km',
-                          AppTheme.grey600,
-                        ),
-                      if (booking.estimatedDuration != null)
-                        _buildInfoChip(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (booking.paymentMethod != null)
+                      _buildInfoChip(
+                        '💳 ${_paymentLabel(booking.paymentMethod)}',
+                        AppTheme.grey600,
+                      ),
+                    if (booking.estimatedDistance != null)
+                      _buildInfoChip(
+                        '📏 ${booking.estimatedDistance!.toStringAsFixed(1)} km',
+                        AppTheme.grey600,
+                      ),
+                    if (booking.estimatedDuration != null)
+                      _buildInfoChip(
                           '⏱ ${BookingEstimateHelper.formatDurationLabel(booking.estimatedDuration)}',
-                          AppTheme.grey600,
-                        ),
-                    ],
+                        AppTheme.grey600,
+                      ),
+                  ],
                   ),
                 ],
               ],
@@ -3065,9 +3065,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                         Text(
                           'Solde opérationnel',
                           style: GoogleFonts.poppins(
@@ -3113,41 +3113,41 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ),
             ),
             const SizedBox(height: 12),
-            Container(
+                      Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
+                        decoration: BoxDecoration(
                 color: AppTheme.primaryGreen.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: AppTheme.primaryGreen.withOpacity(0.25),
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                   Row(
                     children: [
                       Icon(Icons.savings_outlined,
                           color: AppTheme.primaryGreen, size: 22),
                       const SizedBox(width: 8),
-                      Text(
+                            Text(
                         'Gains retirables',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: AppTheme.grey800,
-                        ),
-                      ),
+                              ),
+                            ),
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Text(
+                            Text(
                     isLoading
                         ? '—'
                         : '${numberFormat.format(funds.withdrawableEarnings.round())} FCFA',
-                    style: GoogleFonts.poppins(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
+                              style: GoogleFonts.poppins(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
                       color: AppTheme.primaryGreen,
                     ),
                   ),
@@ -3188,9 +3188,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
-                    ),
-                  ),
-                ],
+                              ),
+                            ),
+                          ],
               ),
             ),
             const SizedBox(height: 12),
@@ -3214,24 +3214,24 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         fontSize: 12,
                         color: AppTheme.grey700,
                       ),
-                    ),
-                  ),
-                ],
+                        ),
+                      ),
+                    ],
               ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
               child: OutlinedButton.icon(
                 onPressed: () => _openFinancesTab(segment: 1),
                 icon: const Icon(Icons.swap_vert_rounded),
                 label: const Text('Voir tous les mouvements'),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
-            ),
-          ],
+                      ),
+                    ),
+                  ),
+                ],
         );
       },
     );
@@ -3274,7 +3274,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 children: [
                   Text(
                     'Solde opérationnel',
-                    style: GoogleFonts.poppins(
+                  style: GoogleFonts.poppins(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: AppTheme.grey700,
@@ -4026,25 +4026,25 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                               spacing: 8,
                               runSpacing: 8,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isCompleted
-                                        ? AppTheme.primaryGreen.withOpacity(0.15)
-                                        : AppTheme.errorRed.withOpacity(0.15),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    isCompleted ? 'Terminée' : 'Annulée',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: isCompleted
-                                          ? AppTheme.primaryGreen
-                                          : AppTheme.errorRed,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isCompleted
+                                    ? AppTheme.primaryGreen.withOpacity(0.15)
+                                    : AppTheme.errorRed.withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                isCompleted ? 'Terminée' : 'Annulée',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: isCompleted
+                                      ? AppTheme.primaryGreen
+                                      : AppTheme.errorRed,
                                     ),
                                   ),
                                 ),
@@ -4064,11 +4064,11 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
                                         color: AppTheme.grey700,
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                                ),
+                              ),
                             ),
+                          ],
+                        ),
                             if (eventDate != null) ...[
                               const SizedBox(height: 8),
                               Text(
@@ -4105,18 +4105,18 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
+                          children: [
+                            Text(
                             'Votre gain net',
-                            style: GoogleFonts.poppins(
+                              style: GoogleFonts.poppins(
                               fontSize: 13,
                               color: AppTheme.grey700,
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
+                              const SizedBox(height: 4),
+                              Text(
                             '${net.round()} FCFA',
-                            style: GoogleFonts.poppins(
+                                style: GoogleFonts.poppins(
                               fontSize: 32,
                               fontWeight: FontWeight.w700,
                               color: AppTheme.primaryGreen,
@@ -4144,13 +4144,13 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         'Course : ${gross.round()} FCFA',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
                           color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
                         ),
-                      ),
-                    ),
-                  ],
+                    ],
                   const SizedBox(height: 24),
                   // Adresses
                   _buildDetailSection(
@@ -4202,13 +4202,13 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                           'Paiement',
                           _paymentLabel(booking.paymentMethod),
                         ),
-                      if (booking.clientName != null)
-                        _buildDetailRow(
-                          context,
-                          Icons.person,
+                        if (booking.clientName != null)
+                          _buildDetailRow(
+                            context,
+                            Icons.person,
                           'Client',
-                          booking.clientName!,
-                        ),
+                            booking.clientName!,
+                          ),
                     ],
                   ),
                   if (isCancelled &&
@@ -4594,9 +4594,9 @@ class _FluxSection extends StatelessWidget {
                     style: FilledButton.styleFrom(
                       backgroundColor: theme.colorScheme.primary,
                       foregroundColor: theme.colorScheme.onPrimary,
+                      ),
                     ),
                   ),
-                ),
                 if (driverId != null &&
                     (t.type == 'withdrawal' ||
                         t.type == 'recharge' ||

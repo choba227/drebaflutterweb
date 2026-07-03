@@ -8,8 +8,8 @@ import 'route_observer.dart';
 import '../services/session_service.dart';
 import '../services/account_identity_service.dart';
 import '../../features/welcome/presentation/pages/welcome_page.dart';
-import '../../features/onboarding/presentation/pages/onboarding_page.dart'
-    show OnboardingPage, hasCompletedOnboarding;
+import '../../core/utils/web_entry_route.dart';
+import '../../features/onboarding/presentation/pages/onboarding_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/welcome_choice_page.dart';
 import '../../features/auth/presentation/pages/client_login_page.dart';
@@ -135,11 +135,11 @@ class AppRouter {
       TransportCompaniesConfig.getById(id);
 
   static final GoRouter router = GoRouter(
-    initialLocation: kIsWeb ? '/onboarding' : '/welcome',
+    initialLocation: publicEntryRoute(),
     refreshListenable: sessionRefreshNotifier,
     redirect: (context, state) async {
       if (state.matchedLocation == '/') {
-        return kIsWeb ? '/onboarding' : '/welcome';
+        return publicEntryRoute();
       }
 
       final rideGuard = await BookingRouteGuard.redirectForRidePath(
@@ -152,30 +152,13 @@ class AppRouter {
       if (state.matchedLocation == '/auth-lock') {
         final hasClient = await SessionService.hasClientSession();
         final driverId = await SessionService.getDriverId();
-        if (!hasClient && driverId == null) return '/welcome';
+        if (!hasClient && driverId == null) return publicEntryRoute();
       }
-      // Web : ne pas afficher le splash interactif (tap peu fiable + cache SW).
-      if (kIsWeb && state.matchedLocation == '/welcome') {
-        try {
-          final completed = await hasCompletedOnboarding().timeout(
-            const Duration(seconds: 2),
-            onTimeout: () => false,
-          );
-          return completed ? '/welcome-choice' : '/onboarding';
-        } catch (_) {
-          return '/onboarding';
-        }
-      }
-
-      // Web : onboarding déjà vu → choix client/chauffeur directement.
-      if (kIsWeb && state.matchedLocation == '/onboarding') {
-        try {
-          final completed = await hasCompletedOnboarding().timeout(
-            const Duration(seconds: 2),
-            onTimeout: () => false,
-          );
-          if (completed) return '/welcome-choice';
-        } catch (_) {}
+      // Web : jamais de splash interactif — redirection synchrone (pas d'await).
+      if (kIsWeb &&
+          (state.matchedLocation == '/welcome' ||
+              state.matchedLocation == '/onboarding')) {
+        return kWebPublicEntryRoute;
       }
 
       // Mobile : session existante → dashboard direct depuis /welcome

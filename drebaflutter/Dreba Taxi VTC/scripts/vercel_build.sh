@@ -98,7 +98,9 @@ if [ -f build/web/index.html ]; then
   fi
   echo ">> Maps key dans build: $(grep -o 'key=[^&"]*' build/web/index.html | head -1 || echo 'non trouvée')"
   rm -f build/web/flutter_service_worker.js
-  echo ">> Service worker supprimé (pwa-strategy=none)"
+  BUILD_ID=$(date +%s)
+  sed -i "s|flutter_bootstrap.js|flutter_bootstrap.js?v=${BUILD_ID}|g" build/web/index.html || true
+  echo ">> Service worker supprimé, cache-bust v=${BUILD_ID}"
 fi
 
 # PWA : URL de démarrage à la racine (pas /app/ Firebase)

@@ -33,9 +33,16 @@ class _WelcomePageState extends State<WelcomePage>
       vsync: this,
       duration: const Duration(milliseconds: 3000),
     )..repeat();
-    _hintTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _showTouchHint = true);
-    });
+    if (kIsWeb) {
+      // Filet de sécurité : ne jamais rester bloqué sur le splash web.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _goToNext(context);
+      });
+    } else {
+      _hintTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _showTouchHint = true);
+      });
+    }
   }
 
   @override
@@ -49,6 +56,11 @@ class _WelcomePageState extends State<WelcomePage>
     if (_isNavigating) return;
     _isNavigating = true;
     try {
+      if (kIsWeb) {
+        if (!context.mounted) return;
+        context.go('/welcome-choice');
+        return;
+      }
       final completed = await hasCompletedOnboarding()
           .timeout(const Duration(seconds: 3), onTimeout: () => false);
       if (!context.mounted) return;

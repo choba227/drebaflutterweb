@@ -2,6 +2,7 @@ import '../models/booking_model.dart';
 import '../services/firestore_service.dart';
 import '../services/session_service.dart';
 import 'booking_navigation_helper.dart';
+import 'web_entry_route.dart';
 
 /// Vérifications d'accès et cohérence des routes course (client / chauffeur).
 class BookingRouteGuard {
@@ -17,7 +18,7 @@ class BookingRouteGuard {
   }) async {
     final bookingId = pathParameters['bookingId']?.trim();
     if (bookingId == null || bookingId.isEmpty) {
-      return '/welcome';
+      return publicEntryRoute();
     }
 
     final isClientWaiting =
@@ -47,13 +48,13 @@ class BookingRouteGuard {
 
     if (isDriverActive) {
       final driverId = await SessionService.getDriverId();
-      if (driverId == null || driverId.isEmpty) return '/welcome';
+      if (driverId == null || driverId.isEmpty) return publicEntryRoute();
       if (booking == null) return '/driver-dashboard';
       return _redirectForDriverRide(booking, driverId);
     }
 
     final hasClient = await SessionService.hasClientSession();
-    if (!hasClient) return '/welcome';
+    if (!hasClient) return publicEntryRoute();
     if (booking == null) return '/client-dashboard';
     return _redirectForClientRide(booking, path);
   }

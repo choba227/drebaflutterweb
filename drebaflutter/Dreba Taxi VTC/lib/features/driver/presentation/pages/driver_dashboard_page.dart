@@ -25,6 +25,7 @@ import '../../../../core/utils/distance_format_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/driver_scoring_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/widgets/background_location_disclosure_dialog.dart';

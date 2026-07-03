@@ -674,7 +674,7 @@ class FirestoreService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-      final driverRef = _firestore.collection('drivers').doc(driverId);
+      final driverRef2 = _firestore.collection('drivers').doc(driverId);
       transaction.update(driverRef, {
         'isOccupied': true,
         'currentBookingId': bookingId,

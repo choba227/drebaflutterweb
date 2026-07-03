@@ -16,11 +16,6 @@ class BookingRouteGuard {
     required String path,
     required Map<String, String> pathParameters,
   }) async {
-    final bookingId = pathParameters['bookingId']?.trim();
-    if (bookingId == null || bookingId.isEmpty) {
-      return publicEntryRoute();
-    }
-
     final isClientWaiting =
         path.startsWith(BookingNavigationHelper.waitingDriverPrefix);
     final isClientActive =
@@ -30,13 +25,20 @@ class BookingRouteGuard {
     final isDriverActive = path.contains('/driver-active-ride');
     final isPublicTrack = path.startsWith('/track-ride/');
 
-    if (isPublicTrack) return null;
-
+    // Routes hors parcours course : ne pas intercepter (login, onboarding, etc.).
     if (!isClientWaiting &&
         !isClientActive &&
         !isClientSelection &&
-        !isDriverActive) {
+        !isDriverActive &&
+        !isPublicTrack) {
       return null;
+    }
+
+    if (isPublicTrack) return null;
+
+    final bookingId = pathParameters['bookingId']?.trim();
+    if (bookingId == null || bookingId.isEmpty) {
+      return publicEntryRoute();
     }
 
     Booking? booking;

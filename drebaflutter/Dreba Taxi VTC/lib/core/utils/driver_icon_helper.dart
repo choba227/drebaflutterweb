@@ -1,3 +1,5 @@
+import '../constants/vehicle_assets.dart';
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -15,39 +17,16 @@ class DriverIconHelper {
 
   static final Map<String, BitmapDescriptor> _mapIconCache = {};
 
-  static String _normalizeType(String? serviceType) {
-    final type = (serviceType ?? '').toUpperCase().trim();
-    if (type == 'VIP' || type == 'STANDARD' || type == 'SIMPLE') return type;
-    return 'SIMPLE';
-  }
+  static String _normalizeType(String? serviceType) =>
+      VehicleAssets.normalizeType(serviceType);
 
-  /// Retourne le chemin de l'icône selon le type de service (carte, marqueurs)
-  /// SIMPLE : SIMPLE.png | STANDARD : STANDARD.png | VIP : VIP.png
-  static String getDriverIconPath(String? serviceType) {
-    switch (_normalizeType(serviceType)) {
-      case 'VIP':
-        return 'assets/icons/VIP.png';
-      case 'STANDARD':
-        return 'assets/icons/STANDARD.png';
-      case 'SIMPLE':
-      default:
-        return 'assets/icons/SIMPLE.png';
-    }
-  }
+  /// Illustration véhicule (liste, réservation, fiches).
+  static String getDriverIconPath(String? serviceType) =>
+      VehicleAssets.illustrationPath(serviceType);
 
-  /// Retourne le chemin de l'icône pour les cartes chauffeurs (liste, hors carte).
-  /// SIMPLE : SIMPLE.png | STANDARD : STANDARD.png | VIP : VIP.png
-  static String getDriverCardIconPath(String? serviceType) {
-    switch (_normalizeType(serviceType)) {
-      case 'VIP':
-        return 'assets/icons/VIP.png';
-      case 'STANDARD':
-        return 'assets/icons/STANDARD.png';
-      case 'SIMPLE':
-      default:
-        return 'assets/icons/SIMPLE.png';
-    }
-  }
+  /// Alias — même asset que [getDriverIconPath].
+  static String getDriverCardIconPath(String? serviceType) =>
+      VehicleAssets.illustrationPath(serviceType);
 
   /// Précharge les icônes Google Maps pour éviter des lags en live.
   static Future<void> preloadMapIcons() async {

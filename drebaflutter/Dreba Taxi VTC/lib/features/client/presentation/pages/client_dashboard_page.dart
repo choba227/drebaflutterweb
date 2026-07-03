@@ -21,10 +21,10 @@ import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 import 'favorites_page.dart';
-import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/routing/route_observer.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../../../core/widgets/dreba_vehicle_image.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
@@ -822,15 +822,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                         child: ClipRRect(
                           borderRadius:
                               BorderRadius.circular(borderRadius * 0.6),
-                          child: Image.asset(
-                            DriverIconHelper.getDriverCardIconPath(
-                                b.serviceType ?? b.taxiCategory),
+                          child: DrebaVehicleImage(
+                            serviceType: b.serviceType ?? b.taxiCategory,
                             fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => Icon(
-                              Icons.directions_car,
-                              size: 20,
-                              color: iconColor,
-                            ),
+                            fallbackIconSize: 20,
+                            fallbackColor: iconColor,
                           ),
                         ),
                       ),
@@ -1091,14 +1087,10 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(borderRadius * 0.8),
-                        child: Image.asset(
-                          DriverIconHelper.getDriverCardIconPath(
-                              b.serviceType ?? b.taxiCategory),
+                        child: DrebaVehicleImage(
+                          serviceType: b.serviceType ?? b.taxiCategory,
                           fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => Icon(
-                            Icons.directions_car,
-                            color: AppTheme.primaryOrange,
-                          ),
+                          fallbackColor: AppTheme.primaryOrange,
                         ),
                       ),
                     ),

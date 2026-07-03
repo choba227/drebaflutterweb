@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -17,6 +16,7 @@ import '../../../../core/utils/profile_completion_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../domain/client_register_draft.dart';
 import '../widgets/otp_pin_input.dart';
+import '../../../../core/widgets/recaptcha_web_hint.dart';
 
 /// Étape OTP inscription client — vérification SMS Firebase (Taxi Dreba).
 class ClientOtpVerificationPage extends StatefulWidget {
@@ -285,6 +285,7 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
                       ),
                     ),
                     SizedBox(height: hp * 1.5),
+                    const RecaptchaWebHint(),
                     _buildSmsCard(isDark, onSurface, secondaryColor),
                     SizedBox(height: hp * 1.8),
                     OtpPinInput(

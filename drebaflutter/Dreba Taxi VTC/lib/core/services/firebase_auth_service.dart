@@ -306,6 +306,13 @@ class FirebaseAuthService {
 
   // ---------- Phone Auth (SMS) ----------
 
+  /// Session web (ConfirmationResult) partagée entre instances du service.
+  static ConfirmationResult? _webConfirmationResult;
+
+  static void _clearWebPhoneSession() {
+    _webConfirmationResult = null;
+  }
+
   /// Envoie un code SMS sur le numéro (E.164). Retourne verificationId ou autoCredential si auto-vérif.
   Future<PhoneOtpResult> sendPhoneOtp(
     String phone, {
@@ -315,6 +322,11 @@ class FirebaseAuthService {
     if (!e164.startsWith('+227') || e164.length != 12) {
       throw Exception('Numéro invalide. Utilisez 8 chiffres (ex: 87776776).');
     }
+
+    if (kIsWeb) {
+      return _sendPhoneOtpWeb(e164);
+    }
+
     final completer = Completer<PhoneOtpResult>();
     String? verificationId;
 
@@ -328,7 +340,7 @@ class FirebaseAuthService {
       },
       verificationFailed: (FirebaseAuthException e) {
         if (!completer.isCompleted) {
-          final msg = _userFriendlyAuthErrorMessage(e.message ?? e.code);
+          final msg = _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code);
           completer.completeError(Exception(msg));
         }
       },
@@ -350,12 +362,55 @@ class FirebaseAuthService {
     return completer.future;
   }
 
+  /// Web : Firebase exige reCAPTCHA via [signInWithPhoneNumber].
+  Future<PhoneOtpResult> _sendPhoneOtpWeb(String e164) async {
+    _clearWebPhoneSession();
+
+    try {
+      // reCAPTCHA invisible géré par le SDK (modal si nécessaire).
+      final confirmation = await _auth.signInWithPhoneNumber(e164);
+      _webConfirmationResult = confirmation;
+      return PhoneOtpResult(verificationId: confirmation.verificationId);
+    } on FirebaseAuthException catch (e) {
+      _clearWebPhoneSession();
+      throw Exception(_userFriendlyAuthErrorMessage(e.message ?? e.code, e.code));
+    } catch (e) {
+      _clearWebPhoneSession();
+      rethrow;
+    }
+  }
+
   /// Connexion avec le code SMS reçu. Après succès, utiliser getClientAfterPhoneAuth / getDriverAfterPhoneAuth.
   Future<void> signInWithPhoneSms(String verificationId, String smsCode) async {
     final code = smsCode.trim();
     if (code.isEmpty || code.length < 4) {
       throw Exception('Veuillez entrer le code de vérification reçu par SMS.');
     }
+
+    if (kIsWeb && _webConfirmationResult != null) {
+      try {
+        await _webConfirmationResult!.confirm(code);
+        _clearWebPhoneSession();
+        final user = _auth.currentUser;
+        if (user != null && user.phoneNumber == null) {
+          await user.reload();
+        }
+        return;
+      } on FirebaseAuthException catch (e) {
+        switch (e.code) {
+          case 'invalid-verification-code':
+            throw Exception(
+                'Code incorrect ou expiré. Vérifiez le code reçu et réessayez.');
+          case 'session-expired':
+          case 'expired-action-code':
+            throw Exception('Le code a expiré. Demandez un nouveau code.');
+          default:
+            throw Exception(
+                _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code));
+        }
+      }
+    }
+
     final cred = PhoneAuthProvider.credential(
       verificationId: verificationId,
       smsCode: code,
@@ -375,14 +430,26 @@ class FirebaseAuthService {
         case 'expired-action-code':
           throw Exception('Le code a expiré. Demandez un nouveau code.');
         default:
-          throw Exception(_userFriendlyAuthErrorMessage(e.message ?? e.code));
+          throw Exception(_userFriendlyAuthErrorMessage(e.message ?? e.code, e.code));
       }
     }
   }
 
   /// Message utilisateur pour erreurs Play Integrity / reCAPTCHA / app identifier (SMS et Google).
-  static String _userFriendlyAuthErrorMessage(String message) {
+  static String _userFriendlyAuthErrorMessage(String message, [String? code]) {
     final lower = message.toLowerCase();
+    final normalizedCode = (code ?? '').toLowerCase();
+
+    if (normalizedCode == 'captcha-check-failed' ||
+        normalizedCode == 'auth/invalid-app-credential' ||
+        lower.contains('captcha-check-failed')) {
+      return 'Vérification de sécurité (reCAPTCHA) échouée. Réessayez et cochez « Je ne suis pas un robot ».';
+    }
+    if (normalizedCode == 'auth/unauthorized-domain' ||
+        lower.contains('unauthorized domain')) {
+      return 'Ce site n\'est pas autorisé pour l\'envoi de SMS. '
+          'Ajoutez le domaine dans Firebase Console → Authentication → Domaines autorisés.';
+    }
     if (lower.contains('app identifier') ||
         lower.contains('play integrity') ||
         lower.contains('recaptcha') ||
@@ -1160,6 +1227,7 @@ class FirebaseAuthService {
 
   User? getCurrentUser() => _auth.currentUser;
   Future<void> signOut() async {
+    _clearWebPhoneSession();
     await GoogleSignIn.instance.signOut();
     await _auth.signOut();
   }

@@ -23,6 +23,7 @@ import '../../../../core/services/saved_places_service.dart';
 import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/dreba_vehicle_image.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
@@ -2257,7 +2258,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       Expanded(
                         child: _buildStep2RefonteCategoryCard(
                           value: 'simple',
-                          iconPath: 'assets/icons/SIMPLE.png',
+                          serviceType: 'SIMPLE',
                           label: 'Simple',
                           description: 'Économique',
                           selected: _taxiCategory == 'simple',
@@ -2269,7 +2270,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       Expanded(
                         child: _buildStep2RefonteCategoryCard(
                           value: 'standard',
-                          iconPath: 'assets/icons/STANDARD.png',
+                          serviceType: 'STANDARD',
                           label: 'Standard',
                           description: 'Confort',
                           selected: _taxiCategory == 'standard',
@@ -2281,7 +2282,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       Expanded(
                         child: _buildStep2RefonteCategoryCard(
                           value: 'vip',
-                          iconPath: 'assets/icons/VIP.png',
+                          serviceType: 'VIP',
                           label: 'VIP',
                           description: 'Premium',
                           selected: _taxiCategory == 'vip',
@@ -2468,7 +2469,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   Widget _buildStep2RefonteCategoryCard({
     required String value,
-    required String iconPath,
+    required String serviceType,
     required String label,
     required String description,
     required bool selected,
@@ -2514,14 +2515,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             SizedBox(
               width: 42,
               height: 42,
-              child: Image.asset(
-                iconPath,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => Icon(
-                  Icons.directions_car,
-                  color: accentColor,
-                  size: 30,
-                ),
+              child: DrebaVehicleImage(
+                serviceType: serviceType,
+                width: 42,
+                height: 42,
+                fallbackColor: accentColor,
               ),
             ),
             const SizedBox(height: 7),

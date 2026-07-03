@@ -16,6 +16,7 @@ import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../domain/driver_register_draft.dart';
 import '../widgets/otp_pin_input.dart';
+import '../../../../core/widgets/recaptcha_web_hint.dart';
 
 /// Étape OTP inscription chauffeur — vérification SMS Firebase (Taxi Dreba).
 class DriverOtpVerificationPage extends StatefulWidget {
@@ -336,6 +337,7 @@ class _DriverOtpVerificationPageState extends State<DriverOtpVerificationPage> {
                       ),
                     ),
                     SizedBox(height: hp * 1.5),
+                    const RecaptchaWebHint(),
                     _buildSmsCard(isDark, onSurface, secondaryColor),
                     SizedBox(height: hp * 1.8),
                     OtpPinInput(

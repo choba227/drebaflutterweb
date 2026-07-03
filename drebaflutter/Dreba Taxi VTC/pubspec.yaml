@@ -104,6 +104,9 @@ flutter:
 
   assets:
     - assets/icons/
+    - assets/vehicles/
+    - assets/vehicles/simple.svg
+    - assets/vehicles/standard.svg
     - assets/icons/SIMPLE.png
     - assets/icons/STANDARD.png
     - assets/icons/VIP.png

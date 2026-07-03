@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../../../core/widgets/dreba_vehicle_image.dart';
 
 /// Clé pour marquer l'onboarding comme vu (nouveaux utilisateurs uniquement).
 const String _kOnboardingCompleted = 'onboarding_completed';
@@ -334,21 +335,21 @@ class _OnboardingCategoriesIllustration extends StatelessWidget {
             children: const [
               _CategoryCard(
                 label: 'Simple',
+                serviceType: 'SIMPLE',
                 color: Color(0xFF757575),
-                icon: Icons.directions_car_outlined,
               ),
               SizedBox(height: 12),
               _CategoryCard(
                 label: 'Standard',
+                serviceType: 'STANDARD',
                 color: _kOnboardingYellow,
-                icon: Icons.local_taxi_outlined,
                 highlighted: true,
               ),
               SizedBox(height: 12),
               _CategoryCard(
                 label: 'VIP',
+                serviceType: 'VIP',
                 color: Color(0xFF1A1A1A),
-                icon: Icons.diamond_outlined,
               ),
             ],
           ),
@@ -361,14 +362,14 @@ class _OnboardingCategoriesIllustration extends StatelessWidget {
 class _CategoryCard extends StatelessWidget {
   const _CategoryCard({
     required this.label,
+    required this.serviceType,
     required this.color,
-    required this.icon,
     this.highlighted = false,
   });
 
   final String label;
+  final String serviceType;
   final Color color;
-  final IconData icon;
   final bool highlighted;
 
   @override
@@ -386,14 +387,15 @@ class _CategoryCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 42,
+          SizedBox(
+            width: 72,
             height: 42,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(10),
+            child: DrebaVehicleImage(
+              serviceType: serviceType,
+              width: 72,
+              height: 42,
+              fallbackColor: color,
             ),
-            child: Icon(icon, color: color, size: 24),
           ),
           const SizedBox(width: 14),
           Text(

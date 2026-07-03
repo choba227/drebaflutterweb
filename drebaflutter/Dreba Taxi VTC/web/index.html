@@ -36,10 +36,15 @@
 <body>
   <div id="recaptcha-container" style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:99999;"></div>
   <script>
-    // Évite que d'anciennes versions restent bloquées par le service worker.
+    // Migration : désactive l'ancien service worker et vide les caches Flutter.
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then(function (regs) {
         regs.forEach(function (r) { r.unregister(); });
+      });
+    }
+    if (window.caches) {
+      caches.keys().then(function (keys) {
+        keys.forEach(function (k) { caches.delete(k); });
       });
     }
   </script>

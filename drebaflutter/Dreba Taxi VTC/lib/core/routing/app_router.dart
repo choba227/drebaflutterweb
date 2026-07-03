@@ -135,11 +135,11 @@ class AppRouter {
       TransportCompaniesConfig.getById(id);
 
   static final GoRouter router = GoRouter(
-    initialLocation: '/welcome',
+    initialLocation: kIsWeb ? '/onboarding' : '/welcome',
     refreshListenable: sessionRefreshNotifier,
     redirect: (context, state) async {
       if (state.matchedLocation == '/') {
-        return '/welcome';
+        return kIsWeb ? '/onboarding' : '/welcome';
       }
 
       final rideGuard = await BookingRouteGuard.redirectForRidePath(
@@ -155,7 +155,6 @@ class AppRouter {
         if (!hasClient && driverId == null) return '/welcome';
       }
       // Web : ne pas afficher le splash interactif (tap peu fiable + cache SW).
-      // Redirection immédiate vers onboarding ou choix client/chauffeur.
       if (kIsWeb && state.matchedLocation == '/welcome') {
         try {
           final completed = await hasCompletedOnboarding().timeout(
@@ -166,6 +165,17 @@ class AppRouter {
         } catch (_) {
           return '/onboarding';
         }
+      }
+
+      // Web : onboarding déjà vu → choix client/chauffeur directement.
+      if (kIsWeb && state.matchedLocation == '/onboarding') {
+        try {
+          final completed = await hasCompletedOnboarding().timeout(
+            const Duration(seconds: 2),
+            onTimeout: () => false,
+          );
+          if (completed) return '/welcome-choice';
+        } catch (_) {}
       }
 
       // Mobile : session existante → dashboard direct depuis /welcome

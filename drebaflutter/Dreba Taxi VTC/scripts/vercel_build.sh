@@ -97,6 +97,8 @@ if [ -f build/web/index.html ]; then
     sed -i 's|&callback=drebaOnGoogleMapsReady||g' build/web/index.html || true
   fi
   echo ">> Maps key dans build: $(grep -o 'key=[^&"]*' build/web/index.html | head -1 || echo 'non trouvée')"
+  rm -f build/web/flutter_service_worker.js
+  echo ">> Service worker supprimé (pwa-strategy=none)"
 fi
 
 # PWA : URL de démarrage à la racine (pas /app/ Firebase)

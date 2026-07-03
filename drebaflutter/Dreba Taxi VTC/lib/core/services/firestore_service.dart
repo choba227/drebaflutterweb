@@ -6,7 +6,7 @@ import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'client_account_guard_service.dart';
 import 'driver_registration_verification_service.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/booking_model.dart';
 import '../models/driver_model.dart';
@@ -34,6 +34,12 @@ class FirestoreService {
       await _auth.signInAnonymously();
     } catch (e) {
       debugPrint('⚠️ Échec Auth Anonyme FirestoreService: $e');
+      if (kIsWeb) {
+        throw Exception(
+          'Connexion Firebase impossible sur le web. Ajoutez dreba.vercel.app '
+          'dans Firebase Auth → domaines autorisés, puis rechargez la page.',
+        );
+      }
       rethrow;
     }
     if (_auth.currentUser == null) {

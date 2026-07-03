@@ -6,7 +6,7 @@
   "outputDirectory": "build/web",
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|assets/|canvaskit/|icons/|flutter_bootstrap\\.js|flutter\\.js|main\\.dart\\.js|manifest\\.json|favicon\\.png|version\\.json|\\.js$|\\.wasm$|\\.png$|\\.json$).*)",
       "destination": "/index.html"
     }
   ],

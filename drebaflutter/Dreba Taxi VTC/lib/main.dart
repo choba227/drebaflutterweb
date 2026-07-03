@@ -93,9 +93,8 @@ Future<void> _runApp() async {
   try {
     await initializeFirebaseApp();
   } catch (e) {
-    // Erreur fatale : sans Firebase, Auth/Firestore deviennent instables.
-    debugPrint('Erreur fatale initialisation Firebase: $e');
-    rethrow;
+    debugPrint('Erreur initialisation Firebase: $e');
+    if (!kIsWeb) rethrow;
   }
 
   // Initialize services

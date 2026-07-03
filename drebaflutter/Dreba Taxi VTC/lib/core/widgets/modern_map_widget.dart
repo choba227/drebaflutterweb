@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show Factory;
+import 'package:flutter/foundation.dart' show Factory, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -72,6 +72,8 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   double _pulseProgress = 0.0; // 0..1
   double _currentZoom = 13.0;
   bool _mapReady = false;
+  bool _mapLoadTimedOut = false;
+  Timer? _webMapTimeout;
 
   @override
   void initState() {
@@ -90,6 +92,19 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       });
     }
 
+    if (kIsWeb) {
+      _webMapTimeout = Timer(const Duration(seconds: 12), () {
+        if (!mounted || _mapReady) return;
+        setState(() => _mapLoadTimedOut = true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulseTimer?.cancel();
+    _webMapTimeout?.cancel();
+    super.dispose();
   }
 
   Future<void> _centerMap() async {

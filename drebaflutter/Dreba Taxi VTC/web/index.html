@@ -1,19 +1,6 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
@@ -21,39 +8,83 @@
   <meta name="description" content="Dréba VTC - Réservation de taxis et VTC au Niger.">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <!-- Icône et branding (favicon, moteurs de recherche, réseaux sociaux) -->
   <link rel="icon" type="image/png" href="favicon.png"/>
   <link rel="apple-touch-icon" href="icons/Icon-192.png"/>
   <meta name="theme-color" content="#EFB556"/>
 
-  <!-- Google Sign-In (web). En prod : définir GOOGLE_SIGNIN_CLIENT_ID puis lancer `node scripts/inject_web_client_id.js` avant `flutter build web`. -->
   <meta name="google-signin-client_id" content="1093446155626-8g6seha91ouevsvqh5u6n68o960hbc3c.apps.googleusercontent.com"/>
 
-  <!-- Open Graph (Facebook, LinkedIn, moteurs de recherche) -->
   <meta property="og:title" content="Dréba VTC - Taxi et VTC au Niger"/>
   <meta property="og:description" content="Réservation de taxis et VTC. Simple, Standard, VIP."/>
   <meta property="og:image" content="icons/Icon-512.png"/>
   <meta property="og:type" content="website"/>
-  <!-- Twitter Card -->
   <meta name="twitter:card" content="summary"/>
   <meta name="twitter:title" content="Dréba VTC"/>
   <meta name="twitter:description" content="Réservation de taxis et VTC au Niger."/>
   <meta name="twitter:image" content="icons/Icon-512.png"/>
 
-  <!-- Google Maps JS API — clé injectée au build (GOOGLE_MAPS_API_KEY). Même clé que Directions / Android. -->
-  <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU&libraries=places,geometry&loading=async"></script>
+  <!-- Google Maps JavaScript API — clé injectée au build (GOOGLE_MAPS_API_KEY) -->
+  <script>
+    window.drebaMapsReady = false;
+    window.drebaMapsLoadError = null;
+    function drebaOnGoogleMapsReady() {
+      window.drebaMapsReady = true;
+      window.dispatchEvent(new Event('dreba-maps-ready'));
+    }
+    function drebaOnGoogleMapsError() {
+      window.drebaMapsLoadError = 'Google Maps API refusée (clé ou domaine).';
+      window.dispatchEvent(new Event('dreba-maps-error'));
+    }
+  </script>
+  <script
+    async
+    defer
+    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU&libraries=places,geometry&callback=drebaOnGoogleMapsReady"
+    onerror="drebaOnGoogleMapsError()">
+  </script>
 
-  <!-- PWA / Mobile -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Dréba VTC">
 
   <title>Dréba VTC - Taxi et VTC au Niger</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    #dreba-boot {
+      position: fixed;
+      inset: 0;
+      z-index: 99998;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #FEC400;
+      font-family: system-ui, sans-serif;
+      transition: opacity 0.4s ease;
+    }
+    #dreba-boot.hide { opacity: 0; pointer-events: none; }
+    #dreba-boot h1 { margin: 0 0 8px; font-size: 2rem; color: #fff; letter-spacing: 0.15em; }
+    #dreba-boot p { margin: 0; color: rgba(255,255,255,0.9); font-size: 0.95rem; }
+  </style>
 </head>
 <body>
-  <!-- Conteneur reCAPTCHA Firebase Phone Auth (web) -->
+  <div id="dreba-boot" aria-live="polite">
+    <h1>DRÉBA</h1>
+    <p>Chargement de l'application…</p>
+  </div>
+
   <div id="recaptcha-container" style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:99999;"></div>
+  <script>
+    function drebaHideBoot() {
+      var el = document.getElementById('dreba-boot');
+      if (!el || el.classList.contains('hide')) return;
+      el.classList.add('hide');
+      setTimeout(function () { el.remove(); }, 500);
+    }
+    window.addEventListener('flutter-first-frame', drebaHideBoot);
+    setTimeout(drebaHideBoot, 25000);
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

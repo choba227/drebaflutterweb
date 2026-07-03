@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 
 import '../constants/app_animations.dart';
@@ -57,6 +57,7 @@ import '../../core/utils/booking_navigation_helper.dart';
 import '../../core/utils/booking_route_guard.dart';
 import '../../core/utils/client_session_helper.dart';
 import '../../core/utils/profile_completion_helper.dart';
+import '../../core/utils/web_async_guard.dart';
 
 class AppRouter {
   static Future<String?> _routeForActiveClientBooking({
@@ -161,9 +162,12 @@ class AppRouter {
 
         if (hasClient) {
           final clientId = await SessionService.getClientId();
-          final client = await identity.resolveClientFromSession(
-            clientId: clientId,
-            phoneE164: clientPhone,
+          final client = await guardWebAsync(
+            identity.resolveClientFromSession(
+              clientId: clientId,
+              phoneE164: clientPhone,
+            ),
+            debugLabel: 'resolveClientFromSession/welcome',
           );
           if (client == null) {
             await SessionService.clearClientSession();
@@ -177,9 +181,12 @@ class AppRouter {
                 clientId: client.clientId,
               );
             }
-            final activeRoute = await _routeForActiveClientBooking(
-              clientPhoneE164: clientPhone,
-              clientId: client.clientId,
+            final activeRoute = await guardWebAsync(
+              _routeForActiveClientBooking(
+                clientPhoneE164: clientPhone,
+                clientId: client.clientId,
+              ),
+              debugLabel: 'activeClientBooking/welcome',
             );
             if (activeRoute != null) return activeRoute;
             return '/client-dashboard';
@@ -188,9 +195,12 @@ class AppRouter {
 
         if (driverId != null) {
           final driverPhone = await SessionService.getDriverPhoneE164();
-          final driver = await identity.resolveDriverFromSession(
-            driverId: driverId,
-            phoneE164: driverPhone,
+          final driver = await guardWebAsync(
+            identity.resolveDriverFromSession(
+              driverId: driverId,
+              phoneE164: driverPhone,
+            ),
+            debugLabel: 'resolveDriverFromSession/welcome',
           );
           if (driver == null) {
             await SessionService.clearDriverSession();
@@ -203,7 +213,10 @@ class AppRouter {
                 serviceType: driver.serviceType,
               );
             }
-            final activeRoute = await _routeForActiveDriverBooking(driver.driverId);
+            final activeRoute = await guardWebAsync(
+              _routeForActiveDriverBooking(driver.driverId),
+              debugLabel: 'activeDriverBooking/welcome',
+            );
             if (activeRoute != null) return activeRoute;
             return '/driver-dashboard';
           }

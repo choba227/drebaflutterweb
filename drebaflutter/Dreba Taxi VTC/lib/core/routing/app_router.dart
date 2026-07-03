@@ -161,6 +161,33 @@ class AppRouter {
         return kWebPublicEntryRoute;
       }
 
+      // Web : session existante → dashboard (évite de repasser par welcome-choice).
+      if (kIsWeb && state.matchedLocation == '/welcome-choice') {
+        final hasClient = await SessionService.hasClientSession();
+        if (hasClient) {
+          final clientId = await SessionService.getClientId();
+          final clientPhone = await SessionService.getClientPhoneE164();
+          final activeRoute = await guardWebAsync(
+            _routeForActiveClientBooking(
+              clientPhoneE164: clientPhone,
+              clientId: clientId,
+            ),
+            debugLabel: 'activeClientBooking/welcome-choice',
+          );
+          if (activeRoute != null) return activeRoute;
+          return '/client-dashboard';
+        }
+        final driverId = await SessionService.getDriverId();
+        if (driverId != null) {
+          final activeRoute = await guardWebAsync(
+            _routeForActiveDriverBooking(driverId),
+            debugLabel: 'activeDriverBooking/welcome-choice',
+          );
+          if (activeRoute != null) return activeRoute;
+          return '/driver-dashboard';
+        }
+      }
+
       // Mobile : session existante → dashboard direct depuis /welcome
       if (state.matchedLocation == '/welcome' && !kIsWeb) {
         final hasClient = await SessionService.hasClientSession();

@@ -2603,6 +2603,7 @@ class FirestoreService {
     String? vehicleColor,
     Map<String, dynamic>? photoAnalysisReport,
     bool smsOtpVerified = false,
+    String? firebaseUid,
   }) async {
     final verifier = DriverRegistrationVerificationService(firestore: _firestore);
     final normalizedPhone = verifier.normalizePhone(phone);
@@ -2646,6 +2647,7 @@ class FirestoreService {
       'plate': normalizedPlate,
       'serviceType': serviceType,
       'vehicleBrand': vehicleBrand.trim(),
+      // `pinHash` = hash SHA-256 du mot de passe local (connexion par numéro).
       'pinHash': pinHash,
       'locationSharingAccepted': locationSharingAccepted,
       'email': email != null && email.trim().isNotEmpty
@@ -2676,6 +2678,8 @@ class FirestoreService {
       },
       'isOnline': false,
       'isBlocked': false,
+      if (firebaseUid != null && firebaseUid.trim().isNotEmpty)
+        'firebaseUid': firebaseUid.trim(),
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     };

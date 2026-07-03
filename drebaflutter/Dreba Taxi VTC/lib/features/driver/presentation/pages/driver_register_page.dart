@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +14,7 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
+import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../auth/domain/driver_register_draft.dart';
 import '../widgets/driver_verification_indicator.dart';
@@ -117,12 +116,6 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
     _pinController.dispose();
     _confirmPinController.dispose();
     super.dispose();
-  }
-
-  String _hashPin(String pin) {
-    final bytes = utf8.encode(pin);
-    final digest = sha256.convert(bytes);
-    return digest.toString();
   }
 
   String _normalizePhone(String phone) =>
@@ -599,12 +592,10 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
             _hasVehiclePhoto &&
             !_uploadingVehicle;
       case 3:
-        final pin = _pinController.text;
-        final confirmPin = _confirmPinController.text;
-        return pin.length >= 4 &&
-            pin.length <= 6 &&
-            pin == confirmPin &&
-            RegExp(r'^[0-9]+$').hasMatch(pin);
+        final pin = _pinController.text.trim();
+        final confirmPin = _confirmPinController.text.trim();
+        return LocalPasswordHelper.validate(pin) == null &&
+            pin == confirmPin;
       case 4:
         return _acceptTerms;
       default:
@@ -624,7 +615,15 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
       await _firestoreService.ensureAnonymousAuth();
 
       final normalizedPhone = _normalizePhone(_phoneController.text);
-      final pinHash = _hashPin(_pinController.text);
+      final pinHash = _authService.hashPin(_pinController.text);
+
+      String? pendingFirebaseUid;
+      String? pendingFirebaseEmail;
+      final oauthUser = _authService.getCurrentUser();
+      if (oauthUser != null && !oauthUser.isAnonymous) {
+        pendingFirebaseUid = oauthUser.uid;
+        pendingFirebaseEmail = oauthUser.email;
+      }
 
       final tempDriverId =
           'DR${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}${normalizedPhone.substring(0, 3)}';
@@ -680,6 +679,8 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
         vehiclePhotoUrl: finalVehicleUrl!,
         licensePhotoUrl: finalLicenseUrl!,
         photoAnalysisReport: photoAnalysisReport,
+        pendingFirebaseUid: pendingFirebaseUid,
+        pendingFirebaseEmail: pendingFirebaseEmail,
       );
 
       final result = await _authService.sendPhoneOtp(draft.phone);
@@ -1512,7 +1513,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                   controller: _pinController,
                   decoration: InputDecoration(
                     labelText: 'Créer un mot de passe',
-                    hintText: '4 à 6 chiffres',
+                    hintText: LocalPasswordHelper.hintText(),
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -1524,18 +1525,15 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                     ),
                   ),
                   obscureText: _obscurePin,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ],
+                  keyboardType: TextInputType.visiblePassword,
+                  inputFormatters: LocalPasswordHelper.inputFormatters(),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _confirmPinController,
                   decoration: InputDecoration(
                     labelText: 'Confirmer votre mot de passe',
-                    hintText: '4 à 6 chiffres',
+                    hintText: LocalPasswordHelper.hintText(),
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -1554,11 +1552,8 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                         : null,
                   ),
                   obscureText: _obscureConfirmPin,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ],
+                  keyboardType: TextInputType.visiblePassword,
+                  inputFormatters: LocalPasswordHelper.inputFormatters(),
                   onChanged: (_) => setState(() {}),
                 ),
                 if (pinMatch && _pinController.text.isNotEmpty)

@@ -16,6 +16,7 @@ class Driver {
   final String? serviceType; // simple, standard, vip
   final String? vehicleBrand;
   final String? vehicleColor;
+  /// Hash SHA-256 du mot de passe local (connexion par numéro). Champ Firestore : `pinHash`.
   final String? pinHash;
   final bool? locationSharingAccepted;
   final Map<String, dynamic>? location;

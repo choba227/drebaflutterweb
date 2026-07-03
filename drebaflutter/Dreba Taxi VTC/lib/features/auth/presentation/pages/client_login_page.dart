@@ -13,6 +13,8 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/auth_error_helper.dart';
 import '../../../../core/utils/auth_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/local_password_helper.dart';
+import '../../../../core/utils/oauth_account_resolution_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../widgets/niger_phone_field.dart';
 import '../widgets/social_auth_button.dart';
@@ -174,7 +176,12 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
       if (!mounted) return;
       Client? c = result.client;
       if (c == null && result.driver == null) {
-        c = await _authService.createClientFromGoogleUser();
+        await OAuthAccountResolutionHelper.handleUnlinkedClientSession(
+          context: context,
+          auth: _authService,
+          providerLabel: 'Apple',
+        );
+        return;
       }
       if (c != null) {
         await SessionService.setClientSession(
@@ -311,7 +318,12 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
       if (!mounted) return;
       Client? c = result.client;
       if (c == null && result.driver == null) {
-        c = await _authService.createClientFromGoogleUser();
+        await OAuthAccountResolutionHelper.handleUnlinkedClientSession(
+          context: context,
+          auth: _authService,
+          providerLabel: 'Google',
+        );
+        return;
       }
       if (c != null) {
         await SessionService.setClientSession(
@@ -487,7 +499,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                         color: theme.colorScheme.onSurface,
                                       ),
                                       obscureText: _obscurePin,
-                                      keyboardType: TextInputType.number,
+                                      keyboardType: TextInputType.visiblePassword,
                                       textInputAction: TextInputAction.done,
                                       onFieldSubmitted: (_) {
                                         if (!_isLoading &&
@@ -496,21 +508,13 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                           _handleLogin();
                                         }
                                       },
-                                      inputFormatters: [
-                                        FilteringTextInputFormatter.digitsOnly,
-                                        LengthLimitingTextInputFormatter(6),
-                                      ],
+                                      inputFormatters:
+                                          LocalPasswordHelper.inputFormatters(),
                                       validator: (v) {
                                         if (_mode != _ClientLoginMode.pinLogin) {
                                           return null;
                                         }
-                                        if (v == null || v.isEmpty) {
-                                          return 'Entrez votre mot de passe';
-                                        }
-                                        if (v.length < 4) {
-                                          return 'Au moins 4 chiffres';
-                                        }
-                                        return null;
+                                        return LocalPasswordHelper.validate(v);
                                       },
                                     ),
                                     Align(
@@ -522,8 +526,8 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                                 final phone = _phoneDigits();
                                                 context.push(
                                                   phone.isNotEmpty
-                                                      ? '/forgot-pin?type=client&phone=${Uri.encodeComponent(phone)}'
-                                                      : '/forgot-pin?type=client',
+                                                      ? '/forgot-password?type=client&phone=${Uri.encodeComponent(phone)}'
+                                                      : '/forgot-password?type=client',
                                                 );
                                               },
                                         child: Text(

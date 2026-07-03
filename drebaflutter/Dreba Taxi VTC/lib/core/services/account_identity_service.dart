@@ -179,16 +179,64 @@ class AccountIdentityService {
     }
     if (await driverPhoneExists(normalized)) {
       throw Exception(
-        'Ce numéro est déjà utilisé comme chauffeur. Connectez-vous avec votre code PIN.',
+        'Ce numéro est déjà utilisé comme chauffeur. Connectez-vous avec votre mot de passe.',
       );
     }
   }
 
-  /// Compte créé sans OTP ou profil incomplet.
+  /// Compte créé sans OTP ou profil incomplet (connexion téléphone + mot de passe).
   bool isIncompleteClient(Map<String, dynamic> data) {
     if (data['phoneVerified'] == true) return false;
     final status = (data['accountStatus'] ?? '').toString();
-    return status == 'incomplete' || data['pinHash'] == null;
+    if (status == 'incomplete') return true;
+
+    final phone = (data['phone'] ?? '').toString();
+    // Brouillon OAuth/email (clients/{uid}) : connexion via Google/Apple/email, pas téléphone.
+    if (phone == '00000000') return false;
+
+    final pinHash = data['pinHash'];
+    if (pinHash == null) return true;
+    if (pinHash.toString().trim().isEmpty) return true;
+    return false;
+  }
+
+  /// Brouillon OAuth abandonné (phone placeholder, pas de mot de passe local).
+  bool isPlaceholderOAuthClientDoc(Map<String, dynamic> data) {
+    final phone = (data['phone'] ?? '').toString();
+    if (phone != '00000000') return false;
+    if (data['phoneVerified'] == true) return false;
+    final pinHash = (data['pinHash'] ?? '').toString().trim();
+    if (pinHash.isNotEmpty) return false;
+    final status = (data['accountStatus'] ?? '').toString();
+    if (status == 'active') return false;
+    return true;
+  }
+
+  /// Supprime les docs client brouillon liés à un uid Firebase (évite les fantômes).
+  Future<void> cleanupAbandonedPlaceholderClientsForUid(String firebaseUid) async {
+    if (firebaseUid.trim().isEmpty) return;
+    try {
+      final uid = firebaseUid.trim();
+      final direct =
+          await _firestore.collection(clientsCollection).doc(uid).get();
+      if (direct.exists &&
+          isPlaceholderOAuthClientDoc(direct.data() ?? const {})) {
+        await direct.reference.delete();
+      }
+
+      final byUid = await _firestore
+          .collection(clientsCollection)
+          .where('firebaseUid', isEqualTo: uid)
+          .get();
+      for (final doc in byUid.docs) {
+        final data = doc.data();
+        if (isPlaceholderOAuthClientDoc(data)) {
+          await doc.reference.delete();
+        }
+      }
+    } catch (e) {
+      debugPrint('AccountIdentityService cleanupPlaceholder: $e');
+    }
   }
 
   /// Résout le client à partir de la session locale (répare les IDs obsolètes).

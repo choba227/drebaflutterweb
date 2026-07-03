@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/providers/theme_provider.dart';
@@ -213,22 +214,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
                 _buildListTile(
                   context,
-                  title: _authService.isEmailUser
-                      ? l10n.settingsChangePassword
-                      : l10n.settingsChangePin,
-                  subtitle: _authService.isEmailUser
-                      ? l10n.settingsChangePasswordSubtitle
-                      : l10n.settingsChangePinSubtitle,
+                  title: l10n.settingsChangePin,
+                  subtitle: l10n.settingsChangePinSubtitle,
                   trailing: Icon(Icons.chevron_right,
                         color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  onTap: () {
-                    if (_authService.isEmailUser) {
-                      _showChangeFirebasePasswordDialog(context);
-                    } else {
-                      _showChangePasswordDialog(context);
-                    }
-                  },
+                  onTap: () => _showChangePasswordDialog(context),
                 ),
+                if (_authService.isEmailUser)
+                  _buildListTile(
+                    context,
+                    title: l10n.settingsChangePassword,
+                    subtitle: l10n.settingsChangePasswordSubtitle,
+                    trailing: Icon(Icons.chevron_right,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    onTap: () => _showChangeFirebasePasswordDialog(context),
+                  ),
               ],
             ),
 
@@ -238,6 +238,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               title: l10n.settingsSectionSecurity,
               icon: Icons.security_outlined,
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Text(
+                    'Deux mots de passe possibles : local (numéro, 4–32 caractères) '
+                    'et email Firebase (min. 6 caractères) si vous utilisez les deux méthodes.',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
                 if (_biometricAvailable)
                   _buildSwitchTile(
                     context,
@@ -846,11 +858,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     ),
                   ),
                   obscureText: obscureOldPin,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ],
+                  keyboardType: TextInputType.visiblePassword,
+                  inputFormatters: LocalPasswordHelper.inputFormatters(),
                 ),
                 const SizedBox(height: 16),
                 TextField(
@@ -870,11 +879,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     ),
                   ),
                   obscureText: obscureNewPin,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ],
+                  keyboardType: TextInputType.visiblePassword,
+                  inputFormatters: LocalPasswordHelper.inputFormatters(),
                 ),
                 const SizedBox(height: 16),
                 TextField(
@@ -894,11 +900,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     ),
                   ),
                   obscureText: obscureConfirmPin,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ],
+                  keyboardType: TextInputType.visiblePassword,
+                  inputFormatters: LocalPasswordHelper.inputFormatters(),
                 ),
               ],
             ),
@@ -928,10 +931,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   );
                   return;
                 }
-                if (newPin.length < 4) {
+                final passwordError = LocalPasswordHelper.validate(newPin);
+                if (passwordError != null) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text(l10n.pinMinLength),
+                      content: Text(passwordError),
                       backgroundColor: AppTheme.errorRed,
                     ),
                   );
@@ -991,6 +995,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     'pinHash': newHash,
                     'updatedAt': FieldValue.serverTimestamp(),
                   });
+
+                  final bio = BiometricAuthService();
+                  final phone8 = auth.normalizePhone(clientPhone);
+                  await bio.refreshClientPasswordIfStored(
+                    phone: phone8,
+                    password: newPin,
+                  );
 
                   oldPinController.dispose();
                   newPinController.dispose();

@@ -131,4 +131,21 @@ class BiometricAuthService {
 
   Future<void> clearDriverCredentials() async => _storage.delete(key: _driverStorageKey);
   Future<void> clearClientCredentials() async => _storage.delete(key: _clientStorageKey);
+
+  /// Met à jour le mot de passe stocké si la biométrie est déjà configurée.
+  Future<void> refreshClientPasswordIfStored({
+    required String phone,
+    required String password,
+  }) async {
+    if (!await hasStoredClientCredentials()) return;
+    await saveClientCredentials(phone: phone, pin: password);
+  }
+
+  Future<void> refreshDriverPasswordIfStored({
+    required String phone,
+    required String password,
+  }) async {
+    if (!await hasStoredDriverCredentials()) return;
+    await saveDriverCredentials(phone: phone, pin: password);
+  }
 }

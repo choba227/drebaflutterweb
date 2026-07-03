@@ -92,7 +92,8 @@ class FirebaseAuthService {
       final data = doc.data()!;
       if (_identity.isIncompleteClient(data)) {
         throw Exception(
-          'Inscription incomplète pour ce numéro. Terminez la création de compte.',
+          'Inscription non terminée pour ce numéro. '
+          'Reprenez la création de compte depuis l\'écran d\'inscription.',
         );
       }
 
@@ -255,7 +256,7 @@ class FirebaseAuthService {
           });
         }
       }
-      if (!pinValid) throw Exception('Code PIN incorrect.');
+      if (!pinValid) throw Exception('Mot de passe incorrect.');
 
       return driver;
     } catch (e) {
@@ -783,6 +784,7 @@ class FirebaseAuthService {
   }
 
   /// Crée un chauffeur à partir du compte Google (inscription automatique si inexistant).
+  @Deprecated('Utiliser inscription complète ou linkFirebaseUserToDriver.')
   Future<Driver> createDriverFromGoogleUser() async {
     final user = _auth.currentUser;
     if (user == null) throw Exception('Aucun utilisateur Google connecté.');
@@ -1065,6 +1067,7 @@ class FirebaseAuthService {
   }
 
   /// Crée un chauffeur à partir du compte email (inscription).
+  @Deprecated('Utiliser inscription complète ou linkFirebaseUserToDriver.')
   Future<Driver> createDriverFromEmailUser({
     required String email,
     required String firstName,
@@ -1125,22 +1128,29 @@ class FirebaseAuthService {
     final storedHash = data['pinHash'] as String?;
     final oldPin = data['pin'] as String?;
     bool ok = storedHash == pinHash || (oldPin != null && oldPin == pin);
-    if (!ok) throw Exception('Code PIN incorrect.');
+    if (!ok) throw Exception('Mot de passe incorrect.');
     await _identity.linkFirebaseUidToClientDoc(
       ref: doc.reference,
       firebaseUid: user.uid,
     );
+    await _identity.cleanupAbandonedPlaceholderClientsForUid(user.uid);
     return Client.fromFirestore(await doc.reference.get());
   }
 
-  /// Lie l'utilisateur Firebase courant à un compte chauffeur (téléphone uniquement, pas de PIN côté driver).
-  Future<Driver> linkFirebaseUserToDriver(String phone) async {
+  /// Lie l'utilisateur Firebase courant à un compte chauffeur (téléphone + mot de passe).
+  Future<Driver> linkFirebaseUserToDriver(String phone, String password) async {
     final user = _auth.currentUser;
     if (user == null) throw Exception('Aucun utilisateur connecté.');
     final normalizedPhone = normalizePhone(phone);
     if (normalizedPhone.length != 8) throw Exception('Numéro invalide.');
+    final pinHash = hashPin(password);
     final doc = await _identity.findDriverDoc(phone: normalizedPhone);
     if (doc == null) throw Exception('Compte chauffeur introuvable.');
+    final data = doc.data()!;
+    final storedHash = data['pinHash'] as String?;
+    final oldPin = data['pin'] as String?;
+    final ok = storedHash == pinHash || (oldPin != null && oldPin == password);
+    if (!ok) throw Exception('Mot de passe incorrect.');
     final driver = Driver.fromFirestore(doc);
     if (driver.isBlocked) throw Exception('Ce compte est bloqué.');
     await _identity.linkFirebaseUidToDriverDoc(
@@ -1196,8 +1206,12 @@ class FirebaseAuthService {
 
   User? getCurrentUser() => _auth.currentUser;
   Future<void> signOut() async {
+    final uid = _auth.currentUser?.uid;
     _clearWebPhoneSession();
     await GoogleSignIn.instance.signOut();
     await _auth.signOut();
+    if (uid != null) {
+      await _identity.cleanupAbandonedPlaceholderClientsForUid(uid);
+    }
   }
 }

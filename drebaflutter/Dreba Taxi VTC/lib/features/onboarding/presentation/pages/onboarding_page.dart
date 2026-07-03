@@ -87,8 +87,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
         ],
         subtitle:
             'Un chauffeur proche de vous accepte votre course et arrive rapidement à votre position.',
-        body: const _OnboardingSvgHero(
-          assetPath: 'assets/images/onboarding_location_pin.svg',
+        body: const _OnboardingImageHero(
+          assetPath: 'assets/images/onboarding_taxi_passenger.png',
         ),
       ),
       _OnboardingSlideData(
@@ -276,6 +276,33 @@ class _OnboardingPageDots extends StatelessWidget {
           ),
         );
       }),
+    );
+  }
+}
+
+/// Illustration PNG maquette, responsive.
+class _OnboardingImageHero extends StatelessWidget {
+  const _OnboardingImageHero({required this.assetPath});
+
+  final String assetPath;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth;
+        final width = (maxW * 0.98).clamp(260.0, 360.0);
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: Image.asset(
+            assetPath,
+            width: width,
+            fit: BoxFit.contain,
+            alignment: Alignment.bottomCenter,
+            filterQuality: FilterQuality.high,
+          ),
+        );
+      },
     );
   }
 }

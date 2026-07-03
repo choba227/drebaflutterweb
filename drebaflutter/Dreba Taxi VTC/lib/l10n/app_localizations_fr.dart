@@ -113,14 +113,15 @@ class AppLocalizationsFr extends AppLocalizations {
   String get settingsChangePassword => 'Changer le mot de passe';
 
   @override
-  String get settingsChangePin => 'Changer le code PIN';
+  String get settingsChangePin => 'Changer le mot de passe local';
 
   @override
   String get settingsChangePasswordSubtitle =>
       'Mettre à jour votre mot de passe (compte email)';
 
   @override
-  String get settingsChangePinSubtitle => 'Mettre à jour votre code PIN';
+  String get settingsChangePinSubtitle =>
+      'Mettre à jour votre mot de passe (connexion par numéro)';
 
   @override
   String get settingsSectionSecurity => 'Sécurité';
@@ -215,19 +216,20 @@ class AppLocalizationsFr extends AppLocalizations {
   String get passwordChangeSuccess => 'Mot de passe modifié avec succès.';
 
   @override
-  String get oldPin => 'Ancien code PIN';
+  String get oldPin => 'Ancien mot de passe';
 
   @override
-  String get newPin => 'Nouveau code PIN';
+  String get newPin => 'Nouveau mot de passe';
 
   @override
-  String get confirmPin => 'Confirmer le nouveau code PIN';
+  String get confirmPin => 'Confirmer le nouveau mot de passe';
 
   @override
-  String get pinMismatch => 'Les codes PIN ne correspondent pas';
+  String get pinMismatch => 'Les mots de passe ne correspondent pas';
 
   @override
-  String get pinMinLength => 'Le code PIN doit contenir au moins 4 chiffres';
+  String get pinMinLength =>
+      'Le mot de passe doit contenir au moins 4 caractères';
 
   @override
   String get sessionNotFound =>
@@ -237,10 +239,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get accountNotFound => 'Compte introuvable.';
 
   @override
-  String get oldPinIncorrect => 'Ancien code PIN incorrect.';
+  String get oldPinIncorrect => 'Ancien mot de passe incorrect.';
 
   @override
-  String get pinChangeSuccess => 'Code PIN modifié avec succès.';
+  String get pinChangeSuccess => 'Mot de passe modifié avec succès.';
 
   @override
   String get change => 'Changer';

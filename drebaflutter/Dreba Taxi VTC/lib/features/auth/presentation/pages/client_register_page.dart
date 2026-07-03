@@ -7,6 +7,7 @@ import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../../../core/utils/local_password_helper.dart';
 import '../../domain/client_register_draft.dart';
 
 class ClientRegisterPage extends StatefulWidget {
@@ -335,7 +336,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                         controller: _pinController,
                         decoration: InputDecoration(
                           labelText: 'Créer un mot de passe',
-                          hintText: '4 à 6 chiffres',
+                          hintText: LocalPasswordHelper.hintText(),
                           fillColor: fillColor,
                           filled: fillColor != null,
                           prefixIcon: Icon(Icons.lock_outline, color: secondaryColor),
@@ -350,16 +351,9 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                           enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
                         ),
                         obscureText: _obscurePin,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(6),
-                        ],
-                        validator: (v) {
-                          if (v == null || v.isEmpty) return 'Mot de passe requis';
-                          if (v.length < 4) return 'Le mot de passe doit avoir 4 à 6 chiffres';
-                          return null;
-                        },
+                        keyboardType: TextInputType.visiblePassword,
+                        inputFormatters: LocalPasswordHelper.inputFormatters(),
+                        validator: (v) => LocalPasswordHelper.validate(v),
                       ),
                       SizedBox(height: ResponsiveHelper.verticalPadding(context)),
                       TextFormField(
@@ -380,16 +374,12 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                           enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
                         ),
                         obscureText: _obscureConfirmPin,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(6),
-                        ],
-                        validator: (v) {
-                          if (v == null || v.isEmpty) return 'Veuillez confirmer le mot de passe';
-                          if (v != _pinController.text) return 'Les mots de passe ne correspondent pas';
-                          return null;
-                        },
+                        keyboardType: TextInputType.visiblePassword,
+                        inputFormatters: LocalPasswordHelper.inputFormatters(),
+                        validator: (v) => LocalPasswordHelper.validateConfirmation(
+                          v,
+                          _pinController.text,
+                        ),
                       ),
                       SizedBox(height: ResponsiveHelper.verticalPadding(context) * 2),
                       ElevatedButton(

@@ -8,6 +8,7 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/services/settings_preferences_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/local_password_helper.dart';
 
 /// Écran de verrouillage biométrique affiché au démarrage quand une session existe
 /// et que la biométrie est activée. Permet déverrouillage par empreinte / Face ID
@@ -126,7 +127,7 @@ class _AuthLockPageState extends State<AuthLockPage> {
       setState(() => _isLoading = false);
       HapticFeedbackHelper.error();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Code PIN incorrect. Réessayez.')),
+        const SnackBar(content: Text('Mot de passe incorrect. Réessayez.')),
       );
     }
   }
@@ -171,7 +172,7 @@ class _AuthLockPageState extends State<AuthLockPage> {
                   const SizedBox(height: 8),
                   Text(
                     _usePinFallback
-                        ? 'Entrez votre code PIN'
+                        ? 'Entrez votre mot de passe'
                         : 'Appuyez sur le bouton puis utilisez le capteur biométrique de votre appareil (écran, bord ou arrière)',
                     style: GoogleFonts.poppins(
                       fontSize: 15,
@@ -183,12 +184,11 @@ class _AuthLockPageState extends State<AuthLockPage> {
               if (_usePinFallback) ...[
                 TextField(
                   controller: _pinController,
-                  keyboardType: TextInputType.number,
+                  keyboardType: TextInputType.visiblePassword,
                   obscureText: true,
-                  maxLength: 6,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: LocalPasswordHelper.inputFormatters(),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 24, letterSpacing: 8),
+                  style: const TextStyle(fontSize: 20, letterSpacing: 2),
                   decoration: InputDecoration(
                     hintText: '••••',
                     counterText: '',
@@ -244,7 +244,7 @@ class _AuthLockPageState extends State<AuthLockPage> {
                 const SizedBox(height: 24),
                 TextButton(
                   onPressed: () => setState(() => _usePinFallback = true),
-                  child: const Text('Utiliser le code PIN'),
+                  child: const Text('Utiliser le mot de passe'),
                 ),
               ],
               const SizedBox(height: 24),

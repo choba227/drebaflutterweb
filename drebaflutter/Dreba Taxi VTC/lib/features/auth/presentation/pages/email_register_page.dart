@@ -2,12 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firebase_auth_service.dart';
-import '../../../../core/services/session_service.dart';
-import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/utils/auth_navigation_helper.dart';
+import '../../../../core/utils/oauth_account_resolution_helper.dart';
 
 /// Inscription par email + mot de passe (Firebase Auth). Crée automatiquement le compte client.
 class EmailRegisterPage extends StatefulWidget {
@@ -54,43 +51,19 @@ class _EmailRegisterPageState extends State<EmailRegisterPage> {
         _passwordController.text,
         '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}',
       );
+      if (!mounted) return;
       if (widget.isClient) {
-        final client = await _authService.createClientFromEmailUser(
-          email: _emailController.text.trim(),
-          firstName: _firstNameController.text.trim(),
-          lastName: _lastNameController.text.trim(),
+        await OAuthAccountResolutionHelper.handleUnlinkedClientSession(
+          context: context,
+          auth: _authService,
+          providerLabel: 'email',
         );
-        if (!mounted) return;
-        await SessionService.setClientSession(
-          phoneE164: '+227${client.phone}',
-          name: client.fullName,
-          clientId: client.clientId,
-        );
-        notifySessionChanged();
-        if (mounted) {
-          await AppAnalyticsService.logSignUp(method: 'email');
-          await AppAnalyticsService.setUserRole('client');
-          AuthNavigationHelper.navigateAfterClientLogin(context, client);
-        }
       } else {
-        final driver = await _authService.createDriverFromEmailUser(
-          email: _emailController.text.trim(),
-          firstName: _firstNameController.text.trim(),
-          lastName: _lastNameController.text.trim(),
+        await OAuthAccountResolutionHelper.handleUnlinkedDriverSession(
+          context: context,
+          auth: _authService,
+          providerLabel: 'email',
         );
-        if (!mounted) return;
-        await SessionService.setDriverSession(
-          driverId: driver.driverId,
-          phoneE164: '+227${driver.phone}',
-          name: driver.fullName,
-          serviceType: driver.serviceType,
-        );
-        notifySessionChanged();
-        if (mounted) {
-          await AppAnalyticsService.logSignUp(method: 'email');
-          await AppAnalyticsService.setUserRole('driver');
-          AuthNavigationHelper.navigateAfterDriverLogin(context, driver);
-        }
       }
     } catch (e) {
       if (mounted) {

@@ -6,6 +6,7 @@ class Client {
   final String firstName;
   final String lastName;
   final String? email;
+  /// Hash SHA-256 du mot de passe local (connexion par numéro). Champ Firestore : `pinHash`.
   final String pinHash;
   final String? profilePhotoUrl;
   final String? firebaseUid;

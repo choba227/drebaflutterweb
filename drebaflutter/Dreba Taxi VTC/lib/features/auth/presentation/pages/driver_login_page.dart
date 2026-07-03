@@ -17,9 +17,11 @@ import '../../../../core/models/driver_model.dart';
 import '../widgets/otp_code_dialog.dart';
 import '../widgets/auth_option_button.dart';
 import '../widgets/niger_phone_field.dart';
+import '../../../../core/utils/oauth_account_resolution_helper.dart';
 import '../widgets/social_auth_button.dart';
 import '../widgets/connection_status_chip.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/local_password_helper.dart';
 
 enum _DriverLoginMode { welcome, pinLogin }
 
@@ -499,16 +501,52 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
         );
         return;
       }
-      final d = await _authService.createDriverFromGoogleUser();
-      if (!mounted) return;
-      await SessionService.setDriverSession(
-        driverId: d.driverId,
-        phoneE164: '+227${d.phone}',
-        name: d.fullName,
-        serviceType: d.serviceType,
+      await OAuthAccountResolutionHelper.handleUnlinkedDriverSession(
+        context: context,
+        auth: _authService,
+        providerLabel: 'Google',
       );
-      notifySessionChanged();
-      _navigateAfterDriverLogin(d);
+    } catch (e) {
+      if (mounted) {
+        String msg = e.toString();
+        if (msg.contains('Exception: ')) msg = msg.replaceFirst('Exception: ', '');
+        _showError(AuthErrorHelper.userFriendlyAuthError(msg));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _handleLoginWithApple() async {
+    setState(() => _isLoading = true);
+    try {
+      final result = await _authService.signInWithApple();
+      if (!mounted) return;
+      if (result.driver != null) {
+        final d = result.driver!;
+        await SessionService.setDriverSession(
+          driverId: d.driverId,
+          phoneE164: '+227${d.phone}',
+          name: d.fullName,
+          serviceType: d.serviceType,
+        );
+        notifySessionChanged();
+        _navigateAfterDriverLogin(d);
+        return;
+      }
+      if (result.client != null) {
+        await _authService.signOut();
+        _showError(
+          'Ce compte Apple est lié à un compte client. '
+          'Utilisez l\'application client ou connectez-vous avec un autre compte.',
+        );
+        return;
+      }
+      await OAuthAccountResolutionHelper.handleUnlinkedDriverSession(
+        context: context,
+        auth: _authService,
+        providerLabel: 'Apple',
+      );
     } catch (e) {
       if (mounted) {
         String msg = e.toString();
@@ -652,7 +690,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                       controller: _pinController,
                                       focusNode: _pinFocusNode,
                                       decoration: InputDecoration(
-                                        labelText: 'Code PIN',
+                                        labelText: 'Mot de passe',
                                         fillColor: fillColor,
                                         filled: fillColor != null,
                                         prefixIcon: Icon(Icons.lock_outline,
@@ -690,22 +728,14 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                         ),
                                       ),
                                       obscureText: _obscurePin,
-                                      keyboardType: TextInputType.number,
-                                      inputFormatters: [
-                                        FilteringTextInputFormatter.digitsOnly,
-                                        LengthLimitingTextInputFormatter(6),
-                                      ],
+                                      keyboardType: TextInputType.visiblePassword,
+                                      inputFormatters:
+                                          LocalPasswordHelper.inputFormatters(),
                                       validator: (v) {
                                         if (_mode != _DriverLoginMode.pinLogin) {
                                           return null;
                                         }
-                                        if (v == null || v.isEmpty) {
-                                          return 'Entrez votre code PIN';
-                                        }
-                                        if (v.length < 4) {
-                                          return 'Au moins 4 chiffres';
-                                        }
-                                        return null;
+                                        return LocalPasswordHelper.validate(v);
                                       },
                                     ),
                                     Align(
@@ -717,12 +747,12 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                                 final phone = _phoneDigits();
                                                 context.push(
                                                   phone.isNotEmpty
-                                                      ? '/forgot-pin?type=driver&phone=${Uri.encodeComponent(phone)}'
-                                                      : '/forgot-pin?type=driver',
+                                                      ? '/forgot-password?type=driver&phone=${Uri.encodeComponent(phone)}'
+                                                      : '/forgot-password?type=driver',
                                                 );
                                               },
                                         child: Text(
-                                          'Code PIN oublié ?',
+                                          'Mot de passe oublié ?',
                                           style: GoogleFonts.poppins(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600,
@@ -800,6 +830,14 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                             label: 'Continuer avec Google',
                             leading: const Icon(Icons.g_mobiledata_rounded,
                                 size: 22, color: Color(0xFF4285F4)),
+                          ),
+                          const SizedBox(height: 12),
+                          SocialAuthButton(
+                            onPressed:
+                                _isLoading ? null : _handleLoginWithApple,
+                            label: 'Continuer avec Apple',
+                            leading: const Icon(Icons.apple,
+                                size: 22, color: Color(0xFF1A1A1A)),
                           ),
                           const SizedBox(height: 12),
                           AuthOptionButton(

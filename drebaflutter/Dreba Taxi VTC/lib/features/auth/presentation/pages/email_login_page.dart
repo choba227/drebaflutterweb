@@ -8,6 +8,7 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/auth_error_helper.dart';
 import '../../../../core/utils/auth_navigation_helper.dart';
+import '../../../../core/utils/oauth_account_resolution_helper.dart';
 
 /// Connexion par email + mot de passe (Firebase Auth). Lie au compte client ou chauffeur si firebaseUid/email en base.
 class EmailLoginPage extends StatefulWidget {
@@ -50,7 +51,7 @@ class _EmailLoginPageState extends State<EmailLoginPage> {
       if (widget.isClient && result.client != null) {
         final c = result.client!;
         await SessionService.setClientSession(
-          phoneE164: '+227${c.phone}',
+          phoneE164: c.phone == '00000000' ? '+22700000000' : '+227${c.phone}',
           name: c.fullName,
           clientId: c.clientId,
         );
@@ -70,11 +71,35 @@ class _EmailLoginPageState extends State<EmailLoginPage> {
         AuthNavigationHelper.navigateAfterDriverLogin(context, d);
         return;
       }
-      await _authService.signOut();
-      if (mounted) {
-        _showError(
-          'Aucun compte ${widget.isClient ? 'client' : 'chauffeur'} lié à cet email. '
-          'Utilisez la connexion par numéro + PIN ou liez un compte dans Paramètres.',
+      if (widget.isClient && result.driver != null) {
+        await _authService.signOut();
+        if (mounted) {
+          _showError(
+            'Cet email est lié à un compte chauffeur. Utilisez l\'app chauffeur.',
+          );
+        }
+        return;
+      }
+      if (!widget.isClient && result.client != null) {
+        await _authService.signOut();
+        if (mounted) {
+          _showError(
+            'Cet email est lié à un compte client. Utilisez l\'app client.',
+          );
+        }
+        return;
+      }
+      if (widget.isClient) {
+        await OAuthAccountResolutionHelper.handleUnlinkedClientSession(
+          context: context,
+          auth: _authService,
+          providerLabel: 'email',
+        );
+      } else {
+        await OAuthAccountResolutionHelper.handleUnlinkedDriverSession(
+          context: context,
+          auth: _authService,
+          providerLabel: 'email',
         );
       }
     } catch (e) {
@@ -171,7 +196,9 @@ class _EmailLoginPageState extends State<EmailLoginPage> {
               children: [
                 const SizedBox(height: 24),
                 Text(
-                  'Se connecter avec email',
+                  widget.isClient
+                      ? 'Connectez-vous ou liez votre compte téléphone existant après validation.'
+                      : 'Connectez-vous ou liez votre profil chauffeur existant.',
                   style: GoogleFonts.poppins(
                     fontSize: 14,
                     color: secondaryColor,

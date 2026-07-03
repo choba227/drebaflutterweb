@@ -21,6 +21,7 @@ import '../../features/auth/presentation/pages/forgot_pin_page.dart';
 import '../../features/auth/presentation/pages/auth_lock_page.dart';
 import '../../features/auth/presentation/pages/email_login_page.dart';
 import '../../features/auth/presentation/pages/email_register_page.dart';
+import '../../features/auth/presentation/pages/link_existing_account_page.dart';
 import '../../features/auth/presentation/pages/hello_page.dart';
 import '../../features/reservation/presentation/pages/reservation_uber_flow_page.dart';
 import '../../features/reservation/presentation/pages/booking_publication_page.dart';
@@ -328,17 +329,26 @@ class AppRouter {
             AppRouter._pageWithTransition(state, const AuthLockPage()),
       ),
       GoRoute(
-        path: '/forgot-pin',
-        name: 'forgot-pin',
+        path: '/forgot-password',
+        name: 'forgot-password',
         pageBuilder: (context, state) {
           final type = state.uri.queryParameters['type'] ?? 'client';
           final phone = state.uri.queryParameters['phone'] ?? '';
           return AppRouter._pageWithTransition(
             state,
             ForgotPinPage(
-                accountType: type,
-                initialPhone: phone.isNotEmpty ? phone : null),
+              accountType: type,
+              initialPhone: phone.isNotEmpty ? phone : null,
+            ),
           );
+        },
+      ),
+      GoRoute(
+        path: '/forgot-pin',
+        name: 'forgot-pin',
+        redirect: (context, state) {
+          final q = state.uri.query;
+          return q.isEmpty ? '/forgot-password' : '/forgot-password$q';
         },
       ),
       GoRoute(
@@ -360,6 +370,17 @@ class AppRouter {
           return AppRouter._pageWithTransition(
             state,
             EmailRegisterPage(isClient: isClient),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/link-existing-account',
+        name: 'link-existing-account',
+        pageBuilder: (context, state) {
+          final isClient = state.uri.queryParameters['role'] != 'driver';
+          return AppRouter._pageWithTransition(
+            state,
+            LinkExistingAccountPage(isClient: isClient),
           );
         },
       ),

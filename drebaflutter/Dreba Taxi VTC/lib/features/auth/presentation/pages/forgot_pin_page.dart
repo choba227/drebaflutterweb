@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/auth_error_helper.dart';
+import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../widgets/otp_code_dialog.dart';
 
@@ -144,41 +145,39 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
         final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
         return AlertDialog(
         title: Text(
-          'Nouveau code PIN',
+          'Nouveau mot de passe',
           style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Choisissez un nouveau code PIN (4 à 6 chiffres).',
+              LocalPasswordHelper.hintText(),
               style: GoogleFonts.poppins(fontSize: 14, color: secondaryColor),
             ),
             const SizedBox(height: 16),
             TextField(
               controller: newPinController,
               obscureText: true,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
+              keyboardType: TextInputType.visiblePassword,
               decoration: InputDecoration(
-                labelText: 'Nouveau code PIN',
+                labelText: 'Nouveau mot de passe',
                 counterText: '',
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              inputFormatters: LocalPasswordHelper.inputFormatters(),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: confirmPinController,
               obscureText: true,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
+              keyboardType: TextInputType.visiblePassword,
               decoration: InputDecoration(
                 labelText: 'Confirmer',
                 counterText: '',
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              inputFormatters: LocalPasswordHelper.inputFormatters(),
             ),
           ],
         ),
@@ -191,15 +190,18 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
             onPressed: () async {
               final newPin = newPinController.text.trim();
               final confirm = confirmPinController.text.trim();
-              if (newPin.length < 4) {
+              final validation = LocalPasswordHelper.validate(newPin);
+              if (validation != null) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Au moins 4 chiffres.')),
+                  SnackBar(content: Text(validation)),
                 );
                 return;
               }
               if (newPin != confirm) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Les codes ne correspondent pas.')),
+                  const SnackBar(
+                    content: Text('Les mots de passe ne correspondent pas.'),
+                  ),
                 );
                 return;
               }
@@ -209,7 +211,9 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
                 Navigator.pop(ctx, true);
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text('Code PIN réinitialisé. Connectez-vous avec le nouveau code.'),
+                    content: Text(
+                      'Mot de passe réinitialisé. Connectez-vous avec le nouveau mot de passe.',
+                    ),
                     backgroundColor: AppTheme.primaryGreen,
                   ),
                 );
@@ -273,7 +277,7 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
           onPressed: () => context.go(backRoute),
         ),
         title: Text(
-          'Code PIN oublié',
+          'Mot de passe oublié',
           style: GoogleFonts.poppins(
             fontSize: 18,
             fontWeight: FontWeight.w600,
@@ -297,7 +301,7 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
               ),
               const SizedBox(height: 24),
               Text(
-                'Réinitialiser votre code PIN',
+                'Réinitialiser votre mot de passe',
                 style: GoogleFonts.poppins(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
@@ -307,7 +311,7 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Pour des raisons de sécurité, notre équipe doit vérifier votre identité avant de réinitialiser votre code PIN.',
+                'Pour des raisons de sécurité, notre équipe doit vérifier votre identité avant de réinitialiser votre mot de passe.',
                 style: GoogleFonts.poppins(
                   fontSize: 15,
                   color: secondaryColor,

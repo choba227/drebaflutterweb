@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/local_password_helper.dart';
 
-/// Carte de création de mot de passe / code PIN pour complétion de compte.
+/// Carte de création de mot de passe pour complétion de compte.
 class ProfilePasswordSetupCard extends StatelessWidget {
   const ProfilePasswordSetupCard({
     super.key,
@@ -35,7 +35,7 @@ class ProfilePasswordSetupCard extends StatelessWidget {
     final secondaryColor =
         isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
     final fillColor = isDark ? AppTheme.darkCard : null;
-    final label = isDriver ? 'Code PIN' : 'Mot de passe';
+    const label = LocalPasswordHelper.fieldLabel;
 
     return Container(
       width: double.infinity,
@@ -71,9 +71,7 @@ class ProfilePasswordSetupCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            isDriver
-                ? 'Choisissez un code PIN à 4–6 chiffres pour vous reconnecter facilement.'
-                : 'Choisissez un mot de passe à 4–6 chiffres pour vos prochaines connexions.',
+            LocalPasswordHelper.hintText(),
             style: GoogleFonts.poppins(
               fontSize: 12,
               height: 1.4,
@@ -85,6 +83,7 @@ class ProfilePasswordSetupCard extends StatelessWidget {
             controller: pinController,
             decoration: InputDecoration(
               labelText: label,
+              hintText: LocalPasswordHelper.hintText(),
               fillColor: fillColor,
               filled: fillColor != null,
               prefixIcon: Icon(Icons.lock_outline, color: secondaryColor),
@@ -113,16 +112,9 @@ class ProfilePasswordSetupCard extends StatelessWidget {
               ),
             ),
             obscureText: obscurePin,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6),
-            ],
-            validator: (v) {
-              if (v == null || v.isEmpty) return 'Requis';
-              if (v.length < 4) return 'Au moins 4 chiffres';
-              return null;
-            },
+            keyboardType: TextInputType.visiblePassword,
+            inputFormatters: LocalPasswordHelper.inputFormatters(),
+            validator: (v) => LocalPasswordHelper.validate(v),
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -157,16 +149,12 @@ class ProfilePasswordSetupCard extends StatelessWidget {
               ),
             ),
             obscureText: obscureConfirm,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6),
-            ],
-            validator: (v) {
-              if (v == null || v.isEmpty) return 'Confirmez le $label';
-              if (v != pinController.text) return 'Les codes ne correspondent pas';
-              return null;
-            },
+            keyboardType: TextInputType.visiblePassword,
+            inputFormatters: LocalPasswordHelper.inputFormatters(),
+            validator: (v) => LocalPasswordHelper.validateConfirmation(
+              v,
+              pinController.text,
+            ),
           ),
         ],
       ),

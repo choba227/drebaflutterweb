@@ -17,6 +17,8 @@ class DriverRegisterDraft {
     this.email,
     this.vehicleColor,
     this.photoAnalysisReport,
+    this.pendingFirebaseUid,
+    this.pendingFirebaseEmail,
   });
 
   final String firstName;
@@ -35,6 +37,9 @@ class DriverRegisterDraft {
   final String? email;
   final String? vehicleColor;
   final Map<String, dynamic>? photoAnalysisReport;
+  /// Session Google/Apple/email conservée avant OTP téléphone.
+  final String? pendingFirebaseUid;
+  final String? pendingFirebaseEmail;
 
   String get fullName => '$firstName $lastName'.trim();
 }

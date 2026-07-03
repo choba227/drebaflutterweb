@@ -9,6 +9,7 @@ import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
+import '../../../../core/services/account_identity_service.dart';
 import '../../../../core/services/sentry_monitoring_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -187,7 +188,10 @@ class _DriverOtpVerificationPageState extends State<DriverOtpVerificationPage> {
         vehicleBrand: _draft.vehicleBrand,
         pinHash: _draft.pinHash,
         locationSharingAccepted: _draft.locationSharingAccepted,
-        email: _draft.email,
+        email: _draft.email ??
+            (_draft.pendingFirebaseEmail?.trim().isNotEmpty == true
+                ? _draft.pendingFirebaseEmail!.trim()
+                : null),
         vehicleColor: _draft.vehicleColor,
         profilePhotoUrl: _draft.profilePhotoUrl,
         identityCardPhotoUrl: _draft.identityCardPhotoUrl,
@@ -195,7 +199,14 @@ class _DriverOtpVerificationPageState extends State<DriverOtpVerificationPage> {
         licensePhotoUrl: _draft.licensePhotoUrl,
         photoAnalysisReport: _draft.photoAnalysisReport,
         smsOtpVerified: true,
+        firebaseUid: _draft.pendingFirebaseUid,
       );
+
+      final pendingUid = _draft.pendingFirebaseUid;
+      if (pendingUid != null && pendingUid.isNotEmpty) {
+        await AccountIdentityService()
+            .cleanupAbandonedPlaceholderClientsForUid(pendingUid);
+      }
 
       await _authService.signOut();
 

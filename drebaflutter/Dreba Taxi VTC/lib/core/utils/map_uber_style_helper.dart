@@ -9,6 +9,8 @@ class MapUberStyleHelper {
 
   static const String pickupLabel = 'A';
   static const String destinationLabel = 'B';
+  static const Color pickupPinColor = Color(0xFF34C759);
+  static const Color destinationPinColor = Color(0xFFFF3B30);
   static double get stopHue => BitmapDescriptor.hueAzure;
   static String stopLabel(int index) => '${index + 1}';
 
@@ -39,7 +41,7 @@ class MapUberStyleHelper {
     if (_pickupIconCached != null) return _pickupIconCached!;
     final icon = await _drawUberStylePin(
       label: 'A',
-      bgColor: const Color(0xFF34C759),
+      bgColor: pickupPinColor,
       borderColor: Colors.white,
     );
     _pickupIconCached = icon;
@@ -50,7 +52,7 @@ class MapUberStyleHelper {
     if (_destinationIconCached != null) return _destinationIconCached!;
     final icon = await _drawUberStylePin(
       label: 'B',
-      bgColor: const Color(0xFFFF3B30),
+      bgColor: destinationPinColor,
       borderColor: Colors.white,
     );
     _destinationIconCached = icon;
@@ -141,6 +143,47 @@ class MapUberStyleHelper {
     }
     return BitmapDescriptor.bytes(bytes);
   }
+
+  /// Badge A/B identique aux marqueurs carte (overlay centré étape 1, fallback Carto).
+  static Widget pinBadge({
+    required String label,
+    required Color backgroundColor,
+    double size = 48,
+  }) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.12),
+            blurRadius: 2,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+          fontFamily: 'Poppins',
+        ),
+      ),
+    );
+  }
+
+  /// Pin destination centré (sélection sur carte, style Uber).
+  static Widget centeredDestinationPin({double size = 48}) => pinBadge(
+        label: destinationLabel,
+        backgroundColor: destinationPinColor,
+        size: size,
+      );
 
   /// Marqueur style Uber : A vert pour le départ.
   static Marker pickupMarker({

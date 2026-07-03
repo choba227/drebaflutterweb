@@ -109,6 +109,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   String? _queuedDriverDetailsId;
   bool _etaRefreshQueued = false;
 
+  /// Itinéraire Google départ → destination (si absent du booking).
+  List<LatLng>? _tripRoutePoints;
+  String? _tripRouteCacheKey;
+
   /// Messages non lus (chat fermé).
   int _chatUnreadCount = 0;
   bool _chatSheetOpen = false;
@@ -161,6 +165,34 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     )..start();
   }
 
+  Future<void> _ensureTripRoutePolyline() async {
+    final pickup = _getPickupLatLng();
+    final dest = _getDestLatLng();
+    if (pickup == null || dest == null) return;
+
+    final stored = _booking?.routeCoordinates;
+    if (stored != null && stored.length >= 3) {
+      final points =
+          stored.map((c) => LatLng(c[0], c[1])).toList(growable: false);
+      if (mounted) setState(() => _tripRoutePoints = points);
+      return;
+    }
+
+    final cacheKey =
+        '${pickup.latitude}_${pickup.longitude}_${dest.latitude}_${dest.longitude}';
+    if (_tripRouteCacheKey == cacheKey && _tripRoutePoints != null) return;
+    _tripRouteCacheKey = cacheKey;
+
+    final result = await RouteService.calculateRoute(
+      startLat: pickup.latitude,
+      startLng: pickup.longitude,
+      endLat: dest.latitude,
+      endLng: dest.longitude,
+    );
+    if (_isDisposed || !mounted) return;
+    setState(() => _tripRoutePoints = RouteService.latLngPolyline(result));
+  }
+
   void _onBookingUpdate(Booking? booking) {
     if (_isDisposed || !mounted) return;
     if (booking == null) {
@@ -206,6 +238,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         _showCompletionSuccessStage = false;
       }
     });
+    unawaited(_ensureTripRoutePolyline());
     final clientId = booking.clientId ?? '';
     if (clientId.isNotEmpty &&
         (newStatus == 'arrived_destination' || booking.status == 'in_progress')) {
@@ -1446,15 +1479,20 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     }
 
     List<Polyline>? polylines;
-    if (pickup != null && dest != null && _booking?.routeCoordinates != null) {
+    final storedCoords = _booking?.routeCoordinates;
+    if (pickup != null &&
+        dest != null &&
+        storedCoords != null &&
+        storedCoords.length >= 3) {
       final coords =
-          _booking!.routeCoordinates!.map((c) => LatLng(c[0], c[1])).toList();
+          storedCoords.map((c) => LatLng(c[0], c[1])).toList();
       polylines = [
         Polyline(
           polylineId: const PolylineId('active-route'),
           points: coords,
           width: 4,
           color: AppTheme.primaryOrange,
+          geodesic: true,
         ),
       ];
     }
@@ -1463,6 +1501,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       pickupLocation: pickup ?? driver,
       destinationLocation: dest ?? pickup,
       polylines: polylines,
+      routePointsForAnimation: polylines == null ? _tripRoutePoints : null,
       customMarkers: markers.isNotEmpty ? markers : null,
     );
   }

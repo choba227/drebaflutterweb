@@ -25,6 +25,7 @@ import '../../../../core/services/wallet_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/dreba_vehicle_image.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -505,9 +506,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       }
       return;
     }
-    // En étapes 3/4, on conserve la dernière médiane calculée en étape 1
-    // pour garder le tracé visible dans les écrans de confirmation.
-    if (_step != 1) return;
     if (_cachedRoutePickup != null &&
         _cachedRouteDest != null &&
         _samePoint(_cachedRoutePickup!, _pickupLocation!) &&
@@ -522,8 +520,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         endLng: _destinationLocation!.longitude,
       );
       if (!mounted) return;
-      final coords = result?['coordinates'] as List<dynamic>?;
-      if (coords == null || coords.isEmpty) {
+      final points = RouteService.latLngPolyline(result);
+      if (points == null) {
         if (mounted) {
           setState(() {
             _routePolylines = {};
@@ -533,10 +531,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         }
         return;
       }
-      final points = coords
-          .map(
-              (c) => LatLng((c[0] as num).toDouble(), (c[1] as num).toDouble()))
-          .toList();
       if (!mounted) return;
       setState(() {
         _routePolylines = {
@@ -604,6 +598,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationLocation = target;
       });
       _loadAddressForCenter();
+      _scheduleRoutePolyline();
     });
   }
 
@@ -796,8 +791,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _scheduleRoutePolyline();
   }
 
-  /// Aucun marqueur sur la carte : le pin de destination (style Uber) est l'overlay
-  /// centré en haut de la carte — tête noire (light) / blanche (dark), précision intacte.
+  /// Marqueurs carte : le pin destination est l'overlay centré (accueil inchangé).
   Set<Marker> _buildStep1Markers() {
     return {};
   }
@@ -1127,6 +1121,22 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (result != null) {
       distanceMeters = (result['distance'] as num?)?.toDouble() ?? 0.0;
       durationSec = (result['duration'] as num?)?.toDouble() ?? 0.0;
+      final routePoints = RouteService.latLngPolyline(result);
+      if (routePoints != null && mounted) {
+        setState(() {
+          _routePolylines = {
+            Polyline(
+              polylineId: const PolylineId('pickup-destination'),
+              points: routePoints,
+              width: _isWeakConnection ? 4 : 5,
+              color: AppTheme.primaryOrange,
+              geodesic: true,
+            ),
+          };
+          _cachedRoutePickup = _pickupLocation;
+          _cachedRouteDest = _destinationLocation;
+        });
+      }
     } else {
       // Fallback : distance Haversine + estimation durée (~25 km/h en ville)
       distanceMeters = RouteService.calculateDistance(
@@ -1243,6 +1253,24 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       }
     } catch (_) {}
 
+    List<List<double>>? routeCoordinates;
+    if (_routePolylines.isNotEmpty) {
+      routeCoordinates = RouteService.latLngListToStorage(
+        _routePolylines.first.points,
+      );
+    }
+    if (routeCoordinates == null &&
+        _pickupLocation != null &&
+        _destinationLocation != null) {
+      final routeResult = await RouteService.calculateRoute(
+        startLat: _pickupLocation!.latitude,
+        startLng: _pickupLocation!.longitude,
+        endLat: _destinationLocation!.latitude,
+        endLng: _destinationLocation!.longitude,
+      );
+      routeCoordinates = RouteService.coordinatesForStorage(routeResult);
+    }
+
     final draftBooking = Booking(
       status: 'pending',
       pickupAddress: _pickupController.text.trim().isEmpty
@@ -1283,6 +1311,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           : null,
       estimatedDistance: _estimatedDistance,
       estimatedDuration: _estimatedDuration,
+      routeCoordinates: routeCoordinates,
       payerName: _clientName.isNotEmpty ? _clientName : null,
       payerPhone: '+227$_clientPhone',
       isPaidForSomeoneElse: _rideFor == 'other',
@@ -2930,8 +2959,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _step4RouteTile(
-                    markerLabel: 'A',
-                    markerColor: const Color(0xFF34C759),
+                    markerLabel: MapUberStyleHelper.pickupLabel,
+                    markerColor: MapUberStyleHelper.pickupPinColor,
                     title: 'Départ',
                     value: pickupText.isEmpty ? 'Non défini' : pickupText,
                     borderColor: borderColor,
@@ -2939,8 +2968,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   SizedBox(height: sp * 0.8),
                   _step4RouteTile(
-                    markerLabel: 'B',
-                    markerColor: const Color(0xFFFF3B30),
+                    markerLabel: MapUberStyleHelper.destinationLabel,
+                    markerColor: MapUberStyleHelper.destinationPinColor,
                     title: 'Destination',
                     value: destinationText.isEmpty
                         ? 'Non définie'
@@ -3154,102 +3183,18 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Widget _buildConfirmationTripMap() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        GoogleMap(
-          key: const ValueKey('reservation_confirmation_map'),
-          initialCameraPosition: CameraPosition(
-            target: _destinationLocation ?? _centerDestination,
-            zoom: 13.0,
-          ),
-          markers: _buildConfirmationTripMarkers(),
-          polylines: _routePolylines,
-          minMaxZoomPreference: const MinMaxZoomPreference(10, 19),
-          cameraTargetBounds: CameraTargetBounds(MapBounds.niamey),
-          myLocationEnabled: _isMyLocationLayerEnabled,
-          myLocationButtonEnabled: false,
-          zoomControlsEnabled: false,
-          zoomGesturesEnabled: false,
-          scrollGesturesEnabled: false,
-          tiltGesturesEnabled: false,
-          rotateGesturesEnabled: false,
-          mapType: MapType.normal,
-          mapToolbarEnabled: false,
-          style: isDark
-              ? GoogleMapsConfig.mapStyleDark
-              : (_isWeakConnection ? GoogleMapsConfig.mapStyleEconomy : null),
-          onMapCreated: (ctrl) async {
-            if (!_mapCompleter.isCompleted) _mapCompleter.complete(ctrl);
-            await _fitConfirmationMapToTrip(ctrl);
-          },
-        ),
-      ],
+    return ModernMapWidget(
+      key: const ValueKey('reservation_confirmation_map'),
+      pickupLocation: _pickupLocation,
+      destinationLocation: _destinationLocation,
+      polylines: _routePolylines.isNotEmpty ? _routePolylines.toList() : null,
+      show3DEffect: false,
+      showMyLocationButton: false,
+      showZoomControls: false,
+      scrollGesturesEnabled: false,
+      zoomGesturesEnabled: false,
+      animatePulse: false,
     );
-  }
-
-  Future<void> _fitConfirmationMapToTrip(GoogleMapController controller) async {
-    if (_pickupLocation == null || _destinationLocation == null) return;
-    final pickup = _pickupLocation!;
-    final destination = _destinationLocation!;
-    if (_samePoint(pickup, destination)) {
-      try {
-        await controller.animateCamera(
-          CameraUpdate.newCameraPosition(
-            CameraPosition(target: destination, zoom: 16),
-          ),
-        );
-      } catch (_) {}
-      return;
-    }
-    final southLat = pickup.latitude < destination.latitude
-        ? pickup.latitude
-        : destination.latitude;
-    final northLat = pickup.latitude > destination.latitude
-        ? pickup.latitude
-        : destination.latitude;
-    final westLng = pickup.longitude < destination.longitude
-        ? pickup.longitude
-        : destination.longitude;
-    final eastLng = pickup.longitude > destination.longitude
-        ? pickup.longitude
-        : destination.longitude;
-    final bounds = LatLngBounds(
-      southwest: LatLng(southLat, westLng),
-      northeast: LatLng(northLat, eastLng),
-    );
-    try {
-      await controller.animateCamera(
-        CameraUpdate.newLatLngBounds(bounds, 68),
-      );
-    } catch (_) {
-      try {
-        await controller.animateCamera(
-          CameraUpdate.newCameraPosition(
-            CameraPosition(target: destination, zoom: 14),
-          ),
-        );
-      } catch (_) {}
-    }
-  }
-
-  Set<Marker> _buildConfirmationTripMarkers() {
-    final markers = <Marker>{};
-    if (_pickupLocation != null) {
-      markers.add(MapUberStyleHelper.pickupMarker(
-        id: const MarkerId('pickup_confirmation'),
-        position: _pickupLocation!,
-      ));
-    }
-    if (_destinationLocation != null) {
-      markers.add(MapUberStyleHelper.destinationMarker(
-        id: const MarkerId('destination_confirmation'),
-        position: _destinationLocation!,
-      ));
-    }
-    return markers;
   }
 
   Widget _buildStep3PassengerBubbles() {

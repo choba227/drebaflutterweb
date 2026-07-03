@@ -238,14 +238,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           endLat: pickup.latitude,
           endLng: pickup.longitude,
         );
-        final coords = result?['coordinates'] as List?;
-        if (coords != null && coords.isNotEmpty) {
-          points = coords
-              .map((c) =>
-                  LatLng((c[0] as num).toDouble(), (c[1] as num).toDouble()))
-              .toList();
-        } else {
-          points = [LatLng(pos.latitude, pos.longitude), pickup];
+        final googlePoints = RouteService.latLngPolyline(result);
+        if (googlePoints != null) {
+          points = googlePoints;
         }
         if (result != null && !_isDisposed && mounted) {
           final dur = (result['duration'] as num?)?.toDouble();
@@ -271,14 +266,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             endLat: to.latitude,
             endLng: to.longitude,
           );
-          final coordsResult = result?['coordinates'] as List?;
-          if (coordsResult != null && coordsResult.isNotEmpty) {
-            points = coordsResult
-                .map((c) =>
-                    LatLng((c[0] as num).toDouble(), (c[1] as num).toDouble()))
-                .toList();
-          } else {
-            points = [from, to];
+          final googlePoints = RouteService.latLngPolyline(result);
+          if (googlePoints != null) {
+            points = googlePoints;
           }
         }
       }
@@ -891,7 +881,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                     showMyLocationButton: true,
                     showZoomControls: true,
                     routePointsForAnimation:
-                        (_routePoints != null && _routePoints!.length >= 2)
+                        (_routePoints != null && _routePoints!.length >= 3)
                             ? _routePoints
                             : null,
                     customMarkers: driverMarker != null ? [driverMarker] : null,

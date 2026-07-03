@@ -18,6 +18,7 @@ import '../../../../core/services/payment_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/services/route_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/services/app_analytics_service.dart';
@@ -93,6 +94,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   @override
   void initState() {
     super.initState();
+    DriverIconHelper.preloadMapIcons();
 
     // Animation de progression
     _progressController = AnimationController(
@@ -221,6 +223,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         priceQuoteSnapshot: draft.priceQuoteSnapshot,
         estimatedDistance: draft.estimatedDistance,
         estimatedDuration: draft.estimatedDuration,
+        routeCoordinates: draft.routeCoordinates,
         payerName: draft.payerName,
         payerPhone: draft.payerPhone,
         passengerName: draft.passengerName,
@@ -625,16 +628,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       endLng: destination.longitude,
     );
     if (!mounted) return;
-    final coordinates = route?['coordinates'] as List?;
     setState(() {
-      _routePoints = (coordinates != null && coordinates.isNotEmpty)
-          ? coordinates
-              .map((c) => LatLng(
-                    (c[0] as num).toDouble(),
-                    (c[1] as num).toDouble(),
-                  ))
-              .toList()
-          : [pickup, destination];
+      _routePoints = RouteService.latLngPolyline(route);
     });
   }
 
@@ -728,17 +723,23 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final matches = state?.topMatches;
     if (matches == null || matches.isEmpty) return const <Marker>[];
     final markers = <Marker>[];
+    final booking = _bookingForMap;
     final topThree = matches.take(3).toList();
     for (var i = 0; i < topThree.length; i++) {
       final loc = _latLngFromMap(topThree[i].driver.location);
       if (loc == null) continue;
+      final serviceType = topThree[i].driver.serviceType ??
+          booking?.serviceType ??
+          booking?.taxiCategory;
+      final icon = DriverIconHelper.getCachedMapIcon(serviceType) ??
+          BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
       markers.add(
         Marker(
           markerId: MarkerId('real_match_$i'),
           position: loc,
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-            i == 0 ? BitmapDescriptor.hueGreen : BitmapDescriptor.hueOrange,
-          ),
+          icon: icon,
+          flat: true,
+          anchor: const Offset(0.5, 0.5),
           zIndexInt: 8 - i,
         ),
       );
@@ -754,10 +755,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final pickup = _latLngFromMap(booking?.pickupLocation);
     final destination = _latLngFromMap(booking?.destinationLocation);
     final clientLocation = _latLngFromMap(booking?.clientLocation) ?? pickup;
-    final routePoints = _routePoints ??
-        ((pickup != null && destination != null)
-            ? <LatLng>[pickup, destination]
-            : null);
+    final routePoints = _routePoints;
     if (booking != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _ensureRoutePolyline(booking);

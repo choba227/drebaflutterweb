@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
-import 'carto_fallback_map.dart';
 import '../config/google_maps_config.dart';
 import '../constants/map_bounds.dart';
 import '../theme/app_theme.dart';
@@ -26,14 +25,13 @@ class ModernMapWidget extends StatefulWidget {
   final bool showMyLocationButton;
   /// Afficher les contrôles de zoom natifs (+/-) en plus des gestes.
   final bool showZoomControls;
+  /// Désactive le pan (aperçu lecture seule).
+  final bool scrollGesturesEnabled;
+  /// Désactive le zoom gestuel (aperçu lecture seule).
+  final bool zoomGesturesEnabled;
   /// Active les animations décoratives (cercles “pulse”).
   /// Désactivé par défaut pour éviter les rebuilds fréquents sur `GoogleMap`.
   final bool animatePulse;
-  /// Fallback automatique vers une carte tuilée (Carto) si GoogleMap ne démarre pas.
-  /// Utile en release quand la clé Google / restrictions empêchent l’affichage.
-  final bool fallbackToCartoIfGoogleNotReady;
-  /// Délai avant bascule fallback si `onMapCreated` ne se déclenche pas.
-  final Duration googleMapReadyTimeout;
   final List<Polyline>? polylines;
   /// Points de la route pour afficher une médiane animée (pickup → arrêts → destination).
   final List<LatLng>? routePointsForAnimation;
@@ -52,9 +50,9 @@ class ModernMapWidget extends StatefulWidget {
     this.show3DEffect = true,
     this.showMyLocationButton = true,
     this.showZoomControls = true,
+    this.scrollGesturesEnabled = true,
+    this.zoomGesturesEnabled = true,
     this.animatePulse = false,
-    this.fallbackToCartoIfGoogleNotReady = true,
-    this.googleMapReadyTimeout = const Duration(seconds: 4),
     this.polylines,
     this.routePointsForAnimation,
     this.customMarkers,
@@ -68,11 +66,9 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   final Completer<GoogleMapController> _mapController = Completer();
   GoogleMapController? _controller;
   Timer? _pulseTimer;
-  Timer? _googleReadyTimer;
   double _pulseProgress = 0.0; // 0..1
   double _currentZoom = 13.0;
   bool _mapReady = false;
-  bool _useCartoFallback = false;
 
   @override
   void initState() {
@@ -91,13 +87,6 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       });
     }
 
-    if (widget.fallbackToCartoIfGoogleNotReady) {
-      _googleReadyTimer = Timer(widget.googleMapReadyTimeout, () {
-        if (!mounted) return;
-        if (_mapReady) return;
-        setState(() => _useCartoFallback = true);
-      });
-    }
   }
 
   Future<void> _centerMap() async {
@@ -220,9 +209,13 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   }
 
   Set<Polyline> _getDisplayPolylines() {
+    if (widget.polylines != null && widget.polylines!.isNotEmpty) {
+      return Set<Polyline>.of(widget.polylines!);
+    }
     final routePoints = widget.routePointsForAnimation;
-    if (routePoints == null || routePoints.length < 2) {
-      return Set<Polyline>.of(widget.polylines ?? []);
+    // Au moins 3 points = itinéraire Google (évite la ligne droite départ→arrivée).
+    if (routePoints == null || routePoints.length < 3) {
+      return const <Polyline>{};
     }
     return {
       Polyline(
@@ -230,6 +223,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
         points: routePoints,
         width: 4,
         color: AppTheme.primaryOrange,
+        geodesic: true,
       ),
     };
   }
@@ -245,62 +239,47 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
             : const LatLng(13.5127, 2.1124));
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final Widget mapWidget = _useCartoFallback
-        ? CartoFallbackMap(
-            center: center,
-            pickupLocation: widget.pickupLocation,
-            destinationLocation: widget.destinationLocation,
-            clientLocation: widget.clientLocation,
-            routePoints: widget.routePointsForAnimation,
-            extraMarkers: widget.customMarkers,
-            interactive: true,
-          )
-        : GoogleMap(
-            initialCameraPosition: CameraPosition(
-              target: center,
-              zoom: _currentZoom,
-              tilt: widget.show3DEffect ? 30.0 : 0.0,
-            ),
-            mapType: MapType.normal,
-            style: isDark
-                ? GoogleMapsConfig.mapStyleDark
-                : GoogleMapsConfig.mapStyleLightGray,
-            onMapCreated: (controller) {
-              _controller = controller;
-              if (!_mapController.isCompleted) {
-                _mapController.complete(controller);
-              }
-              _googleReadyTimer?.cancel();
-              _googleReadyTimer = null;
-              if (mounted) {
-                setState(() {
-                  _mapReady = true;
-                  _useCartoFallback = false;
-                });
-                _centerMap();
-              }
-            },
-            onTap: _onMapTap,
-            onLongPress: _onMapLongPress,
-            onCameraMove: (pos) => _currentZoom = pos.zoom,
-            myLocationEnabled: widget.showMyLocationButton,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-            zoomGesturesEnabled: true,
-            scrollGesturesEnabled: true,
-            tiltGesturesEnabled: true,
-            rotateGesturesEnabled: true,
-            gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
-              Factory<PanGestureRecognizer>(() => PanGestureRecognizer()),
-              Factory<ScaleGestureRecognizer>(() => ScaleGestureRecognizer()),
-              Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-            },
-            markers: markers,
-            polylines: polylines,
-            circles: circles,
-            minMaxZoomPreference: const MinMaxZoomPreference(10.0, 19.0),
-            cameraTargetBounds: CameraTargetBounds(MapBounds.niamey),
-          );
+    final Widget mapWidget = GoogleMap(
+      initialCameraPosition: CameraPosition(
+        target: center,
+        zoom: _currentZoom,
+        tilt: widget.show3DEffect ? 30.0 : 0.0,
+      ),
+      mapType: MapType.normal,
+      style: isDark
+          ? GoogleMapsConfig.mapStyleDark
+          : GoogleMapsConfig.mapStyleLightGray,
+      onMapCreated: (controller) {
+        _controller = controller;
+        if (!_mapController.isCompleted) {
+          _mapController.complete(controller);
+        }
+        if (mounted) {
+          setState(() => _mapReady = true);
+          _centerMap();
+        }
+      },
+      onTap: _onMapTap,
+      onLongPress: _onMapLongPress,
+      onCameraMove: (pos) => _currentZoom = pos.zoom,
+      myLocationEnabled: widget.showMyLocationButton,
+      myLocationButtonEnabled: false,
+      zoomControlsEnabled: false,
+      zoomGesturesEnabled: widget.zoomGesturesEnabled,
+      scrollGesturesEnabled: widget.scrollGesturesEnabled,
+      tiltGesturesEnabled: true,
+      rotateGesturesEnabled: true,
+      gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+        Factory<PanGestureRecognizer>(() => PanGestureRecognizer()),
+        Factory<ScaleGestureRecognizer>(() => ScaleGestureRecognizer()),
+        Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
+      },
+      markers: markers,
+      polylines: polylines,
+      circles: circles,
+      minMaxZoomPreference: const MinMaxZoomPreference(10.0, 19.0),
+      cameraTargetBounds: CameraTargetBounds(MapBounds.niamey),
+    );
 
     final mapWithRepaint = RepaintBoundary(
       child: SizedBox.expand(child: mapWidget),
@@ -312,7 +291,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
         fit: StackFit.expand,
         children: [
           mapWithRepaint,
-          if (!_mapReady && !_useCartoFallback)
+          if (!_mapReady)
             Positioned.fill(
               child: Container(
                 color: Theme.of(context).colorScheme.surfaceContainerLow,
@@ -341,10 +320,8 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
                 ),
               ),
             ),
-          if (!_useCartoFallback &&
-              (widget.showZoomControls ||
-                  (widget.showMyLocationButton &&
-                      widget.clientLocation != null)))
+          if (widget.showZoomControls ||
+              (widget.showMyLocationButton && widget.clientLocation != null))
             Positioned(
               right: 12,
               bottom: 140,
@@ -504,8 +481,6 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   void dispose() {
     _pulseTimer?.cancel();
     _pulseTimer = null;
-    _googleReadyTimer?.cancel();
-    _googleReadyTimer = null;
     super.dispose();
   }
 }

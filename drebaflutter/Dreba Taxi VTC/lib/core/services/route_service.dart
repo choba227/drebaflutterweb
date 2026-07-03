@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_polyline_points/flutter_polyline_points.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/google_maps_config.dart';
@@ -121,7 +122,38 @@ class RouteService {
       'distance': distance,
       'duration': duration,
       'coordinates': coordinates,
+      'estimated': false,
     };
+  }
+
+  /// True si la réponse provient de Google Directions (pas du fallback Haversine).
+  static bool isGoogleRoadRoute(Map<String, dynamic>? result) {
+    return result != null && result['estimated'] != true;
+  }
+
+  /// Points de l'itinéraire routier Google (null si indisponible ou estimation).
+  static List<LatLng>? latLngPolyline(Map<String, dynamic>? result) {
+    if (!isGoogleRoadRoute(result)) return null;
+    final coords = result!['coordinates'];
+    if (coords is! List || coords.length < 2) return null;
+    final points = <LatLng>[];
+    for (final c in coords) {
+      if (c is! List || c.length < 2) continue;
+      points.add(LatLng((c[0] as num).toDouble(), (c[1] as num).toDouble()));
+    }
+    return points.length >= 2 ? points : null;
+  }
+
+  /// Coordonnées pour persistance Firestore ([lat, lng]).
+  static List<List<double>>? coordinatesForStorage(Map<String, dynamic>? result) {
+    final points = latLngPolyline(result);
+    if (points == null) return null;
+    return points.map((p) => [p.latitude, p.longitude]).toList();
+  }
+
+  static List<List<double>>? latLngListToStorage(List<LatLng>? points) {
+    if (points == null || points.length < 2) return null;
+    return points.map((p) => [p.latitude, p.longitude]).toList();
   }
 
   static Map<String, dynamic> _haversineFallback({
@@ -135,10 +167,7 @@ class RouteService {
     return {
       'distance': distance,
       'duration': duration,
-      'coordinates': [
-        [startLat, startLng],
-        [endLat, endLng],
-      ],
+      'coordinates': <List<double>>[],
       'estimated': true,
     };
   }

@@ -270,17 +270,11 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       );
 
       if (_isDisposed || !mounted) return;
-      final coordinates = route?['coordinates'] as List?;
       final distanceM = (route?['distance'] as num?)?.toDouble();
       final durationS = (route?['duration'] as num?)?.toDouble();
 
       setState(() {
-        _routePoints = (coordinates != null && coordinates.isNotEmpty)
-            ? coordinates
-                .map((c) =>
-                    LatLng((c[0] as num).toDouble(), (c[1] as num).toDouble()))
-                .toList()
-            : [driver, pickup];
+        _routePoints = RouteService.latLngPolyline(route);
         _etaDistanceKm = distanceM != null ? distanceM / 1000 : null;
         _etaMinutes =
             durationS != null ? (durationS / 60).ceil().clamp(1, 999) : null;
@@ -305,7 +299,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
         setState(() {
           _etaDistanceKm = distanceM / 1000;
           _etaMinutes = ((distanceM / 1000) / 0.45).ceil().clamp(1, 999);
-          _routePoints ??= [driver, pickup];
           _etaTracker.applyApiReading(
             etaSeconds: _etaMinutes! * 60,
             distanceKm: _etaDistanceKm!,

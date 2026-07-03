@@ -100,13 +100,6 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
     }
   }
 
-  @override
-  void dispose() {
-    _pulseTimer?.cancel();
-    _webMapTimeout?.cancel();
-    super.dispose();
-  }
-
   Future<void> _centerMap() async {
     final pickup = widget.pickupLocation;
     final destination = widget.destinationLocation;
@@ -314,26 +307,62 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
               child: Container(
                 color: Theme.of(context).colorScheme.surfaceContainerLow,
                 child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 40,
-                        height: 40,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: AppTheme.primaryOrange,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Chargement de la carte…',
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!_mapLoadTimedOut) ...[
+                          SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: AppTheme.primaryOrange,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'Chargement de la carte…',
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                        ] else ...[
+                          Icon(
+                            Icons.map_outlined,
+                            size: 48,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Carte indisponible',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: Theme.of(context).colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            kIsWeb
+                                ? 'Vérifiez que Maps JavaScript API est activée et que dreba.vercel.app est autorisé sur la clé Google Maps.'
+                                : 'Impossible de charger Google Maps.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -512,6 +541,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   void dispose() {
     _pulseTimer?.cancel();
     _pulseTimer = null;
+    _webMapTimeout?.cancel();
     super.dispose();
   }
 }

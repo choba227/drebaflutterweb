@@ -1841,8 +1841,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   Widget _buildStatusCard(String rideStatus) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
     final br = ResponsiveHelper.borderRadius(context);
     final driverLatLng = _getDriverLatLng();
@@ -1859,7 +1857,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           pickupLatLng.longitude,
         );
         etaLabel = 'jusqu\'à vous';
-      } else if ((rideStatus == 'en_route' || rideStatus == 'departed') &&
+      } else if ((rideStatus == 'en_route' ||
+              rideStatus == 'departed' ||
+              rideStatus == 'driver_arrived' ||
+              rideStatus == 'arrived') &&
           destLatLng != null) {
         distanceMeters = RouteService.calculateDistance(
           driverLatLng.latitude,
@@ -1875,81 +1876,38 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         distanceKm != null ? (distanceKm / 0.5).round().clamp(1, 999) : null;
     final displayKm = _etaApiKm ?? distanceKm;
     final displayEtaMin = _etaApiMinutes ?? etaMinFallback;
+    String? distanceSubtitle;
+    if (displayKm != null && etaLabel != null && displayEtaMin != null) {
+      distanceSubtitle =
+          'À ${displayKm.toStringAsFixed(1)} km • ${_etaApiMinutes != null ? '' : '~'}$displayEtaMin min $etaLabel';
+    }
 
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: hp),
-      padding: EdgeInsets.all(hp),
-      decoration: BoxDecoration(
-        color: (isDark ? AppTheme.darkSurfaceContainer : Colors.white)
-            .withOpacity(0.98),
-        borderRadius: BorderRadius.circular(br + 8),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.35 : 0.08),
-            blurRadius: 22,
-            offset: const Offset(0, 4),
-            spreadRadius: -2,
-          ),
-          BoxShadow(
-            color: AppTheme.primaryOrange.withOpacity(0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 2),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        RidePhaseStatusBanner(
+          rideStatus: rideStatus,
+          forDriver: false,
+          etaMinutes: displayEtaMin,
+          distanceLabel: distanceSubtitle,
+        ),
+        if (_booking != null) ...[
+          const SizedBox(height: 10),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: hp * 0.5),
+            child: ClientBookingFareDisplay(
+              booking: _booking!,
+              mainFontSize: 15,
+            ),
           ),
         ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryOrange.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(br + 4),
-                  border: Border.all(
-                      color: AppTheme.primaryOrange.withOpacity(0.2), width: 1),
-                ),
-                child: const Icon(Icons.navigation_rounded,
-                    color: AppTheme.primaryOrange, size: 26),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _rideStatusLabel(rideStatus),
-                      style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2),
-                    ),
-                    if (displayKm != null &&
-                        etaLabel != null &&
-                        displayEtaMin != null)
-                      Text(
-                        'À ${displayKm.toStringAsFixed(1)} km • ${_etaApiMinutes != null ? '' : '~'}$displayEtaMin min $etaLabel',
-                        style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            color: AppTheme.primaryOrange,
-                            fontWeight: FontWeight.w500),
-                      ),
-                    if (_booking != null)
-                      ClientBookingFareDisplay(
-                        booking: _booking!,
-                        mainFontSize: 14,
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (driverLatLng != null &&
-              (pickupLatLng != null || destLatLng != null)) ...[
-            const SizedBox(height: 12),
-            SizedBox(
+        if (driverLatLng != null &&
+            (pickupLatLng != null || destLatLng != null)) ...[
+          const SizedBox(height: 12),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: hp * 0.25),
+            child: SizedBox(
               width: double.infinity,
               child: FilledButton.tonalIcon(
                 onPressed: () =>
@@ -1961,13 +1919,14 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                   foregroundColor: AppTheme.primaryOrange,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(br + 2)),
+                    borderRadius: BorderRadius.circular(br + 2),
+                  ),
                 ),
               ),
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     ).animate().fadeIn().slideY(begin: -0.2, end: 0, curve: Curves.easeOut);
   }
 

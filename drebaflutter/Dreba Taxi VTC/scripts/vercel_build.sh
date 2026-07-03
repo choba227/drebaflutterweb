@@ -78,8 +78,8 @@ if [ -f web/index.html ]; then
   sed -i "s|__GOOGLE_MAPS_API_KEY__|${GOOGLE_MAPS_API_KEY}|g" web/index.html || true
 fi
 
-echo ">> flutter build web --release --base-href /"
-flutter build web --release --base-href / "${DART_DEFINES[@]}"
+echo ">> flutter build web --release --base-href / --pwa-strategy=none"
+flutter build web --release --base-href / --pwa-strategy=none "${DART_DEFINES[@]}"
 
 # Vérifier que la clé Maps injectée n'est pas une clé Firebase
 if [ -f build/web/index.html ]; then
@@ -92,6 +92,11 @@ if [ -f build/web/index.html ]; then
     sed -i "s|AIzaSyBavv[^\"&]*|${GOOGLE_MAPS_API_KEY}|g" build/web/index.html || true
     sed -i "s|AIzaSyD0Fv[^\"&]*|${GOOGLE_MAPS_API_KEY}|g" build/web/index.html || true
   fi
+  if grep -q 'drebaOnGoogleMapsReady' build/web/index.html; then
+    echo ">> Nettoyage callback Maps obsolète dans build/web/index.html"
+    sed -i 's|&callback=drebaOnGoogleMapsReady||g' build/web/index.html || true
+  fi
+  echo ">> Maps key dans build: $(grep -o 'key=[^&"]*' build/web/index.html | head -1 || echo 'non trouvée')"
 fi
 
 # PWA : URL de démarrage à la racine (pas /app/ Firebase)

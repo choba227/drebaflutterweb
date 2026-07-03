@@ -8,7 +8,8 @@ import 'route_observer.dart';
 import '../services/session_service.dart';
 import '../services/account_identity_service.dart';
 import '../../features/welcome/presentation/pages/welcome_page.dart';
-import '../../features/onboarding/presentation/pages/onboarding_page.dart';
+import '../../features/onboarding/presentation/pages/onboarding_page.dart'
+    show OnboardingPage, hasCompletedOnboarding;
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/welcome_choice_page.dart';
 import '../../features/auth/presentation/pages/client_login_page.dart';
@@ -153,10 +154,21 @@ class AppRouter {
         final driverId = await SessionService.getDriverId();
         if (!hasClient && driverId == null) return '/welcome';
       }
-      // Si on demande /welcome et qu'une session existe → dashboard direct
-      // (pas de verrou biométrique au démarrage : uniquement après déconnexion manuelle)
-      // Sur web : ne pas bloquer le splash avec des appels Firestore (session).
-      // La navigation se fait au tap sur WelcomePage.
+      // Web : ne pas afficher le splash interactif (tap peu fiable + cache SW).
+      // Redirection immédiate vers onboarding ou choix client/chauffeur.
+      if (kIsWeb && state.matchedLocation == '/welcome') {
+        try {
+          final completed = await hasCompletedOnboarding().timeout(
+            const Duration(seconds: 2),
+            onTimeout: () => false,
+          );
+          return completed ? '/welcome-choice' : '/onboarding';
+        } catch (_) {
+          return '/onboarding';
+        }
+      }
+
+      // Mobile : session existante → dashboard direct depuis /welcome
       if (state.matchedLocation == '/welcome' && !kIsWeb) {
         final hasClient = await SessionService.hasClientSession();
         final clientPhone = await SessionService.getClientPhoneE164();

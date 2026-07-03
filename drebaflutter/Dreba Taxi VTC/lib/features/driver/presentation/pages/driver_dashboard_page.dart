@@ -24,6 +24,7 @@ import '../../../../core/utils/booking_estimate_helper.dart';
 import '../../../../core/utils/driver_booking_earnings_helper.dart';
 import '../../../../core/utils/distance_format_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/locked_price_helper.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -39,9 +40,36 @@ import '../widgets/driver_post_approval_onboarding.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
 
 class DriverDashboardPage extends StatefulWidget {
-  const DriverDashboardPage({super.key, this.initialTabIndex = 0});
+  const DriverDashboardPage({
+    super.key,
+    this.initialTabIndex = 0,
+    this.initialFinancesSegment = 0,
+  });
 
   final int initialTabIndex;
+  final int initialFinancesSegment;
+
+  /// Compatibilité liens `?tab=` (ancien 6 onglets → 4 onglets).
+  static int normalizeTabIndex(int raw) {
+    switch (raw) {
+      case 0:
+        return 0;
+      case 1:
+        return 1;
+      case 2:
+        return 2;
+      case 3:
+      case 4:
+        return 3;
+      case 5:
+        return 0;
+      default:
+        return raw.clamp(0, 3);
+    }
+  }
+
+  static int financesSegmentFromLegacyTab(int rawTab) =>
+      rawTab == 4 ? 1 : 0;
 
   @override
   State<DriverDashboardPage> createState() => _DriverDashboardPageState();
@@ -97,13 +125,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
+  int _financesSegment = 0;
+  int _nearbyPendingCount = 0;
   double _commissionPercentOnAccept = PricingService.commissionPercentCached;
 
   @override
   void initState() {
     super.initState();
-    final index = widget.initialTabIndex.clamp(0, 5);
-    _tabController = TabController(length: 6, vsync: this, initialIndex: index);
+    final index =
+        DriverDashboardPage.normalizeTabIndex(widget.initialTabIndex);
+    _financesSegment = widget.initialFinancesSegment.clamp(0, 1);
+    if (widget.initialTabIndex == 4) {
+      _financesSegment = 1;
+    }
+    _tabController = TabController(length: 4, vsync: this, initialIndex: index);
     _initializeLocale();
     _loadSession();
     _loadDriverSettings();
@@ -444,7 +479,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   static const double _kDebtLimitFCFA = WalletService.debtLimitFCFA;
 
   double _requiredCommissionForBooking(Booking booking) {
-    final ridePrice = booking.estimatedPrice ?? 0.0;
+    final ridePrice = LockedPriceHelper.contractPrice(booking) ??
+        booking.estimatedPrice ??
+        0.0;
     if (ridePrice <= 0) return 0.0;
     return PricingService.commissionOnAmountWithPercent(
       ridePrice,
@@ -452,12 +489,22 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     );
   }
 
+  void _syncNearbyPendingCount(int count) {
+    if (_nearbyPendingCount == count) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _nearbyPendingCount = count);
+    });
+  }
+
   void _showInsufficientCommissionDialog({
-    required double balance,
+    required double operationalFunds,
     required double requiredCommission,
+    double balance = 0,
+    double withdrawable = 0,
   }) {
-    final shortfall =
-        requiredCommission > balance ? (requiredCommission - balance) : 0.0;
+    final shortfall = requiredCommission > operationalFunds
+        ? (requiredCommission - operationalFunds)
+        : 0.0;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -468,17 +515,19 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Solde insuffisant pour accepter',
+                'Fonds insuffisants pour accepter',
                 style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
               ),
             ),
           ],
         ),
         content: Text(
-          'Vous ne pouvez pas accepter cette course, car la commission est prélevée immédiatement sur votre wallet.\n\n'
-          'Commission requise: ${requiredCommission.toStringAsFixed(0)} FCFA\n'
-          'Votre solde: ${balance.toStringAsFixed(0)} FCFA\n'
-          'Montant à recharger: ${shortfall.toStringAsFixed(0)} FCFA',
+          'La commission est prélevée dès l\'acceptation (solde opérationnel, puis gains wallet si besoin).\n\n'
+          'Commission requise : ${requiredCommission.toStringAsFixed(0)} FCFA\n'
+          'Solde opérationnel : ${balance.toStringAsFixed(0)} FCFA\n'
+          'Gains wallet utilisables : ${withdrawable.toStringAsFixed(0)} FCFA\n'
+          'Total disponible : ${operationalFunds.toStringAsFixed(0)} FCFA\n'
+          'Recharge conseillée : ${shortfall.toStringAsFixed(0)} FCFA',
           style: GoogleFonts.poppins(fontSize: 15),
         ),
         actions: [
@@ -489,7 +538,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
-              context.push('/driver-wallet-details');
+              context.push(
+                '/driver-recharge?reason=commission'
+                '&shortfall=${shortfall.round()}'
+                '&required=${requiredCommission.round()}',
+              );
             },
             child: const Text('Recharger'),
           ),
@@ -733,12 +786,14 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
     final requiredCommission = _requiredCommissionForBooking(b);
     if (requiredCommission > 0) {
-      final balance = await WalletService.getDriverBalance(_driverId!);
-      if (balance < requiredCommission) {
+      final funds = await WalletService.getDriverWalletFunds(_driverId!);
+      if (funds.operationalTotal < requiredCommission) {
         if (mounted) {
           _showInsufficientCommissionDialog(
-            balance: balance,
+            operationalFunds: funds.operationalTotal,
             requiredCommission: requiredCommission,
+            balance: funds.balance,
+            withdrawable: funds.withdrawableEarnings,
           );
         }
         return;
@@ -767,10 +822,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
       if (mounted) {
         if (insufficientCommissionError) {
-          final balance = await WalletService.getDriverBalance(_driverId!);
+          final funds = await WalletService.getDriverWalletFunds(_driverId!);
           _showInsufficientCommissionDialog(
-            balance: balance,
+            operationalFunds: funds.operationalTotal,
             requiredCommission: requiredCommission,
+            balance: funds.balance,
+            withdrawable: funds.withdrawableEarnings,
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -866,9 +923,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                 _KeepAliveTab(child: _buildHomeTab()),
                                 _KeepAliveTab(child: _buildRidesTab()),
                                 _KeepAliveTab(child: _buildHistoryTab()),
-                                _KeepAliveTab(child: _buildWalletTab()),
-                                _KeepAliveTab(child: _buildFluxTab()),
-                                _KeepAliveTab(child: _buildProfileTab()),
+                                _KeepAliveTab(child: _buildFinancesTab()),
                               ],
                             ),
                 ),
@@ -946,8 +1001,13 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             onPressed: () => _showNotifications(context),
           ),
           IconButton(
-            icon: Icon(Icons.logout, color: headerFg),
-            onPressed: _logout,
+            tooltip: 'Mon profil',
+            onPressed: _openProfile,
+            icon: CircleAvatar(
+              radius: 18,
+              backgroundColor: AppTheme.accentGold.withOpacity(0.25),
+              child: Icon(Icons.person, color: headerFg, size: 22),
+            ),
           ),
         ],
       ),
@@ -966,22 +1026,94 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           backgroundColor: colorScheme.surface,
           selectedItemColor: colorScheme.primary,
           unselectedItemColor: colorScheme.onSurfaceVariant,
-          items: const [
+          items: [
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.dashboard),
+              label: 'Accueil',
+            ),
             BottomNavigationBarItem(
-                icon: Icon(Icons.dashboard), label: 'Accueil'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.near_me), label: 'Demandes'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.history), label: 'Historique'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.account_balance_wallet),
-                label: 'Portefeuille'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.trending_up), label: 'Flux'),
-            BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
+              icon: _nearbyPendingCount > 0
+                  ? Badge(
+                      label: Text(
+                        _nearbyPendingCount > 9
+                            ? '9+'
+                            : '$_nearbyPendingCount',
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                      child: const Icon(Icons.local_taxi_outlined),
+                    )
+                  : const Icon(Icons.local_taxi_outlined),
+              label: 'Courses',
+            ),
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.history),
+              label: 'Activité',
+            ),
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              label: 'Finances',
+            ),
           ],
         );
       },
+    );
+  }
+
+  void _openProfile() {
+    HapticFeedbackHelper.light();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.85,
+        minChildSize: 0.5,
+        maxChildSize: 0.95,
+        builder: (_, scrollController) => Container(
+          decoration: BoxDecoration(
+            color: Theme.of(ctx).colorScheme.surface,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Column(
+            children: [
+              Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(ctx).dividerColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  controller: scrollController,
+                  children: [
+                    _buildProfileTab(),
+                    ListTile(
+                      leading:
+                          Icon(Icons.logout, color: AppTheme.errorRed),
+                      title: Text(
+                        'Déconnexion',
+                        style: GoogleFonts.poppins(
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.errorRed,
+                        ),
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _logout();
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1315,7 +1447,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Portefeuille',
+                                          'Solde opérationnel',
                                           style: GoogleFonts.poppins(
                                             fontSize: 14,
                                             fontWeight: FontWeight.w600,
@@ -1477,6 +1609,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       ),
       builder: (context, snapshot) {
         final items = snapshot.data ?? [];
+        _syncNearbyPendingCount(items.length);
 
         // Vibration pour nouvelles demandes (si activée)
         if (_vibrationEnabled && items.isNotEmpty && _isOnline) {
@@ -1854,6 +1987,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       ),
       builder: (context, snapshot) {
         final items = snapshot.data ?? [];
+        _syncNearbyPendingCount(items.length);
 
         // Vibration pour nouvelles demandes (si activée)
         if (_vibrationEnabled && items.isNotEmpty && _isOnline) {
@@ -2312,7 +2446,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Historique',
+                      'Activité',
                       style: GoogleFonts.poppins(
                         fontSize: 28,
                         fontWeight: FontWeight.w700,
@@ -2905,122 +3039,226 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     );
   }
 
-  Widget _buildWalletTab() {
+  Widget _buildFinancesTab() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(
+                value: 0,
+                label: Text('Vue d\'ensemble'),
+                icon: Icon(Icons.dashboard_outlined, size: 18),
+              ),
+              ButtonSegment(
+                value: 1,
+                label: Text('Mouvements'),
+                icon: Icon(Icons.swap_vert, size: 18),
+              ),
+            ],
+            selected: {_financesSegment},
+            onSelectionChanged: (value) {
+              HapticFeedbackHelper.selection();
+              setState(() => _financesSegment = value.first);
+            },
+            style: ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              textStyle: WidgetStatePropertyAll(
+                GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _financesSegment,
+            children: [
+              _buildFinancesOverview(),
+              _buildFluxTab(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFinancesOverview() {
     if (_driverId == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return StreamBuilder<double>(
-      stream: WalletService.watchDriverBalance(_driverId!),
-      builder: (context, balanceSnap) {
-        final balance = balanceSnap.data ?? 0.0;
-        final isNegative = balance < 0;
+    final numberFormat = NumberFormat('#,###', 'fr');
+    return StreamBuilder<DriverWalletFunds>(
+      stream: WalletService.watchDriverWalletFunds(_driverId!),
+      builder: (context, fundsSnap) {
+        final funds = fundsSnap.data ??
+            const DriverWalletFunds(balance: 0, withdrawableEarnings: 0);
+        final isLoading = fundsSnap.connectionState == ConnectionState.waiting &&
+            !fundsSnap.hasData;
+        final isNegative = funds.balance < 0;
+
         return ListView(
           padding: ResponsiveHelper.containerPadding(context),
           children: [
+            Text(
+              'Finances',
+              style: GoogleFonts.poppins(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 12),
             Container(
-              margin: const EdgeInsets.only(bottom: 16),
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: isNegative
-                      ? [AppTheme.errorRed, AppTheme.errorRed.withOpacity(0.8)]
+                      ? [
+                          AppTheme.errorRed,
+                          AppTheme.errorRed.withOpacity(0.85),
+                        ]
                       : [
                           AppTheme.accentGold,
-                          AppTheme.accentGold.withOpacity(0.8)
+                          AppTheme.accentGold.withOpacity(0.85),
                         ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
-                    color:
-                        (isNegative ? AppTheme.errorRed : AppTheme.accentGold)
-                            .withOpacity(0.3),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Solde opérationnel',
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      color: Colors.white.withOpacity(0.9),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    isLoading
+                        ? 'Chargement...'
+                        : '${numberFormat.format(funds.balance.round())} FCFA',
+                    style: GoogleFonts.poppins(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Recharges, commissions, crédits courses',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      color: Colors.white.withOpacity(0.85),
+                    ),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryGreen.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: AppTheme.primaryGreen.withOpacity(0.25),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.25),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(Icons.account_balance_wallet,
-                            color: Colors.white, size: 28),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              isNegative ? 'Montant dû' : 'Solde disponible',
-                              style: GoogleFonts.poppins(
-                                fontSize: 14,
-                                color: Colors.white.withOpacity(0.9),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${isNegative ? '-' : ''}${NumberFormat('#,###', 'fr').format(balance.abs().round())} FCFA',
-                              style: GoogleFonts.poppins(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
+                      Icon(Icons.savings_outlined,
+                          color: AppTheme.primaryGreen, size: 22),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Gains retirables',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.grey800,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () {
-                        HapticFeedbackHelper.light();
-                        context.push('/driver-wallet-details');
-                      },
-                      icon: const Icon(Icons.visibility),
-                      label: const Text('Voir le portefeuille complet'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor:
-                            Theme.of(context).brightness == Brightness.dark
-                                ? AppTheme.darkAccentYellow
-                                : Colors.white,
-                        foregroundColor:
-                            Theme.of(context).brightness == Brightness.dark
-                                ? AppTheme.primaryBlack
-                                : AppTheme.accentGold,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                  const SizedBox(height: 8),
+                  Text(
+                    isLoading
+                        ? '—'
+                        : '${numberFormat.format(funds.withdrawableEarnings.round())} FCFA',
+                    style: GoogleFonts.poppins(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.primaryGreen,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Uniquement les paiements via crédit client Dréba. Non confondre avec le solde opérationnel.',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: AppTheme.grey600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest
+                    .withOpacity(0.5),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline,
+                      size: 20, color: AppTheme.accentGold),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Pour accepter une course : ${numberFormat.format(funds.operationalTotal.round())} FCFA disponibles '
+                      '(solde + gains wallet). Commission prélevée à l\'acceptation.',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: AppTheme.grey700,
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-            ListTile(
-              leading: Icon(Icons.add_circle_outline,
-                  color: Theme.of(context).colorScheme.primary),
-              title: Text('Recharger',
-                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-              subtitle: Text('Ajouter des crédits à votre compte',
-                  style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              onTap: () {
-                HapticFeedbackHelper.light();
-                context.push('/driver-recharge');
-              },
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => context.push('/driver-recharge'),
+                icon: const Icon(Icons.add_circle_outline),
+                label: const Text('Recharger le compte'),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => context.push('/driver-wallet-details'),
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('Détail portefeuille & retraits'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
             ),
           ],
         );
@@ -3048,7 +3286,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Text(
-                  'Flux d\'argent',
+                  'Mouvements',
                   style: GoogleFonts.poppins(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
@@ -3113,7 +3351,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Text(
-                  'Flux d\'argent',
+                  'Mouvements',
                   style: GoogleFonts.poppins(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
@@ -3408,21 +3646,21 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   onTap: () {
                     HapticFeedbackHelper.selection();
                     Navigator.pop(ctx);
-                    _onTabTap(5);
+                    _openProfile();
                   },
                 ),
                 ListTile(
                   leading: Icon(Icons.account_balance_wallet_outlined,
                       color: onSurface),
                   title: Text(
-                    'Mon portefeuille',
+                    'Finances',
                     style: GoogleFonts.poppins(
                       color: onSurface,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   subtitle: Text(
-                    'Recettes et encaissements',
+                    'Solde, mouvements et retraits',
                     style: GoogleFonts.poppins(
                       fontSize: 12,
                       color: onSurfaceVariant,
@@ -3431,7 +3669,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   onTap: () {
                     HapticFeedbackHelper.selection();
                     Navigator.pop(ctx);
-                    context.push('/driver-wallet-details');
+                    _onTabTap(3);
                   },
                 ),
                 ListTile(

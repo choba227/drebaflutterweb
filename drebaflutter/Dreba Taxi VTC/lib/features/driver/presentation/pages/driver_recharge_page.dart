@@ -25,7 +25,17 @@ import '../../../../core/widgets/skeleton_loading.dart';
 const String _kDrebaWhatsAppNumber = '+22787776776';
 
 class DriverRechargePage extends StatefulWidget {
-  const DriverRechargePage({super.key});
+  const DriverRechargePage({
+    super.key,
+    this.bannerReason,
+    this.shortfallAmount,
+    this.requiredCommission,
+  });
+
+  /// ex. `commission` — affiche une bannière contextuelle.
+  final String? bannerReason;
+  final double? shortfallAmount;
+  final double? requiredCommission;
 
   @override
   State<DriverRechargePage> createState() => _DriverRechargePageState();
@@ -516,6 +526,41 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
     }
   }
 
+  Widget _buildCommissionRechargeBanner() {
+    final shortfall = widget.shortfallAmount?.round() ?? 0;
+    final required = widget.requiredCommission?.round();
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryOrange.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.primaryOrange.withOpacity(0.45)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, color: AppTheme.primaryOrange, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              required != null && required > 0
+                  ? 'Commission requise pour accepter la course : $required FCFA. '
+                      'Rechargez au moins $shortfall FCFA pour compléter vos fonds opérationnels.'
+                  : 'Rechargez votre compte pour payer la commission à l\'acceptation d\'une course.',
+              style: GoogleFonts.poppins(
+                fontSize: 13,
+                color: AppTheme.grey800,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -530,6 +575,8 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
         child: Column(
           children: [
             _buildHeader(),
+            if (widget.bannerReason == 'commission')
+              _buildCommissionRechargeBanner(),
             Expanded(
               child: SingleChildScrollView(
                 padding: EdgeInsets.all(

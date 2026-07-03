@@ -593,18 +593,29 @@ class FirestoreService {
       if (commission > 0) {
         final creditRef = _firestore.collection('driverCredits').doc(driverId);
         final creditSnap = await transaction.get(creditRef);
+        final creditData = creditSnap.data() ?? {};
         final currentBalance =
-            (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
-        if (currentBalance < commission) {
+            (creditData['balance'] as num?)?.toDouble() ?? 0.0;
+        final withdrawableEarnings =
+            (creditData['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+        CommissionDeductionResult deduction;
+        try {
+          deduction = WalletService.planCommissionDeduction(
+            balance: currentBalance,
+            withdrawableEarnings: withdrawableEarnings,
+            commission: commission,
+          );
+        } on StateError {
           throw Exception(
-              'Solde crédit insuffisant pour prendre cette course. Rechargez votre compte.');
+            'Solde crédit insuffisant pour prendre cette course. Rechargez votre compte.',
+          );
         }
-        final newBalance = currentBalance - commission;
         transaction.set(
           creditRef,
           {
             'driverId': driverId,
-            'balance': newBalance,
+            'balance': deduction.newBalance,
+            'withdrawableEarnings': deduction.newWithdrawable,
             'updatedAt': FieldValue.serverTimestamp(),
           },
           SetOptions(merge: true),
@@ -620,7 +631,13 @@ class FirestoreService {
           'timestamp': FieldValue.serverTimestamp(),
           'createdAt': FieldValue.serverTimestamp(),
           'balanceBefore': currentBalance,
-          'balanceAfter': newBalance,
+          'balanceAfter': deduction.newBalance,
+          if (deduction.fromWithdrawable > 0)
+            'withdrawableUsed': deduction.fromWithdrawable,
+          if (deduction.fromWithdrawable > 0)
+            'withdrawableBefore': withdrawableEarnings,
+          if (deduction.fromWithdrawable > 0)
+            'withdrawableAfter': deduction.newWithdrawable,
         });
       }
 

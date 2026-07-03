@@ -431,7 +431,11 @@ class AppRouter {
               int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
           return AppRouter._pageWithTransition(
             state,
-            DriverDashboardPage(initialTabIndex: tab.clamp(0, 5)),
+            DriverDashboardPage(
+              initialTabIndex: DriverDashboardPage.normalizeTabIndex(tab),
+              initialFinancesSegment:
+                  DriverDashboardPage.financesSegmentFromLegacyTab(tab),
+            ),
           );
         },
       ),
@@ -629,8 +633,17 @@ class AppRouter {
       GoRoute(
         path: '/driver-recharge',
         name: 'driver-recharge',
-        pageBuilder: (context, state) =>
-            AppRouter._pageWithTransition(state, const DriverRechargePage()),
+        pageBuilder: (context, state) {
+          final qp = state.uri.queryParameters;
+          return AppRouter._pageWithTransition(
+            state,
+            DriverRechargePage(
+              bannerReason: qp['reason'],
+              shortfallAmount: double.tryParse(qp['shortfall'] ?? ''),
+              requiredCommission: double.tryParse(qp['required'] ?? ''),
+            ),
+          );
+        },
       ),
       GoRoute(
         path: '/driver-penalties',

@@ -422,6 +422,76 @@ class WalletService {
     }
   }
 
+  static double _withdrawableFromData(Map<String, dynamic>? data) {
+    return (data?['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+  }
+
+  /// Snapshot solde opérationnel + gains retirables (séparés).
+  static Future<DriverWalletFunds> getDriverWalletFunds(String driverId) async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(driverId)
+          .get();
+      final data = doc.data();
+      return DriverWalletFunds(
+        balance: _balanceFromData(data),
+        withdrawableEarnings: _withdrawableFromData(data),
+      );
+    } catch (e) {
+      debugPrint('WalletService getDriverWalletFunds: $e');
+      return const DriverWalletFunds(balance: 0, withdrawableEarnings: 0);
+    }
+  }
+
+  static Stream<DriverWalletFunds> watchDriverWalletFunds(String driverId) {
+    return FirebaseFirestore.instance
+        .collection(_driverCreditsCollection)
+        .doc(driverId)
+        .snapshots()
+        .map((doc) {
+      final data = doc.data();
+      return DriverWalletFunds(
+        balance: _balanceFromData(data),
+        withdrawableEarnings: _withdrawableFromData(data),
+      );
+    });
+  }
+
+  /// Fonds utilisables pour payer la commission à l'acceptation.
+  static Future<double> getDriverOperationalFunds(String driverId) async {
+    final funds = await getDriverWalletFunds(driverId);
+    return funds.operationalTotal;
+  }
+
+  /// Déduit la commission : solde opérationnel d'abord, puis gains retirables.
+  static CommissionDeductionResult planCommissionDeduction({
+    required double balance,
+    required double withdrawableEarnings,
+    required double commission,
+  }) {
+    if (commission <= 0) {
+      return CommissionDeductionResult(
+        fromBalance: 0,
+        fromWithdrawable: 0,
+        newBalance: balance,
+        newWithdrawable: withdrawableEarnings,
+      );
+    }
+    final total = balance + withdrawableEarnings;
+    if (total < commission) {
+      throw StateError('INSUFFICIENT_OPERATIONAL_FUNDS');
+    }
+    final fromBalance = commission <= balance ? commission : balance;
+    final fromWithdrawable = commission - fromBalance;
+    return CommissionDeductionResult(
+      fromBalance: fromBalance,
+      fromWithdrawable: fromWithdrawable,
+      newBalance: balance - fromBalance,
+      newWithdrawable: withdrawableEarnings - fromWithdrawable,
+    );
+  }
+
   /// Ajoute la commission due (courses cash) - sera déduite sur prochains encaissements digitaux
   static Future<void> addDriverCommissionDue({
     required String driverId,
@@ -662,4 +732,32 @@ class WalletService {
       return false;
     }
   }
+}
+
+/// Solde opérationnel et gains retirables (champs distincts dans driverCredits).
+class DriverWalletFunds {
+  final double balance;
+  final double withdrawableEarnings;
+
+  const DriverWalletFunds({
+    required this.balance,
+    required this.withdrawableEarnings,
+  });
+
+  /// Total utilisable pour payer une commission à l'acceptation.
+  double get operationalTotal => balance + withdrawableEarnings;
+}
+
+class CommissionDeductionResult {
+  final double fromBalance;
+  final double fromWithdrawable;
+  final double newBalance;
+  final double newWithdrawable;
+
+  const CommissionDeductionResult({
+    required this.fromBalance,
+    required this.fromWithdrawable,
+    required this.newBalance,
+    required this.newWithdrawable,
+  });
 }

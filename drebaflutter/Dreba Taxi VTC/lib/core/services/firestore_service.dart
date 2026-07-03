@@ -581,7 +581,9 @@ class FirestoreService {
         );
       }
 
-      final ridePrice = booking.estimatedPrice ?? 0.0;
+      final ridePrice = LockedPriceHelper.contractPrice(booking) ??
+          booking.estimatedPrice ??
+          0.0;
       final commission = PricingService.commissionOnAmountWithPercent(
         ridePrice,
         commissionPercent,

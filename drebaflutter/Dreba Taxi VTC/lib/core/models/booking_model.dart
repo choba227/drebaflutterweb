@@ -36,6 +36,8 @@ class Booking {
   final double? finalPrice;
   final double? estimatedDistance;
   final int? estimatedDuration;
+  /// Multiplicateur offre/demande (> 1 = majoration appliquée au prix verrouillé).
+  final double? surgeMultiplier;
   final List<List<double>>? routeCoordinates;
   final String? payerName;
   final String? payerPhone;
@@ -95,6 +97,7 @@ class Booking {
     this.finalPrice,
     this.estimatedDistance,
     this.estimatedDuration,
+    this.surgeMultiplier,
     this.routeCoordinates,
     this.payerName,
     this.payerPhone,
@@ -153,6 +156,7 @@ class Booking {
       finalPrice: (data['finalPrice'] as num?)?.toDouble(),
       estimatedDistance: (data['estimatedDistance'] as num?)?.toDouble(),
       estimatedDuration: data['estimatedDuration'] as int?,
+      surgeMultiplier: (data['surgeMultiplier'] as num?)?.toDouble(),
       routeCoordinates: data['routeCoordinates'] != null
           ? List<List<double>>.from(
               (data['routeCoordinates'] as List).map(
@@ -216,6 +220,8 @@ class Booking {
       if (priceQuoteSnapshot != null) 'priceQuoteSnapshot': priceQuoteSnapshot,
       if (estimatedDistance != null) 'estimatedDistance': estimatedDistance,
       if (estimatedDuration != null) 'estimatedDuration': estimatedDuration,
+      if (surgeMultiplier != null && surgeMultiplier! > 0)
+        'surgeMultiplier': surgeMultiplier,
       if (routeCoordinates != null) 'routeCoordinates': routeCoordinates,
       if (payerName != null) 'payerName': payerName,
       if (payerPhone != null) 'payerPhone': payerPhone,

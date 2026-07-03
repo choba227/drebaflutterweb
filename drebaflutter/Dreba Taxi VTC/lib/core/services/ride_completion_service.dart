@@ -42,6 +42,8 @@ class RideCompletionService {
           success: false, error: 'Course déjà terminée');
     }
 
+    final bookingRef = firestore.collection('bookings').doc(bookingId);
+    String? transactionAbort;
     final rawMethod = clientSelectedPaymentMethod ?? booking.paymentMethod;
     final effectivePaymentMethod = _normalizePaymentMethod(rawMethod) ??
         _normalizePaymentMethod(booking.paymentMethod) ??

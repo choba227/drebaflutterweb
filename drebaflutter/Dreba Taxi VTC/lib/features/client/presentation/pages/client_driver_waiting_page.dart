@@ -207,7 +207,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       _redirectedToLegacy = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_isDisposed && mounted) {
-          context.go('/active-ride-legacy/${widget.bookingId}');
+          context.go('/active-ride/${widget.bookingId}');
         }
       });
     }

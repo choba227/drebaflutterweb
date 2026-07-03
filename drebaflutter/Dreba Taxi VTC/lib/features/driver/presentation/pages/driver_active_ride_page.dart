@@ -16,6 +16,7 @@ import '../../../../core/services/route_service.dart';
 import '../../../../core/services/security_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/booking_estimate_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
@@ -628,15 +629,15 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
 
   Future<void> _onCompleteRide() async {
     if (_booking == null || _isUpdating) return;
+    if (_booking!.status == 'completed' || _booking!.status == 'completing') {
+      return;
+    }
     HapticFeedbackHelper.medium();
     setState(() => _isUpdating = true);
     await Future<void>.value();
 
     if (!mounted) return;
-    // Distance : préférer la somme des segments de la route réelle si disponible
-    double distKm = _booking!.estimatedDistance != null
-        ? _booking!.estimatedDistance! / 1000
-        : 1.0;
+    double? routeDistanceKm;
     if (_routePoints != null && _routePoints!.length >= 2) {
       double totalMeters = 0;
       for (int i = 0; i < _routePoints!.length - 1; i++) {
@@ -647,17 +648,13 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           _routePoints![i + 1].longitude,
         );
       }
-      if (totalMeters > 0) distKm = totalMeters / 1000;
+      if (totalMeters > 0) routeDistanceKm = totalMeters / 1000;
     }
-    // Durée réelle : depuis rideStartedAt (départ) si disponible, sinon estimation
-    int durMin = 5;
-    if (_booking!.rideStartedAt != null) {
-      final minutes =
-          DateTime.now().difference(_booking!.rideStartedAt!).inMinutes;
-      durMin = minutes.clamp(1, 24 * 60);
-    } else if (_booking!.estimatedDuration != null) {
-      durMin = (_booking!.estimatedDuration! / 60).ceil().clamp(1, 24 * 60);
-    }
+    final distKm = BookingEstimateHelper.distanceKmForCompletion(
+      _booking!,
+      routeDistanceKm: routeDistanceKm,
+    );
+    final durMin = BookingEstimateHelper.durationMinutesForCompletion(_booking!);
 
     RideCompletionResult result;
     try {

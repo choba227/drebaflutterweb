@@ -29,6 +29,7 @@ import '../../../../core/services/security_service.dart';
 import '../../../../core/services/ride_sharing_service.dart';
 import '../../../../core/services/deep_link_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/booking_estimate_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/widgets/qr_code_scanner_widget.dart';
@@ -618,9 +619,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final b = _booking!;
     final rideFare = b.estimatedPrice ?? 0.0;
     final distKm = b.estimatedDistance != null
-        ? (b.estimatedDistance! > 100
-            ? b.estimatedDistance! / 1000
-            : b.estimatedDistance!)
+        ? (BookingEstimateHelper.distanceKmFromStored(b.estimatedDistance) ?? 0.0)
         : 0.0;
     return RideInvoice(
       bookingId: b.bookingId ?? widget.bookingId,
@@ -1176,6 +1175,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
   Future<void> _completeRide() async {
     if (_booking == null || _isCompleting) return;
+    if (_booking!.status == 'completed' || _booking!.status == 'completing') {
+      return;
+    }
 
     setState(() => _isCompleting = true);
     await Future<void>.value();
@@ -1227,18 +1229,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     }
 
     if (!mounted) return;
-    final distKm = _booking!.estimatedDistance != null
-        ? _booking!.estimatedDistance! / 1000
-        : 1.0;
-    // Durée réelle : depuis rideStartedAt (départ) si disponible, sinon estimation
-    int durMin = 5;
-    if (_booking!.rideStartedAt != null) {
-      final minutes =
-          DateTime.now().difference(_booking!.rideStartedAt!).inMinutes;
-      durMin = minutes.clamp(1, 24 * 60);
-    } else if (_booking!.estimatedDuration != null) {
-      durMin = (_booking!.estimatedDuration! / 60).ceil().clamp(1, 24 * 60);
-    }
+    final distKm = BookingEstimateHelper.distanceKmForCompletion(_booking!);
+    final durMin = BookingEstimateHelper.durationMinutesForCompletion(_booking!);
 
     RideCompletionResult result;
     try {
@@ -2858,17 +2850,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   String _estimatedDistanceLabel() {
-    final v = _booking?.estimatedDistance;
-    if (v == null) return '--';
-    final km = v > 100 ? (v / 1000) : v;
-    return '${km.toStringAsFixed(1)} km';
+    return BookingEstimateHelper.formatDistanceLabel(_booking?.estimatedDistance);
   }
 
   String _estimatedDurationLabel() {
-    final v = _booking?.estimatedDuration;
-    if (v == null) return '--';
-    final min = v > 120 ? (v / 60).round() : v;
-    return '$min min';
+    return BookingEstimateHelper.formatDurationLabel(_booking?.estimatedDuration);
   }
 
   Widget _buildCompletionSuccessStage() {

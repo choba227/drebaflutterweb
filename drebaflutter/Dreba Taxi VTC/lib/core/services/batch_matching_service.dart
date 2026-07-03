@@ -102,10 +102,13 @@ class BatchMatchingService {
             )
           : 0.0;
 
-      // 3. Analytics surge uniquement — le prix client (lockedPrice) n'est pas modifié.
+      // 3. Appliquer le surge au prix client verrouillé (offre/demande).
       if (booking.bookingId != null && surgeMultiplier > 1.0) {
         await _firestoreService.updateBooking(booking.bookingId!, {
           'surgeMultiplier': surgeMultiplier,
+          'lockedPrice': effectivePrice,
+          'quotedPrice': effectivePrice,
+          'estimatedPrice': effectivePrice,
         });
       }
 

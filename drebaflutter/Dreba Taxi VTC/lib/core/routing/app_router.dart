@@ -54,6 +54,7 @@ import '../../core/models/client_model.dart';
 import '../../core/services/saved_places_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/config/transport_companies_config.dart';
+import '../../core/utils/booking_navigation_helper.dart';
 import '../../core/utils/client_session_helper.dart';
 import '../../core/utils/profile_completion_helper.dart';
 
@@ -71,13 +72,7 @@ class AppRouter {
       if (id == null || id.isEmpty) return null;
       if (booking!.status == 'pending') return '/driver-selection/$id';
       if (booking.status == 'accepted' || booking.status == 'in_progress') {
-        final rideStatus = booking.rideStatus ?? '';
-        if (rideStatus == 'en_route' ||
-            rideStatus == 'departed' ||
-            rideStatus == 'arrived_destination') {
-          return '/active-ride-legacy/$id';
-        }
-        return '/active-ride/$id';
+        return BookingNavigationHelper.clientRouteForBooking(booking);
       }
     } catch (_) {}
     return null;
@@ -501,8 +496,8 @@ class AppRouter {
             AppRouter._pageWithTransition(state, const FavoritesPage()),
       ),
       GoRoute(
-        path: '/active-ride/:bookingId',
-        name: 'active-ride',
+        path: '/waiting-driver/:bookingId',
+        name: 'waiting-driver',
         pageBuilder: (context, state) {
           final bookingId = state.pathParameters['bookingId']!;
           return AppRouter._pageWithTransition(
@@ -512,14 +507,22 @@ class AppRouter {
         },
       ),
       GoRoute(
-        path: '/active-ride-legacy/:bookingId',
-        name: 'active-ride-legacy',
+        path: '/active-ride/:bookingId',
+        name: 'active-ride',
         pageBuilder: (context, state) {
           final bookingId = state.pathParameters['bookingId']!;
           return AppRouter._pageWithTransition(
             state,
             ActiveRidePage(bookingId: bookingId),
           );
+        },
+      ),
+      // Rétrocompatibilité anciennes URLs / notifications
+      GoRoute(
+        path: '/active-ride-legacy/:bookingId',
+        redirect: (context, state) {
+          final id = state.pathParameters['bookingId']!;
+          return '/active-ride/$id';
         },
       ),
       GoRoute(

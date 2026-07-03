@@ -8,6 +8,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/models/booking_model.dart';
+import '../../../../core/utils/booking_navigation_helper.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/batch_matching_service.dart'
     show BatchMatchingService, BatchMatchingState, BatchMatchingStatus;
@@ -130,13 +131,18 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     _bookingStatusSubscription =
         _firestoreService.watchBooking(bookingId).listen((booking) {
       if (!mounted || booking == null || _navigatedToActiveRide) return;
+      final surge = booking.surgeMultiplier;
+      if (surge != null && surge > 1.0 && surge != _surgeMultiplier) {
+        setState(() => _surgeMultiplier = surge);
+      }
       final status = booking.status;
       if (status == 'accepted' || status == 'in_progress') {
         _navigatedToActiveRide = true;
         _matchingSubscription?.cancel();
         _timer?.cancel();
         HapticFeedbackHelper.success();
-        context.go('/active-ride/${booking.bookingId ?? bookingId}');
+        final route = BookingNavigationHelper.clientRouteForBooking(booking);
+        if (route != null) context.go(route);
       }
     });
   }
@@ -339,7 +345,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         booking.status == 'in_progress' ||
         booking.status == 'completed') {
       if (mounted) {
-        context.go('/active-ride/${booking.bookingId ?? id}');
+        final route = BookingNavigationHelper.clientRouteForBooking(booking) ??
+            '${BookingNavigationHelper.waitingDriverPrefix}/${booking.bookingId ?? id}';
+        context.go(route);
       }
       return;
     }
@@ -505,7 +513,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     if (bookingId == null) return;
     Future.delayed(const Duration(milliseconds: 400), () {
       if (!mounted) return;
-      context.go('/active-ride/$bookingId');
+      context.go('${BookingNavigationHelper.waitingDriverPrefix}/$bookingId');
     });
   }
 

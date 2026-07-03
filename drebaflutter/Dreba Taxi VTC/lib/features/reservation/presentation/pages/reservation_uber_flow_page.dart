@@ -43,6 +43,9 @@ class ReservationUberFlowPage extends StatefulWidget {
   /// Point de départ pré-rempli depuis l'accueil : { latitude, longitude, address }.
   final Map<String, dynamic>? initialPickup;
 
+  /// Destination pré-remplie (re-book) : { latitude, longitude, address }.
+  final Map<String, dynamic>? initialDestination;
+
   /// Appelé au clic sur la cloche (notifications) dans l'AppBar quand embedded.
   final VoidCallback? onNotificationsPressed;
 
@@ -58,6 +61,7 @@ class ReservationUberFlowPage extends StatefulWidget {
     this.asPickup = true,
     this.embeddedInDashboard = false,
     this.initialPickup,
+    this.initialDestination,
     this.onNotificationsPressed,
     this.onFavoritesPressed,
     this.onLogoutPressed,
@@ -181,6 +185,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         .addPostFrameCallback((_) => _loadSessionAndLocation());
     _applyInitialPlace();
     _applyInitialPickup();
+    _applyInitialDestination();
     _initConnectivity();
   }
 
@@ -229,6 +234,23 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _pickupAddress = address;
       _pickupController.text = address;
       setState(() {});
+    }
+  }
+
+  void _applyInitialDestination() {
+    final dest = widget.initialDestination;
+    if (dest == null) return;
+    final lat = (dest['latitude'] as num?)?.toDouble();
+    final lng = (dest['longitude'] as num?)?.toDouble();
+    final address = (dest['address'] as String?) ?? '';
+    if (lat != null && lng != null) {
+      _destinationLocation = LatLng(lat, lng);
+      _destinationAddress = address;
+      _destinationController.text = address;
+      _centerDestination = _sanitizeCenter(LatLng(lat, lng));
+      _step = 2;
+      setState(() {});
+      _scheduleRoutePolyline();
     }
   }
 

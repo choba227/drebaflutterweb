@@ -125,7 +125,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   StreamSubscription<Booking?>? _bookingSubscription;
   Booking? _pendingBooking;
   Timer? _rebuildThrottleTimer;
-  static const Duration _rebuildThrottleDuration = Duration(seconds: 5);
+  static const Duration _rebuildThrottleDuration = Duration(milliseconds: 1500);
 
   @override
   void initState() {
@@ -685,16 +685,18 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           : (pickup != null
               ? 'https://www.google.com/maps?q=${pickup.latitude},${pickup.longitude}'
               : 'https://www.google.com/maps?q=${position.latitude},${position.longitude}');
-      final rideDeepLink =
-          DeepLinkService.getRideDeepLink(_booking!.bookingId ?? '');
+      final trackDeepLink = DeepLinkService.getTrackDeepLink(
+        bookingId: _booking!.bookingId ?? '',
+        shareCode: shareCode,
+      );
 
       await Share.share(
         '🚗 Ma course DREBA\n\n'
         'Code de suivi: $shareCode\n'
-        'Suivre ma course (app Dréba): $rideDeepLink\n'
+        'Suivre en direct (app Dréba): $trackDeepLink\n'
         'Position: $url\n\n'
-        'Suivez ma course en temps réel sur DREBA',
-        subject: 'Position course DREBA',
+        'Ouvrez le lien ou entrez le code dans Dréba pour suivre la course en temps réel.',
+        subject: 'Suivi course DREBA',
       );
 
       if (mounted) {

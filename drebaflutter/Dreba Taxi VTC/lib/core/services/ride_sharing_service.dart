@@ -83,7 +83,7 @@ class RideSharingService {
           'contactPhone': contact['phone'] ?? '',
           'shareCode': shareCode,
           'bookingId': bookingId,
-          'shareUrl': 'https://taxidrive.org/track-share.html?code=$shareCode&booking=$bookingId',
+          'shareUrl': 'dreba://dreba.vtc/track/$bookingId?code=$shareCode',
           'notifiedAt': FieldValue.serverTimestamp(),
           'notificationMethod': 'sms',
         });

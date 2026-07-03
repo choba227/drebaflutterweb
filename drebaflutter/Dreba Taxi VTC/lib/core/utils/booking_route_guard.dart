@@ -27,6 +27,9 @@ class BookingRouteGuard {
     final isClientSelection =
         path.startsWith(BookingNavigationHelper.driverSelectionPrefix);
     final isDriverActive = path.contains('/driver-active-ride');
+    final isPublicTrack = path.startsWith('/track-ride/');
+
+    if (isPublicTrack) return null;
 
     if (!isClientWaiting &&
         !isClientActive &&
@@ -80,7 +83,7 @@ class BookingRouteGuard {
     }
 
     if (booking.status == 'completed' || booking.status == 'cancelled') {
-      return '/client-dashboard?tab=2';
+      return '/client-dashboard?tab=3';
     }
 
     final expected = BookingNavigationHelper.clientRouteForBooking(booking);
@@ -94,6 +97,13 @@ class BookingRouteGuard {
     }
     return null;
   }
+
+  static bool clientOwnsBooking(
+    Booking booking,
+    String? clientPhoneE164,
+    String? clientId,
+  ) =>
+      _clientOwnsBooking(booking, clientPhoneE164, clientId);
 
   static bool _clientOwnsBooking(
     Booking booking,

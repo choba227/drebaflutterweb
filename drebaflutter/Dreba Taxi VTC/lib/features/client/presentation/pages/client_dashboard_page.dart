@@ -167,12 +167,18 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
   void _bindActiveBookingGuard() {
     final phone = _clientPhoneE164;
-    if (phone == null || phone.isEmpty) return;
+    final clientId = _clientId;
+    if ((phone == null || phone.isEmpty) &&
+        (clientId == null || clientId.isEmpty)) {
+      return;
+    }
     _activeBookingGuardSub?.cancel();
-    _activeBookingGuardSub =
-        _firestore.watchClientBookingsByPhone(phone).listen((bookings) {
-      _handleActiveBookingNavigation(bookings);
-    });
+    _activeBookingGuardSub = _firestore
+        .watchClientActiveBookingsGuard(
+          clientId: clientId,
+          clientPhoneE164: phone,
+        )
+        .listen(_handleActiveBookingNavigation);
   }
 
   bool _isOnRideFlowRoute() {
@@ -250,21 +256,35 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
   void _bindFirestoreStreams() {
     final phone = _clientPhoneE164;
-    if (phone == null || phone.isEmpty) return;
+    final clientId = _clientId;
+    if ((phone == null || phone.isEmpty) &&
+        (clientId == null || clientId.isEmpty)) {
+      return;
+    }
 
-    final clientId = _clientId ??
-        phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
+    final resolvedClientId = clientId ??
+        (phone != null
+            ? phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '')
+            : '');
 
-    if (_streamsPhoneKey != phone) {
+    if (phone != null && phone.isNotEmpty && _streamsPhoneKey != phone) {
       _streamsPhoneKey = phone;
       _bookingsStream = FirestoreStreamCache.getOrCreate(
         'client_bookings:$phone',
         () => _firestore.watchClientBookingsByPhone(phone),
       );
+    } else if ((phone == null || phone.isEmpty) &&
+        resolvedClientId.isNotEmpty &&
+        _streamsClientIdKey != resolvedClientId) {
+      _streamsClientIdKey = resolvedClientId;
+      _bookingsStream = FirestoreStreamCache.getOrCreate(
+        'client_bookings_id:$resolvedClientId',
+        () => _firestore.watchClientBookings(resolvedClientId),
+      );
     }
 
     final walletIds = WalletService.clientWalletLookupIds(
-      clientId: _clientId ?? clientId,
+      clientId: clientId ?? resolvedClientId,
       phoneE164: phone,
     );
     final walletKey = walletIds.join('|');
@@ -274,10 +294,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         'client_wallet:$walletKey',
         () => WalletService.watchClientWalletMerged(walletIds),
       );
-    }
-
-    if (clientId.isNotEmpty && _streamsClientIdKey != clientId) {
-      _streamsClientIdKey = clientId;
     }
   }
 
@@ -314,6 +330,42 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         duration: Duration(seconds: 4),
         backgroundColor: AppTheme.errorRed,
       ),
+    );
+  }
+
+  void _rebookFromHistory(Booking b) {
+    Map<String, dynamic>? pickup;
+    final pLoc = b.pickupLocation;
+    if (pLoc != null) {
+      final lat = pLoc['lat'] ?? pLoc['latitude'];
+      final lng = pLoc['lng'] ?? pLoc['longitude'];
+      if (lat != null && lng != null) {
+        pickup = {
+          'latitude': (lat as num).toDouble(),
+          'longitude': (lng as num).toDouble(),
+          'address': b.pickupAddress ?? 'Départ',
+        };
+      }
+    }
+    Map<String, dynamic>? destination;
+    final dLoc = b.destinationLocation;
+    if (dLoc != null) {
+      final lat = dLoc['lat'] ?? dLoc['latitude'];
+      final lng = dLoc['lng'] ?? dLoc['longitude'];
+      if (lat != null && lng != null) {
+        destination = {
+          'latitude': (lat as num).toDouble(),
+          'longitude': (lng as num).toDouble(),
+          'address': b.destinationAddress ?? 'Destination',
+        };
+      }
+    }
+    context.push(
+      '/reservation',
+      extra: {
+        if (pickup != null) 'initialPickup': pickup,
+        if (destination != null) 'initialDestination': destination,
+      },
     );
   }
 
@@ -1367,6 +1419,19 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppTheme.primaryOrange,
                           side: const BorderSide(color: AppTheme.primaryOrange),
+                        ),
+                      ),
+                    if (b.status == 'completed' || b.status == 'cancelled')
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _rebookFromHistory(b);
+                        },
+                        icon: const Icon(Icons.replay, size: 18),
+                        label: const Text('Recommander'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.primaryGreen,
+                          side: const BorderSide(color: AppTheme.primaryGreen),
                         ),
                       ),
                     if (b.status == 'completed' || b.status == 'cancelled')

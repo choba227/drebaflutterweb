@@ -41,6 +41,7 @@ import '../../features/client/presentation/pages/client_profile_edit_page.dart';
 import '../../features/driver/presentation/pages/driver_profile_edit_page.dart';
 import '../../features/client/presentation/pages/client_recharge_page.dart';
 import '../../features/client/presentation/pages/client_wallet_flux_page.dart';
+import '../../features/client/presentation/pages/ride_track_page.dart';
 import '../../features/client/presentation/pages/client_referral_page.dart';
 import '../../features/driver/presentation/pages/driver_settings_page.dart';
 import '../../features/driver/presentation/pages/driver_recharge_page.dart';
@@ -398,11 +399,14 @@ class AppRouter {
           dynamic place;
           bool asPickup = true;
           Map<String, dynamic>? initialPickup;
+          Map<String, dynamic>? initialDestination;
           final extra = state.extra;
           if (extra is Map<String, dynamic>) {
             place = extra['place'];
             asPickup = extra['asPickup'] as bool? ?? true;
             initialPickup = extra['initialPickup'] as Map<String, dynamic>?;
+            initialDestination =
+                extra['initialDestination'] as Map<String, dynamic>?;
           }
           final savedPlace = place is SavedPlace ? place : null;
           return AppRouter._pageWithTransition(
@@ -411,6 +415,7 @@ class AppRouter {
               initialPlace: savedPlace,
               asPickup: asPickup,
               initialPickup: initialPickup,
+              initialDestination: initialDestination,
             ),
           );
         },
@@ -518,6 +523,21 @@ class AppRouter {
           return AppRouter._pageWithTransition(
             state,
             ClientDriverWaitingPage(bookingId: bookingId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/track-ride/:bookingId',
+        name: 'track-ride',
+        pageBuilder: (context, state) {
+          final bookingId = state.pathParameters['bookingId']!;
+          final shareCode = state.uri.queryParameters['code'];
+          return AppRouter._pageWithTransition(
+            state,
+            RideTrackPage(
+              bookingId: bookingId,
+              shareCode: shareCode,
+            ),
           );
         },
       ),

@@ -46,6 +46,10 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
   final _phoneController = TextEditingController();
   final _pinController = TextEditingController();
   final _confirmPinController = TextEditingController();
+  final _emergency1NameController = TextEditingController();
+  final _emergency1PhoneController = TextEditingController();
+  final _emergency2NameController = TextEditingController();
+  final _emergency2PhoneController = TextEditingController();
   final _authService = FirebaseAuthService();
 
   String? _clientId;
@@ -129,6 +133,10 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     _phoneController.dispose();
     _pinController.dispose();
     _confirmPinController.dispose();
+    _emergency1NameController.dispose();
+    _emergency1PhoneController.dispose();
+    _emergency2NameController.dispose();
+    _emergency2PhoneController.dispose();
     super.dispose();
   }
 
@@ -192,6 +200,31 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
 
         _namesAlreadyComplete = _firstNameController.text.trim().isNotEmpty &&
             _lastNameController.text.trim().isNotEmpty;
+
+        try {
+          final rawDoc = await FirebaseFirestore.instance
+              .collection('clients')
+              .doc(_clientId!)
+              .get();
+          final contacts =
+              (rawDoc.data()?['emergencyContacts'] as List?) ?? [];
+          if (contacts.isNotEmpty && contacts[0] is Map) {
+            final c0 = Map<String, dynamic>.from(contacts[0] as Map);
+            _emergency1NameController.text = (c0['name'] ?? '').toString();
+            _emergency1PhoneController.text = (c0['phone'] ?? '')
+                .toString()
+                .replaceAll('+227', '')
+                .replaceAll(RegExp(r'\D'), '');
+          }
+          if (contacts.length > 1 && contacts[1] is Map) {
+            final c1 = Map<String, dynamic>.from(contacts[1] as Map);
+            _emergency2NameController.text = (c1['name'] ?? '').toString();
+            _emergency2PhoneController.text = (c1['phone'] ?? '')
+                .toString()
+                .replaceAll('+227', '')
+                .replaceAll(RegExp(r'\D'), '');
+          }
+        } catch (_) {}
 
         final loaded = client ??
             Client(
@@ -296,6 +329,27 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
         updateData['email'] = email;
         updateData['emailLower'] = email.toLowerCase();
       }
+
+      final emergencyContacts = <Map<String, String>>[];
+      void addEmergency(String name, String phoneRaw) {
+        final n = name.trim();
+        final digits = phoneRaw.replaceAll(RegExp(r'\D'), '');
+        final phone8 =
+            digits.length >= 8 ? digits.substring(digits.length - 8) : digits;
+        if (n.isNotEmpty && phone8.length == 8) {
+          emergencyContacts.add({'name': n, 'phone': '+227$phone8'});
+        }
+      }
+
+      addEmergency(
+        _emergency1NameController.text,
+        _emergency1PhoneController.text,
+      );
+      addEmergency(
+        _emergency2NameController.text,
+        _emergency2PhoneController.text,
+      );
+      updateData['emergencyContacts'] = emergencyContacts;
 
       if (phone != _clientId) {
         final existingClient = await _firestoreService.getClient(phone);
@@ -660,6 +714,67 @@ border: Border.all(color: theme.colorScheme.surface, width: 3),
                   }
                   return null;
                 },
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'Contacts d\'urgence (SOS)',
+                style: GoogleFonts.poppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Prévenus automatiquement en cas d\'alerte SOS pendant une course.',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.65),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _emergency1NameController,
+                decoration: InputDecoration(
+                  labelText: 'Contact 1 — nom',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _emergency1PhoneController,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  labelText: 'Contact 1 — téléphone',
+                  prefixText: '+227 ',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _emergency2NameController,
+                decoration: InputDecoration(
+                  labelText: 'Contact 2 — nom (optionnel)',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _emergency2PhoneController,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  labelText: 'Contact 2 — téléphone',
+                  prefixText: '+227 ',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                ),
               ),
               const SizedBox(height: 32),
               // Bouton Enregistrer

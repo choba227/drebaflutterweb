@@ -1,5 +1,6 @@
 // ignore_for_file: unused_element
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -1785,45 +1786,151 @@ class FirestoreService {
     });
   }
 
-  Future<Booking?> getActiveClientBooking(String clientId) async {
-    await _ensureAuth();
-    final snapshot = await _firestore
-        .collection('bookings')
-        .where('clientId', isEqualTo: clientId)
-        .where('status', whereIn: ['pending', 'accepted', 'in_progress'])
-        .limit(5)
-        .get();
-    for (final doc in snapshot.docs) {
-      final b = Booking.fromFirestore(doc);
-      if (b.isPaidForSomeoneElse != true) return b;
-    }
-    return null;
+  static const _activeClientStatuses = ['pending', 'accepted', 'in_progress'];
+
+  void _addActiveBookingCandidate(
+    List<Booking> candidates,
+    Set<String> seenIds,
+    Booking booking,
+  ) {
+    final id = booking.bookingId;
+    if (id == null || id.isEmpty || seenIds.contains(id)) return;
+    seenIds.add(id);
+    candidates.add(booking);
   }
 
-  /// Course active client (téléphone ou identifiant).
+  Future<List<Booking>> _fetchActiveBookingsByField(
+    String field,
+    String value,
+  ) async {
+    final snapshot = await _firestore
+        .collection('bookings')
+        .where(field, isEqualTo: value)
+        .where('status', whereIn: _activeClientStatuses)
+        .limit(20)
+        .get();
+    return snapshot.docs.map(Booking.fromFirestore).toList();
+  }
+
+  /// Courses actives payées pour un proche (payeur = [payerPhoneE164]).
+  Future<List<Booking>> findActivePayerBookings(String payerPhoneE164) async {
+    await _ensureAuth();
+    if (payerPhoneE164.isEmpty) return const [];
+    return _fetchActiveBookingsByField('payerPhone', payerPhoneE164);
+  }
+
+  Future<Booking?> getActiveClientBooking(String clientId) async {
+    await _ensureAuth();
+    final bookings = await _fetchActiveBookingsByField('clientId', clientId);
+    if (bookings.isEmpty) return null;
+    return BookingRouteGuard.pickMostRecentActive(bookings);
+  }
+
+  /// Course active client (téléphone, identifiant, ou payeur « pour un proche »).
   Future<Booking?> findActiveClientBooking({
     String? clientPhoneE164,
     String? clientId,
   }) async {
     await _ensureAuth();
     final candidates = <Booking>[];
-    if (clientPhoneE164 != null && clientPhoneE164.isNotEmpty) {
-      final byPhone = await _firestore
-          .collection('bookings')
-          .where('clientPhone', isEqualTo: clientPhoneE164)
-          .where('status', whereIn: ['pending', 'accepted', 'in_progress'])
-          .limit(20)
-          .get();
-      for (final doc in byPhone.docs) {
-        final b = Booking.fromFirestore(doc);
-        if (b.isPaidForSomeoneElse != true) candidates.add(b);
+    final seenIds = <String>{};
+
+    if (clientId != null && clientId.isNotEmpty) {
+      for (final b in await _fetchActiveBookingsByField('clientId', clientId)) {
+        _addActiveBookingCandidate(candidates, seenIds, b);
       }
     }
-    if (clientId != null && clientId.isNotEmpty) {
-      final byId = await getActiveClientBooking(clientId);
-      if (byId != null) candidates.add(byId);
+
+    if (clientPhoneE164 != null && clientPhoneE164.isNotEmpty) {
+      for (final b
+          in await _fetchActiveBookingsByField('clientPhone', clientPhoneE164)) {
+        if (b.isPaidForSomeoneElse != true) {
+          _addActiveBookingCandidate(candidates, seenIds, b);
+        }
+      }
+      for (final b in await findActivePayerBookings(clientPhoneE164)) {
+        _addActiveBookingCandidate(candidates, seenIds, b);
+      }
     }
+
     return BookingRouteGuard.pickMostRecentActive(candidates);
+  }
+
+  /// Flux guard client : courses par clientId + payeur « pour un proche ».
+  Stream<List<Booking>> watchClientActiveBookingsGuard({
+    required String? clientId,
+    required String? clientPhoneE164,
+  }) {
+    return (() async* {
+      await _ensureAuth();
+      final controller = StreamController<List<Booking>>.broadcast();
+      var latestByClientId = <Booking>[];
+      var latestByPhone = <Booking>[];
+      var latestPayer = <Booking>[];
+
+      void emitMerged() {
+        final merged = <Booking>[];
+        final ids = <String>{};
+        for (final list in [latestByClientId, latestByPhone, latestPayer]) {
+          for (final b in list) {
+            _addActiveBookingCandidate(merged, ids, b);
+          }
+        }
+        if (!controller.isClosed) controller.add(merged);
+      }
+
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? subClient;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? subPhone;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? subPayer;
+
+      if (clientId != null && clientId.isNotEmpty) {
+        subClient = _firestore
+            .collection('bookings')
+            .where('clientId', isEqualTo: clientId)
+            .where('status', whereIn: _activeClientStatuses)
+            .limit(20)
+            .snapshots()
+            .listen((snap) {
+          latestByClientId = snap.docs.map(Booking.fromFirestore).toList();
+          emitMerged();
+        });
+      }
+
+      if (clientPhoneE164 != null && clientPhoneE164.isNotEmpty) {
+        subPhone = _firestore
+            .collection('bookings')
+            .where('clientPhone', isEqualTo: clientPhoneE164)
+            .where('status', whereIn: _activeClientStatuses)
+            .limit(20)
+            .snapshots()
+            .listen((snap) {
+          latestByPhone = snap.docs
+              .map(Booking.fromFirestore)
+              .where((b) => b.isPaidForSomeoneElse != true)
+              .toList();
+          emitMerged();
+        });
+        subPayer = _firestore
+            .collection('bookings')
+            .where('payerPhone', isEqualTo: clientPhoneE164)
+            .where('status', whereIn: _activeClientStatuses)
+            .limit(20)
+            .snapshots()
+            .listen((snap) {
+          latestPayer = snap.docs.map(Booking.fromFirestore).toList();
+          emitMerged();
+        });
+      }
+
+      controller.onCancel = () async {
+        await subClient?.cancel();
+        await subPhone?.cancel();
+        await subPayer?.cancel();
+      };
+
+      emitMerged();
+      yield* controller.stream;
+    })();
   }
 
   /// Course active chauffeur (acceptée ou en cours).

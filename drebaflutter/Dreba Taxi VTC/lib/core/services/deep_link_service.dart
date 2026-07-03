@@ -6,6 +6,7 @@ import 'session_service.dart';
 
 /// Gère les deep links : ouvrir l'app sur une course, un reçu ou la salle d'attente.
 /// - dreba://dreba.vtc/ride/{bookingId} → course active (client ou chauffeur selon session)
+/// - dreba://dreba.vtc/track/{bookingId}?code=XXX → suivi public (tiers / proche)
 /// - dreba://dreba.vtc/booking/{bookingId} → salle d'attente / matching
 /// - dreba://dreba.vtc/receipt?type=recharge|transaction&id=xxx → recharge/portefeuille (optionnel)
 class DeepLinkService {
@@ -55,32 +56,54 @@ class DeepLinkService {
 
       if (id == null || id.isEmpty) return;
 
+      if (kind == 'track') {
+        final code = uri.queryParameters['code']?.trim();
+        final q = (code != null && code.isNotEmpty) ? '?code=$code' : '';
+        AppRouter.router.go('/track-ride/$id$q');
+        return;
+      }
+
       if (kind == 'ride') {
         final driverId = await SessionService.getDriverId();
         final clientPhone = await SessionService.getClientPhoneE164();
+        final clientId = await SessionService.getClientId();
         if (driverId != null) {
           AppRouter.router.go('/driver-active-ride/$id');
-        } else if (clientPhone != null) {
+        } else if (clientPhone != null || clientId != null) {
           final route =
               await BookingNavigationHelper.clientRouteForBookingId(id);
           AppRouter.router.go(route);
         } else {
-          AppRouter.router.go('/welcome');
+          final code = uri.queryParameters['code']?.trim();
+          final q = (code != null && code.isNotEmpty) ? '?code=$code' : '';
+          AppRouter.router.go('/track-ride/$id$q');
         }
         return;
       }
 
       if (kind == 'booking') {
-        AppRouter.router.go('/driver-selection/$id');
+        final code = uri.queryParameters['code']?.trim();
+        if (code != null && code.isNotEmpty) {
+          AppRouter.router.go('/track-ride/$id?code=$code');
+        } else {
+          AppRouter.router.go('/driver-selection/$id');
+        }
       }
     } catch (e) {
       debugPrint('DeepLinkService handle error: $e');
     }
   }
 
-  /// Lien « Suivre ma course » (partage client)
+  /// Lien « Suivre ma course » (partage client — propriétaire de session)
   static String getRideDeepLink(String bookingId) =>
       'dreba://dreba.vtc/ride/$bookingId';
+
+  /// Lien suivi public pour un tiers (code obligatoire)
+  static String getTrackDeepLink({
+    required String bookingId,
+    required String shareCode,
+  }) =>
+      'dreba://dreba.vtc/track/$bookingId?code=$shareCode';
 
   static String getBookingDeepLink(String bookingId) =>
       'dreba://dreba.vtc/booking/$bookingId';

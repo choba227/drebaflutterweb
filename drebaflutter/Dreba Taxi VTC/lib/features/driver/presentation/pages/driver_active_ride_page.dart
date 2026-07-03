@@ -36,7 +36,7 @@ const double _kNearDestinationMeters =
 
 /// Page de course active côté chauffeur : itinéraire (médiane), guidage, boutons cohérents.
 /// - Phase driver_approaching : itinéraire chauffeur → pickup ; bouton "Je suis là" quand proche du pickup.
-/// - Phase en_route : itinéraire vers destination ; bouton "Terminer" quand à ≤10 m de la destination.
+/// - Phase en_route : itinéraire vers destination ; bouton "Terminer" quand à ≤50 m de la destination.
 class DriverActiveRidePage extends StatefulWidget {
   final String bookingId;
 
@@ -333,7 +333,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     final stops = _booking?.stops;
 
     if (status == 'driver_approaching' || status.isEmpty) return pickup;
-    if (status == 'arrived' || status == 'departed') {
+    if (_isAtPickupPhase(status) || status == 'departed') {
       if (stops != null && stops.isNotEmpty) {
         final firstStop = stops.first;
         final loc = firstStop['location'] ?? firstStop;
@@ -550,8 +550,6 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     setState(() => _isUpdating = true);
     try {
       await _firestore.updateRideStatus(
-          bookingId: widget.bookingId, rideStatus: 'departed');
-      await _firestore.updateRideStatus(
           bookingId: widget.bookingId, rideStatus: 'en_route');
       _updateRoute();
     } catch (e) {
@@ -612,7 +610,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           backgroundColor: AppTheme.accentGold,
         ),
       );
-      if (mounted) context.go('/driver-dashboard?tab=1');
+      if (mounted) context.go('/driver-dashboard?tab=0');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -687,7 +685,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           backgroundColor: AppTheme.accentGold,
         ),
       );
-      context.go('/driver-dashboard?tab=1');
+      context.go('/driver-dashboard?tab=0');
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -698,12 +696,16 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     }
   }
 
+  bool _isAtPickupPhase(String status) =>
+      status == 'arrived' || status == 'driver_arrived';
+
   String _getPhaseLabel() {
     final status = _booking?.rideStatus ?? 'driver_approaching';
     switch (status) {
       case 'driver_approaching':
         return 'Aller au point de départ';
       case 'arrived':
+      case 'driver_arrived':
         return 'Client pris en charge';
       case 'departed':
       case 'en_route':
@@ -741,7 +743,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
 
     if (_booking!.status == 'completed' || _booking!.status == 'cancelled') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_isDisposed) context.go('/driver-dashboard?tab=1');
+        if (mounted && !_isDisposed) context.go('/driver-dashboard?tab=0');
       });
       return const Scaffold(
         backgroundColor: Colors.white,
@@ -1041,7 +1043,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                         ),
                       ),
                     ),
-                  if (status == 'arrived')
+                  if (_isAtPickupPhase(status))
                     Expanded(
                       child: ElevatedButton.icon(
                         onPressed: _isUpdating ? null : _onStartRide,

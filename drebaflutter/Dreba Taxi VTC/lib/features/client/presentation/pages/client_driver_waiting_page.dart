@@ -28,8 +28,6 @@ import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
-import 'active_ride_page.dart';
-
 /// Nouvelle page d'attente chauffeur (pré-pickup) :
 /// - suivi live de la position chauffeur vers le pickup
 /// - statut d'arrivée chauffeur en direct
@@ -1392,7 +1390,9 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     if (rideStatus == 'en_route' ||
         rideStatus == 'departed' ||
         rideStatus == 'arrived_destination') {
-      return ActiveRidePage(bookingId: widget.bookingId);
+      return const SkeletonPageLoading(
+        message: 'Redirection vers la course en cours…',
+      );
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;

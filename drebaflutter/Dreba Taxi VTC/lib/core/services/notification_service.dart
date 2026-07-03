@@ -425,8 +425,10 @@ class NotificationService {
               case 'client_active_ride':
               case 'client_trip':
               case 'active_ride':
-                AppRouter.router.go(
-                    '${BookingNavigationHelper.activeRidePrefix}/$bookingId');
+                final clientRoute =
+                    await BookingNavigationHelper.clientRouteForBookingId(
+                        bookingId);
+                AppRouter.router.go(clientRoute);
                 return;
               case 'client_bookings':
               case 'bookings':

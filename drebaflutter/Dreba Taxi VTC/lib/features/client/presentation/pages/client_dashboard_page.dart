@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/utils/booking_navigation_helper.dart';
+import '../../../../core/utils/booking_route_guard.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
@@ -88,6 +89,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
   String? _trackedActiveBookingId;
   String? _trackedActiveBookingStatus;
+  String? _trackedActiveRideStatus;
 
   ModalRoute<void>? _currentRoute;
 
@@ -199,34 +201,39 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     if (active.isEmpty) {
       _trackedActiveBookingId = null;
       _trackedActiveBookingStatus = null;
+      _trackedActiveRideStatus = null;
       return;
     }
 
-    final booking = active.first;
+    final booking = BookingRouteGuard.pickMostRecentActive(active) ?? active.first;
     final id = booking.bookingId!;
     final status = booking.status;
+    final rideStatus = booking.rideStatus ?? '';
     if (_isOnRideFlowRoute()) {
       _trackedActiveBookingId = id;
       _trackedActiveBookingStatus = status;
+      _trackedActiveRideStatus = rideStatus;
       return;
     }
 
     if (_trackedActiveBookingId == id &&
-        _trackedActiveBookingStatus == status) {
+        _trackedActiveBookingStatus == status &&
+        _trackedActiveRideStatus == rideStatus) {
       return;
     }
 
     _trackedActiveBookingId = id;
     _trackedActiveBookingStatus = status;
+    _trackedActiveRideStatus = rideStatus;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_isOnRideFlowRoute()) return;
       if (status == 'accepted' || status == 'in_progress') {
         final route = BookingNavigationHelper.clientRouteForBooking(booking);
-        if (route != null) context.push(route);
+        if (route != null) context.go(route);
       } else {
-        context.push('/driver-selection/$id');
+        context.go('/driver-selection/$id');
       }
     });
   }

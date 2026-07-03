@@ -45,7 +45,6 @@ import '../../features/client/presentation/pages/client_referral_page.dart';
 import '../../features/driver/presentation/pages/driver_settings_page.dart';
 import '../../features/driver/presentation/pages/driver_wallet_details_page.dart';
 import '../../features/driver/presentation/pages/driver_recharge_page.dart';
-import '../../features/driver/presentation/pages/driver_penalties_page.dart';
 import '../../features/driver/presentation/pages/driver_active_ride_page.dart';
 import '../../features/transport/presentation/pages/bus_company_booking_page.dart';
 import '../../core/models/transport_company_model.dart';
@@ -55,6 +54,7 @@ import '../../core/services/saved_places_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/config/transport_companies_config.dart';
 import '../../core/utils/booking_navigation_helper.dart';
+import '../../core/utils/booking_route_guard.dart';
 import '../../core/utils/client_session_helper.dart';
 import '../../core/utils/profile_completion_helper.dart';
 
@@ -138,6 +138,13 @@ class AppRouter {
       if (state.matchedLocation == '/') {
         return '/welcome';
       }
+
+      final rideGuard = await BookingRouteGuard.redirectForRidePath(
+        path: state.matchedLocation,
+        pathParameters: state.pathParameters,
+      );
+      if (rideGuard != null) return rideGuard;
+
       // /auth-lock : route dédiée (accès manuel uniquement, plus utilisé au démarrage)
       if (state.matchedLocation == '/auth-lock') {
         final hasClient = await SessionService.hasClientSession();
@@ -644,12 +651,6 @@ class AppRouter {
             ),
           );
         },
-      ),
-      GoRoute(
-        path: '/driver-penalties',
-        name: 'driver-penalties',
-        pageBuilder: (context, state) =>
-            AppRouter._pageWithTransition(state, const DriverPenaltiesPage()),
       ),
       GoRoute(
         path: '/client-recharge',

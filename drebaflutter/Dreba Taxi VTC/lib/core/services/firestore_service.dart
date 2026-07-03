@@ -18,6 +18,7 @@ import 'wallet_service.dart';
 import 'pricing_service.dart';
 import 'driver_account_guard_service.dart';
 import '../utils/locked_price_helper.dart';
+import '../utils/booking_route_guard.dart';
 import 'driver_penalty_service.dart';
 import 'account_identity_service.dart';
 
@@ -578,6 +579,21 @@ class FirestoreService {
       if (booking.driverId != null && booking.driverId!.trim().isNotEmpty) {
         throw Exception(
           'Cette course a déjà été acceptée par un autre chauffeur.',
+        );
+      }
+
+      final driverRef = _firestore.collection('drivers').doc(driverId);
+      final driverSnap = await transaction.get(driverRef);
+      final driverData = driverSnap.data() ?? {};
+      if (driverData['isOccupied'] == true) {
+        throw Exception(
+          'Vous avez déjà une course en cours. Terminez-la avant d\'en accepter une autre.',
+        );
+      }
+      final currentBookingId = driverData['currentBookingId']?.toString().trim();
+      if (currentBookingId != null && currentBookingId.isNotEmpty) {
+        throw Exception(
+          'Vous avez déjà une course en cours. Terminez-la avant d\'en accepter une autre.',
         );
       }
 
@@ -1790,22 +1806,24 @@ class FirestoreService {
     String? clientId,
   }) async {
     await _ensureAuth();
+    final candidates = <Booking>[];
     if (clientPhoneE164 != null && clientPhoneE164.isNotEmpty) {
       final byPhone = await _firestore
           .collection('bookings')
           .where('clientPhone', isEqualTo: clientPhoneE164)
           .where('status', whereIn: ['pending', 'accepted', 'in_progress'])
-          .limit(5)
+          .limit(20)
           .get();
       for (final doc in byPhone.docs) {
         final b = Booking.fromFirestore(doc);
-        if (b.isPaidForSomeoneElse != true) return b;
+        if (b.isPaidForSomeoneElse != true) candidates.add(b);
       }
     }
     if (clientId != null && clientId.isNotEmpty) {
-      return getActiveClientBooking(clientId);
+      final byId = await getActiveClientBooking(clientId);
+      if (byId != null) candidates.add(byId);
     }
-    return null;
+    return BookingRouteGuard.pickMostRecentActive(candidates);
   }
 
   /// Course active chauffeur (acceptée ou en cours).
@@ -1815,10 +1833,11 @@ class FirestoreService {
         .collection('bookings')
         .where('driverId', isEqualTo: driverId)
         .where('status', whereIn: ['accepted', 'in_progress'])
-        .limit(5)
+        .limit(20)
         .get();
     if (snapshot.docs.isEmpty) return null;
-    return Booking.fromFirestore(snapshot.docs.first);
+    final bookings = snapshot.docs.map(Booking.fromFirestore).toList();
+    return BookingRouteGuard.pickMostRecentActive(bookings);
   }
 
   // Bus Bookings

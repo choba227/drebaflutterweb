@@ -36,6 +36,8 @@ import '../../../../core/widgets/driver_ride_amount_display.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/widgets/transaction_receipt_widget.dart';
+import '../../../../core/utils/booking_route_guard.dart';
+import '../widgets/driver_pending_request_map_sheet.dart';
 import '../widgets/driver_post_approval_onboarding.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
 
@@ -122,6 +124,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   bool _historyFirstEmit = false;
   StreamSubscription<List<Booking>>? _activeBookingGuardSub;
   String? _trackedActiveBookingId;
+  String? _trackedActiveRideStatus;
 
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
@@ -383,23 +386,31 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
     if (active.isEmpty) {
       _trackedActiveBookingId = null;
+      _trackedActiveRideStatus = null;
       return;
     }
 
-    final booking = active.first;
+    final booking =
+        BookingRouteGuard.pickMostRecentActive(active) ?? active.first;
     final id = booking.bookingId!;
+    final rideStatus = booking.rideStatus ?? '';
     if (_isOnDriverRideFlowRoute()) {
       _trackedActiveBookingId = id;
+      _trackedActiveRideStatus = rideStatus;
       return;
     }
 
-    if (_trackedActiveBookingId == id) return;
+    if (_trackedActiveBookingId == id &&
+        _trackedActiveRideStatus == rideStatus) {
+      return;
+    }
     _trackedActiveBookingId = id;
+    _trackedActiveRideStatus = rideStatus;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_isOnDriverRideFlowRoute()) return;
-      context.push('/driver-active-ride/$id');
+      context.go('/driver-active-ride/$id');
     });
   }
 
@@ -811,7 +822,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       if (_notificationSoundsEnabled) {}
       _loadStatistics();
       if (mounted) {
-        context.push('/driver-active-ride/${b.bookingId}');
+        context.go('/driver-active-ride/${b.bookingId}');
       }
     } catch (e) {
       final errorText = e.toString().replaceAll('Exception: ', '');
@@ -841,6 +852,18 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     } finally {
       if (mounted) setState(() => _isAccepting = false);
     }
+  }
+
+  Future<void> _showPendingRequestPreview(Booking b) async {
+    await showDriverPendingRequestMapSheet(
+      context,
+      booking: b,
+      commissionPercent: _commissionPercentOnAccept,
+      requiredCommission: _requiredCommissionForBooking(b),
+      isProcessing: _isAccepting,
+      onAccept: () => _accept(b),
+      onReject: () => _reject(b),
+    );
   }
 
   Future<void> _reject(Booking b) async {
@@ -1861,7 +1884,23 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             color: AppTheme.grey600,
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: _isAccepting
+                              ? null
+                              : () => _showPendingRequestPreview(first),
+                          icon: const Icon(Icons.map_outlined, size: 20),
+                          label: const Text('Voir le trajet sur la carte'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.accentGold,
+                            side: const BorderSide(color: AppTheme.accentGold),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
                         Row(
                           children: [
                             Expanded(
@@ -2233,7 +2272,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       commissionPercent: _commissionPercentOnAccept,
     );
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Card(
+    return InkWell(
+      onTap: () => _showPendingRequestPreview(b),
+      borderRadius: BorderRadius.circular(16),
+      child: Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: isDark ? 0 : 1,
       color: isDark ? AppTheme.darkCard : null,
@@ -2327,6 +2369,16 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ),
             ],
             const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => _showPendingRequestPreview(b),
+              icon: const Icon(Icons.map_outlined, size: 18),
+              label: const Text('Voir le trajet sur la carte'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppTheme.accentGold,
+                padding: EdgeInsets.zero,
+              ),
+            ),
+            const SizedBox(height: 8),
             Text(
               'Commission à l\'acceptation : ${requiredCommission.toStringAsFixed(0)} FCFA',
               style: GoogleFonts.poppins(
@@ -2382,6 +2434,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -4663,22 +4716,6 @@ class _FluxSection extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (driverId != null &&
-                    (t.type == 'penalty' || t.type == 'driver_penalty'))
-                  SizedBox(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        context.push('/driver-penalties');
-                      },
-                      icon: const Icon(Icons.gavel, size: 20),
-                      label: const Text('Voir les pénalités'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: theme.colorScheme.primary,
-                        side: BorderSide(color: theme.colorScheme.primary),
-                      ),
-                    ),
-                  ),
                 if (driverId != null &&
                     (t.type == 'withdrawal' ||
                         t.type == 'recharge' ||

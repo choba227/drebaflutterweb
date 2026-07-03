@@ -303,7 +303,7 @@ class _DriverOtpVerificationPageState extends State<DriverOtpVerificationPage> {
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: isDark ? theme.scaffoldBackgroundColor : AppTheme.grey50,
       body: SafeArea(
         child: Column(
           children: [

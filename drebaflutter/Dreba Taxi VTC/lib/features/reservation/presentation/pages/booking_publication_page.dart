@@ -79,6 +79,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   bool _navigatedToActiveRide = false;
   bool _isRestartingSearchCycle = false;
   bool _showCallDrebaSuggestion = false;
+  int _matchingFailureRetries = 0;
+  static const int _maxMatchingFailureRetries = 5;
 
   late AnimationController _progressController;
   late Animation<double> _progressAnimation;
@@ -263,6 +265,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             throw Exception(
                 'Débit portefeuille impossible. Rechargez votre solde.');
           }
+          await _firestoreService.updateBooking(_bookingId!, {
+            'walletPrepaidAmount': totalDue,
+            'walletPrepaidRideAmount': rideEst,
+            if (outstanding > 0) 'walletPrepaidOutstandingAmount': outstanding,
+          });
           if (outstanding > 0) {
             await ClientOutstandingService.settleAllPendingForClient(
               clientId: clientId,
@@ -510,6 +517,21 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     _animateProgressForStatus(BatchMatchingStatus.failed);
     _matchingSubscription?.cancel();
     if (_isRestartingSearchCycle) return;
+
+    _matchingFailureRetries++;
+    if (_matchingFailureRetries >= _maxMatchingFailureRetries) {
+      if (mounted) {
+        setState(() {
+          _isSearching = false;
+          _isMatchingFailure = true;
+          _showCallDrebaSuggestion = true;
+          _statusMessage =
+              'Aucun chauffeur disponible. Appelez Dréba ou réessayez plus tard.';
+        });
+      }
+      return;
+    }
+
     _isRestartingSearchCycle = true;
     HapticFeedbackHelper.light();
     if (mounted) {

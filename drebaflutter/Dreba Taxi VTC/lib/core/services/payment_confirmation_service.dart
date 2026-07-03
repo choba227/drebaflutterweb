@@ -1,10 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import '../models/ride_invoice_model.dart';
+import 'client_outstanding_service.dart';
 import 'financial_security_service.dart';
 
-/// Service de confirmation de paiement pour NITA/AMANA
-/// Permet au chauffeur de confirmer qu'il a reçu le paiement externe
+/// Confirmation chauffeur : espèces, NITA ou AMANA reçus.
 class PaymentConfirmationService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   static const String _invoicesCollection = 'rideInvoices';
@@ -12,15 +12,21 @@ class PaymentConfirmationService {
   static const String _driverCreditsCollection = 'driverCredits';
   static const String _transactionsCollection = 'transactions';
 
-  /// Confirme le paiement NITA/AMANA d'une course
-  /// Cette méthode doit être appelée par le chauffeur après avoir reçu le paiement
+  /// Confirme espèces, NITA ou AMANA après réception effective du paiement.
   Future<bool> confirmExternalPayment({
     required String bookingId,
     required String driverId,
-    required String paymentMethod, // 'nita' or 'amana'
-    String? confirmationCode, // Code de confirmation du paiement externe (optionnel)
+    required String paymentMethod, // cash, nita, amana
+    String? confirmationCode,
   }) async {
     try {
+      final methodNorm = paymentMethod.toLowerCase();
+      if (methodNorm != 'cash' &&
+          methodNorm != 'nita' &&
+          methodNorm != 'amana') {
+        debugPrint('❌ Mode de paiement non confirmable: $paymentMethod');
+        return false;
+      }
       // Vérifier que la facture existe et appartient au chauffeur
       final invoiceSnap = await _firestore
           .collection(_invoicesCollection)
@@ -44,7 +50,7 @@ class PaymentConfirmationService {
       }
 
       final invoicePaymentMethod = (invoice.paymentMethod ?? '').toLowerCase();
-      if (invoicePaymentMethod != paymentMethod.toLowerCase()) {
+      if (invoicePaymentMethod != methodNorm) {
         debugPrint('❌ Mode de paiement ne correspond pas');
         return false;
       }
@@ -53,8 +59,8 @@ class PaymentConfirmationService {
       final securityCheck = await _performSecurityChecks(
         bookingId: bookingId,
         driverId: driverId,
-        amount: invoice.finalPrice,
-        paymentMethod: paymentMethod,
+        amount: invoice.clientTotalCharged ?? invoice.finalPrice,
+        paymentMethod: methodNorm,
       );
 
       if (!securityCheck['allowed']) {
@@ -68,8 +74,8 @@ class PaymentConfirmationService {
         'bookingId': bookingId,
         'driverId': driverId,
         'clientId': invoice.clientId,
-        'amount': invoice.finalPrice,
-        'paymentMethod': paymentMethod,
+        'amount': invoice.clientTotalCharged ?? invoice.finalPrice,
+        'paymentMethod': methodNorm,
         'status': 'confirmed',
         'confirmationCode': confirmationCode,
         'confirmedAt': FieldValue.serverTimestamp(),
@@ -97,73 +103,78 @@ class PaymentConfirmationService {
         final confirmationRef = _firestore.collection('paymentConfirmations').doc();
         tx.set(confirmationRef, confirmationData);
 
-        // 2. Créditer le chauffeur (montant net après commission)
-        final driverEarningsNet = invoice.driverEarnings + (invoice.tipAmount ?? 0);
-        final creditsRef =
-            _firestore.collection(_driverCreditsCollection).doc(driverId);
-        final creditsSnap = await tx.get(creditsRef);
-        final creditsData = creditsSnap.data() ?? {};
-        final balance = (creditsData['balance'] as num?)?.toDouble() ?? 0.0;
-        final commissionDue =
-            (creditsData['commissionDue'] as num?)?.toDouble() ?? 0.0;
-        final withdrawableEarnings =
-            (creditsData['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+        final isCash = methodNorm == 'cash';
+        final driverEarningsNet =
+            invoice.driverEarnings + (invoice.tipAmount ?? 0);
+        final clientCharged =
+            invoice.clientTotalCharged ?? invoice.finalPrice;
 
-        // Déduire commission due (cash) du montant à créditer
-        final deduction = commissionDue > 0 && driverEarningsNet > 0
-            ? (commissionDue < driverEarningsNet ? commissionDue : driverEarningsNet)
-            : 0.0;
-        final creditAmount = driverEarningsNet - deduction;
-        final newCommissionDue = commissionDue - deduction;
+        if (!isCash) {
+          final creditsRef =
+              _firestore.collection(_driverCreditsCollection).doc(driverId);
+          final creditsSnap = await tx.get(creditsRef);
+          final creditsData = creditsSnap.data() ?? {};
+          final balance = (creditsData['balance'] as num?)?.toDouble() ?? 0.0;
+          final commissionDue =
+              (creditsData['commissionDue'] as num?)?.toDouble() ?? 0.0;
+          final withdrawableEarnings =
+              (creditsData['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
 
-        tx.set(
-          creditsRef,
-          {
+          final deduction = commissionDue > 0 && driverEarningsNet > 0
+              ? (commissionDue < driverEarningsNet
+                  ? commissionDue
+                  : driverEarningsNet)
+              : 0.0;
+          final creditAmount = driverEarningsNet - deduction;
+          final newCommissionDue = commissionDue - deduction;
+
+          tx.set(
+            creditsRef,
+            {
+              'driverId': driverId,
+              'balance': balance + creditAmount,
+              'commissionDue': newCommissionDue > 0 ? newCommissionDue : 0.0,
+              'withdrawableEarnings': withdrawableEarnings,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+
+          final txRef = _firestore.collection(_transactionsCollection).doc();
+          tx.set(txRef, {
             'driverId': driverId,
-            'balance': balance + creditAmount,
-            'commissionDue': newCommissionDue > 0 ? newCommissionDue : 0.0,
-            // Les paiements externes (NITA/AMANA) ne sont pas des gains retirables via Dreba.
-            'withdrawableEarnings': withdrawableEarnings,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+            'type': 'ride_credit',
+            'status': 'completed',
+            'amount': creditAmount,
+            'grossAmount': driverEarningsNet,
+            'commissionDeducted': deduction,
+            'bookingId': bookingId,
+            'paymentMethod': methodNorm,
+            'externalConfirmationCode': confirmationCode,
+            'withdrawalEligible': false,
+            'timestamp': FieldValue.serverTimestamp(),
+            'createdAt': FieldValue.serverTimestamp(),
+            'source': 'payment_confirmation_service',
+          });
 
-        // Tracer le crédit pour inversion (contestation)
-        final txRef = _firestore.collection(_transactionsCollection).doc();
-        tx.set(txRef, {
-          'driverId': driverId,
-          'type': 'ride_credit',
-          'status': 'completed',
-          'amount': creditAmount,
-          'grossAmount': driverEarningsNet,
-          'commissionDeducted': deduction,
-          'bookingId': bookingId,
-          'paymentMethod': paymentMethod,
-          'externalConfirmationCode': confirmationCode,
-          'withdrawalEligible': false,
-          'timestamp': FieldValue.serverTimestamp(),
-          'createdAt': FieldValue.serverTimestamp(),
-          'source': 'payment_confirmation_service',
-        });
+          final driverLedgerRef =
+              _firestore.collection(_ledgerCollection).doc();
+          tx.set(driverLedgerRef, {
+            'bookingId': bookingId,
+            'invoiceId': invoiceDoc.id,
+            'party': 'driver',
+            'partyId': driverId,
+            'type': 'credit',
+            'amount': creditAmount,
+            'paymentMethod': methodNorm,
+            'description':
+                'Recettes course (net après commission) - Paiement externe confirmé',
+            'commissionDeducted': invoice.commissionTotal,
+            'externalConfirmationCode': confirmationCode,
+            'timestamp': FieldValue.serverTimestamp(),
+          });
+        }
 
-        // 3. Enregistrer dans le ledger
-        final ledgerRef = _firestore.collection(_ledgerCollection).doc();
-        tx.set(ledgerRef, {
-          'bookingId': bookingId,
-          'invoiceId': invoiceDoc.id,
-          'party': 'driver',
-          'partyId': driverId,
-          'type': 'credit',
-          'amount': creditAmount,
-          'paymentMethod': paymentMethod,
-          'description': 'Recettes course (net après commission) - Paiement externe confirmé',
-          'commissionDeducted': invoice.commissionTotal,
-          'externalConfirmationCode': confirmationCode,
-          'timestamp': FieldValue.serverTimestamp(),
-        });
-
-        // 4. Enregistrer le débit client dans le ledger
         if (invoice.clientId != null) {
           final clientLedgerRef = _firestore.collection(_ledgerCollection).doc();
           tx.set(clientLedgerRef, {
@@ -172,13 +183,31 @@ class PaymentConfirmationService {
             'party': 'client',
             'partyId': invoice.clientId,
             'type': 'debit',
-            'amount': invoice.finalPrice,
-            'paymentMethod': paymentMethod,
-            'description': 'Paiement course (externe)',
+            'amount': clientCharged,
+            'paymentMethod': methodNorm,
+            'description': isCash
+                ? 'Paiement course (espèces confirmé)'
+                : 'Paiement course (externe)',
             'timestamp': FieldValue.serverTimestamp(),
           });
         }
       });
+
+      final outstanding =
+          invoice.outstandingSettledAmount ?? 0.0;
+      if (invoice.clientId != null &&
+          invoice.clientId!.isNotEmpty &&
+          outstanding > 0) {
+        await ClientOutstandingService.settleAllPendingForClient(
+          clientId: invoice.clientId!,
+          settlementBookingId: bookingId,
+          invoiceId: invoiceDoc.id,
+        );
+        await _firestore.collection('bookings').doc(bookingId).set({
+          'outstandingSettledAmount': outstanding,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
 
       // Libérer la garantie de paiement si elle existe
       await FinancialSecurityService().releasePaymentGuarantee(bookingId);
@@ -187,8 +216,8 @@ class PaymentConfirmationService {
       await _notifyClientOfConfirmation(
         bookingId: bookingId,
         clientId: invoice.clientId,
-        amount: invoice.finalPrice,
-        paymentMethod: paymentMethod,
+        amount: invoice.clientTotalCharged ?? invoice.finalPrice,
+        paymentMethod: methodNorm,
       );
 
       debugPrint('✅ Paiement externe confirmé pour booking: $bookingId');
@@ -240,19 +269,23 @@ class PaymentConfirmationService {
         return {'allowed': false, 'reason': 'Montant suspect'};
       }
 
-      // 1. DÉLAI MINIMUM : Le chauffeur ne peut pas confirmer immédiatement (minimum 2 minutes)
-      final completedAt = (bookingData['completedAt'] as Timestamp?)?.toDate();
-      if (completedAt != null) {
-        final now = DateTime.now();
-        final minutesSinceCompletion = now.difference(completedAt).inMinutes;
-        const minDelayMinutes = 2; // Délai minimum avant confirmation
-        
-        if (minutesSinceCompletion < minDelayMinutes) {
-          await _logSecurityAlert(bookingId, 'Tentative de confirmation trop rapide ($minutesSinceCompletion min)');
-          return {
-            'allowed': false,
-            'reason': 'Veuillez attendre au moins $minDelayMinutes minutes après la fin de la course avant de confirmer le paiement',
-          };
+      // 1. DÉLAI MINIMUM (NITA/AMANA) : pas d'attente pour espèces
+      if (paymentMethod != 'cash') {
+        final completedAt = (bookingData['completedAt'] as Timestamp?)?.toDate();
+        if (completedAt != null) {
+          final now = DateTime.now();
+          final minutesSinceCompletion = now.difference(completedAt).inMinutes;
+          const minDelayMinutes = 2;
+
+          if (minutesSinceCompletion < minDelayMinutes) {
+            await _logSecurityAlert(bookingId,
+                'Tentative de confirmation trop rapide ($minutesSinceCompletion min)');
+            return {
+              'allowed': false,
+              'reason':
+                  'Veuillez attendre au moins $minDelayMinutes minutes après la fin de la course avant de confirmer le paiement',
+            };
+          }
         }
       }
 

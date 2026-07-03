@@ -86,6 +86,7 @@ class DriverAccountGuardService {
 
   Future<int> getAcceptedCancellationCount(String driverId) async {
     try {
+      final cycleStart = await _getPenaltyCycleStart(driverId);
       final snap = await _firestore
           .collection(_penaltiesCollection)
           .where('driverId', isEqualTo: driverId)
@@ -96,11 +97,28 @@ class DriverAccountGuardService {
             'cancellation',
           ])
           .get();
-      return snap.size;
+      return snap.docs.where((doc) {
+        if (cycleStart == null) return true;
+        final created = doc.data()['createdAt'];
+        if (created is! Timestamp) return false;
+        return !created.toDate().isBefore(cycleStart);
+      }).length;
     } catch (e) {
       debugPrint('DriverAccountGuardService getAcceptedCancellationCount: $e');
       return 0;
     }
+  }
+
+  Future<DateTime?> _getPenaltyCycleStart(String driverId) async {
+    try {
+      final snap =
+          await _firestore.collection(_driversCollection).doc(driverId).get();
+      final ts = snap.data()?['penaltyCycleStartedAt'];
+      if (ts is Timestamp) return ts.toDate();
+    } catch (e) {
+      debugPrint('DriverAccountGuardService _getPenaltyCycleStart: $e');
+    }
+    return null;
   }
 
   Future<int> getClientReportCount(String driverId) async {
@@ -165,6 +183,7 @@ class DriverAccountGuardService {
     await _firestore.collection(_driversCollection).doc(driverId).set({
       'isBlocked': false,
       'unblockedAt': FieldValue.serverTimestamp(),
+      'penaltyCycleStartedAt': FieldValue.serverTimestamp(),
       'blockReason': FieldValue.delete(),
       'blockMessage': FieldValue.delete(),
       'updatedAt': FieldValue.serverTimestamp(),

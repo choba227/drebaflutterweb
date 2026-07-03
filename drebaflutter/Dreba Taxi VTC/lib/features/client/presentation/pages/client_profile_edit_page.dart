@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -13,14 +14,21 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/utils/profile_completion_helper.dart';
+import '../../../auth/presentation/widgets/profile_password_setup_card.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
 class ClientProfileEditPage extends StatefulWidget {
-  const ClientProfileEditPage({super.key, this.requiredCompletion = false});
+  const ClientProfileEditPage({
+    super.key,
+    this.requiredCompletion = false,
+    this.setupPassword = false,
+  });
 
   final bool requiredCompletion;
+  final bool setupPassword;
 
   @override
   State<ClientProfileEditPage> createState() => _ClientProfileEditPageState();
@@ -34,8 +42,14 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _pinController = TextEditingController();
+  final _confirmPinController = TextEditingController();
+  final _authService = FirebaseAuthService();
 
   String? _clientId;
+  bool _hasPassword = true;
+  bool _obscureSetupPin = true;
+  bool _obscureSetupConfirm = true;
   XFile? _profileImage;
   Uint8List? _profileImageBytes;
   String? _profilePhotoUrl;
@@ -72,6 +86,8 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     _lastNameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
+    _pinController.dispose();
+    _confirmPinController.dispose();
     super.dispose();
   }
 
@@ -112,6 +128,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
             _emailController.text = client.email ?? '';
             _phoneController.text = client.phone;
             _profilePhotoUrl = client.profilePhotoUrl;
+            _hasPassword = ProfileCompletionHelper.hasClientPassword(client);
           } else {
             if (sessionName != null) {
               final parts = sessionName.trim().split(RegExp(r'\s+'));
@@ -138,7 +155,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
               pinHash: '',
             );
         if (widget.requiredCompletion &&
-            ProfileCompletionHelper.isClientProfileComplete(loaded)) {
+            ProfileCompletionHelper.isClientAccountReady(loaded)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) context.go('/hello/client');
           });
@@ -215,6 +232,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
       }
       return;
     }
+
     if (!mounted) return;
     setState(() => _isSaving = true);
 
@@ -256,6 +274,31 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
         updateData['profilePhotoUrl'] = newProfilePhotoUrl;
       }
 
+      if (!_hasPassword) {
+        final pin = _pinController.text.trim();
+        final confirm = _confirmPinController.text.trim();
+        if (pin.length < 4) {
+          if (!silent) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Le mot de passe doit contenir au moins 4 chiffres'),
+              ),
+            );
+          }
+          return;
+        }
+        if (pin != confirm) {
+          if (!silent) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Les mots de passe ne correspondent pas')),
+            );
+          }
+          return;
+        }
+        updateData['pinHash'] = _authService.hashPin(pin);
+        updateData['pin'] = FieldValue.delete();
+      }
+
       await _firestoreService.updateClient(_clientId!, updateData);
 
       // Mettre à jour la session (préserver clientId pour lookup cohérent, notamment Google/email)
@@ -272,7 +315,16 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
             const SnackBar(content: Text('Profil mis à jour avec succès !')),
           );
           if (widget.requiredCompletion) {
-            context.go('/hello/client');
+            final refreshed = await _firestoreService.getClient(_clientId!);
+            if (!mounted) return;
+            if (ProfileCompletionHelper.isClientAccountReady(refreshed)) {
+              context.go('/hello/client');
+            } else if (refreshed != null &&
+                !ProfileCompletionHelper.hasClientPassword(refreshed)) {
+              context.pushReplacement(
+                '/client-profile-edit?required=1&setupPassword=1',
+              );
+            }
           } else {
             context.pop();
           }
@@ -349,7 +401,9 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Vérifiez votre numéro de téléphone (8 chiffres). Vos prénom et nom sont déjà enregistrés si vous venez de vous inscrire.',
+                          widget.setupPassword || !_hasPassword
+                              ? 'Créez un mot de passe pour vous reconnecter facilement, puis complétez vos informations.'
+                              : 'Complétez prénom, nom et numéro (8 chiffres) pour utiliser Dreba.',
                           style: GoogleFonts.poppins(fontSize: 13, color: Theme.of(context).colorScheme.onSurface),
                         ),
                       ),
@@ -357,6 +411,18 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
                   ),
                 ),
               ],
+              if (!_hasPassword || widget.setupPassword)
+                ProfilePasswordSetupCard(
+                  pinController: _pinController,
+                  confirmPinController: _confirmPinController,
+                  isDriver: false,
+                  obscurePin: _obscureSetupPin,
+                  obscureConfirm: _obscureSetupConfirm,
+                  onTogglePin: () =>
+                      setState(() => _obscureSetupPin = !_obscureSetupPin),
+                  onToggleConfirm: () => setState(
+                      () => _obscureSetupConfirm = !_obscureSetupConfirm),
+                ),
               const SizedBox(height: 20),
               // Photo de profil
               Center(
@@ -465,9 +531,8 @@ border: Border.all(color: theme.colorScheme.surface, width: 3),
                 ),
                 style: GoogleFonts.poppins(),
                 validator: (value) {
-                  if (value != null &&
-                      value.isNotEmpty &&
-                      !value.contains('@')) {
+                  final v = value?.trim() ?? '';
+                  if (v.isNotEmpty && !v.contains('@')) {
                     return 'Email invalide';
                   }
                   return null;

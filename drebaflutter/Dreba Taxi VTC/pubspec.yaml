@@ -115,6 +115,8 @@ flutter:
     - assets/icons/icone_dreba.png
     - assets/icons/account_choice_image.png
     - assets/icons/pin_vague.png
+    - assets/images/onboarding_city_taxi.svg
+    - assets/images/onboarding_location_pin.svg
     - sonneries/
     - sonneries/dreba_taxi_arrived.mp3
     - sonneries/dreba_destination_arrived.mp3

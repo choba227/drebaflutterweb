@@ -11,11 +11,12 @@ import '../../../../core/services/settings_preferences_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/auth_error_helper.dart';
-import '../../../../core/utils/profile_completion_helper.dart';
+import '../../../../core/utils/auth_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../widgets/niger_phone_field.dart';
 import '../widgets/social_auth_button.dart';
+import '../widgets/auth_option_button.dart';
 import '../widgets/connection_status_chip.dart';
 
 enum _ClientLoginMode { welcome, pinLogin }
@@ -109,11 +110,13 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
   }
 
   void _navigateAfterClientLogin(Client? client, String phone8, String? fullName) {
-    final complete = client != null
-        ? ProfileCompletionHelper.isClientProfileComplete(client)
-        : (phone8.trim().length >= 8 &&
-            phone8 != '00000000' &&
-            (fullName ?? '').trim().isNotEmpty);
+    if (client != null) {
+      AuthNavigationHelper.navigateAfterClientLogin(context, client);
+      return;
+    }
+    final complete = phone8.trim().length >= 8 &&
+        phone8 != '00000000' &&
+        (fullName ?? '').trim().isNotEmpty;
     if (!complete) {
       context.pushReplacement('/client-profile-edit?required=1');
     } else {
@@ -605,6 +608,15 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                   ? 18
                                   : 20,
                             ),
+                          ),
+                          const SizedBox(height: 12),
+                          AuthOptionButton(
+                            onPressed: _isLoading
+                                ? null
+                                : () => context.push('/email-login?client=true'),
+                            icon: Icons.email_outlined,
+                            label: 'Email et mot de passe',
+                            iconColor: _ctaColor,
                           ),
                           const SizedBox(height: 12),
                           SocialAuthButton(

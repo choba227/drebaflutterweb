@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'driver_account_guard_service.dart';
+import 'pricing_service.dart';
 
 /// Suivi des annulations chauffeur — sans pénalités financières.
 /// Blocage automatique du compte après 5 annulations (via [DriverAccountGuardService]).
@@ -30,8 +31,7 @@ class DriverPenaltyService {
           (bookingData['ridePrice'] as num?)?.toDouble() ??
           (bookingData['price'] as num?)?.toDouble() ??
           0.0;
-      const commissionPercent = 20.0;
-      final commission = ridePrice * (commissionPercent / 100);
+      final commission = await PricingService.calculateCommission(ridePrice);
       final acceptedAt = bookingData['acceptedAt'] as Timestamp?;
       final acceptedAtDateTime = acceptedAt?.toDate();
       final rideStatus = bookingData['rideStatus'] as String? ?? '';

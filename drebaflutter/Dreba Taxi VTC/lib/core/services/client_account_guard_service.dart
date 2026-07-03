@@ -1,7 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
-/// Garde-fou compte client : blocage après 5 annulations de courses.
+/// Garde-fou compte client : blocage après 5 annulations de courses acceptées.
+/// Chaque déblocage admin redémarre un cycle de 5 annulations.
 class ClientAccountGuardService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
@@ -10,6 +11,7 @@ class ClientAccountGuardService {
   static const String _cancellationsCollection = 'clientCancellationEvents';
   static const String _clientNotificationsCollection = 'clientNotifications';
 
+  /// Enregistre une annulation post-acceptation et bloque si le seuil est atteint.
   Future<void> recordCancellationAndCheckBlock({
     required String clientId,
     required String bookingId,
@@ -24,6 +26,7 @@ class ClientAccountGuardService {
     await _firestore.collection(_cancellationsCollection).add({
       'clientId': clientId,
       'bookingId': bookingId,
+      'countsTowardBlock': true,
       if (cancelReason != null) 'cancelReason': cancelReason,
       if (cancelReasonCustom != null && cancelReasonCustom.trim().isNotEmpty)
         'cancelReasonCustom': cancelReasonCustom.trim(),
@@ -46,17 +49,43 @@ class ClientAccountGuardService {
     }
   }
 
+  /// Nombre d'annulations post-acceptation dans le cycle courant (depuis dernier déblocage).
   Future<int> getCancellationCount(String clientId) async {
     try {
+      final cycleStart = await _getCancellationCycleStart(clientId);
       final snap = await _firestore
           .collection(_cancellationsCollection)
           .where('clientId', isEqualTo: clientId)
           .get();
-      return snap.size;
+      return snap.docs.where((doc) {
+        final data = doc.data();
+        if (data['countsTowardBlock'] != true) return false;
+        if (cycleStart == null) return true;
+        final created = data['createdAt'];
+        if (created is! Timestamp) return false;
+        return !created.toDate().isBefore(cycleStart);
+      }).length;
     } catch (e) {
       debugPrint('ClientAccountGuardService getCancellationCount: $e');
       return 0;
     }
+  }
+
+  Future<int> getRemainingCancellationsBeforeBlock(String clientId) async {
+    final count = await getCancellationCount(clientId);
+    return (blockThreshold - count).clamp(0, blockThreshold);
+  }
+
+  Future<DateTime?> _getCancellationCycleStart(String clientId) async {
+    try {
+      final snap =
+          await _firestore.collection(_clientsCollection).doc(clientId).get();
+      final ts = snap.data()?['cancellationCycleStartedAt'];
+      if (ts is Timestamp) return ts.toDate();
+    } catch (e) {
+      debugPrint('ClientAccountGuardService _getCancellationCycleStart: $e');
+    }
+    return null;
   }
 
   Future<void> blockClient({
@@ -78,10 +107,11 @@ class ClientAccountGuardService {
 
     final detail =
         'Bonjour, votre compte Dréba Taxi a été temporairement suspendu après '
-        '$cancellationCount annulations de courses. '
+        '$cancellationCount annulations de courses acceptées. '
         'Nous comprenons que des imprévus arrivent ; pour protéger nos chauffeurs '
         'et garantir un service fiable, un seuil d\'annulations a été atteint. '
-        'Contactez Dréba pour débloquer votre compte — nous vous répondrons rapidement.';
+        'Contactez Dréba pour débloquer votre compte — vous disposerez à nouveau de '
+        '$blockThreshold annulations avant une nouvelle suspension.';
 
     await clientRef.set({
       'isBlocked': true,
@@ -95,6 +125,7 @@ class ClientAccountGuardService {
         'clientName': fullName.isNotEmpty ? fullName : 'Client',
         'clientPhone': phone,
       },
+      'cancellationQuotaRemaining': 0,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
@@ -104,7 +135,7 @@ class ClientAccountGuardService {
       'type': 'client_auto_blocked',
       'title': 'Compte client bloqué automatiquement',
       'message':
-          'Client $fullName ($phone) — $cancellationCount annulations. Dernière course: $lastBookingId.',
+          'Client $fullName ($phone) — $cancellationCount annulations acceptées. Dernière course: $lastBookingId.',
       'clientId': clientId,
       'bookingId': lastBookingId,
       'cancellationCount': cancellationCount,
@@ -128,10 +159,13 @@ class ClientAccountGuardService {
     });
   }
 
+  /// Déblocage admin : nouveau cycle de [blockThreshold] annulations post-acceptation.
   Future<void> unblockClient(String clientId) async {
     await _firestore.collection(_clientsCollection).doc(clientId).set({
       'isBlocked': false,
       'unblockedAt': FieldValue.serverTimestamp(),
+      'cancellationCycleStartedAt': FieldValue.serverTimestamp(),
+      'cancellationQuotaRemaining': blockThreshold,
       'blockReason': FieldValue.delete(),
       'blockMessage': FieldValue.delete(),
       'blockMeta': FieldValue.delete(),
@@ -143,11 +177,12 @@ class ClientAccountGuardService {
       String clientId, String bookingId) async {
     try {
       final count = await getCancellationCount(clientId);
+      final remaining = (blockThreshold - count).clamp(0, blockThreshold);
       await _firestore.collection('adminNotifications').add({
         'type': 'client_cancellation',
-        'title': 'Annulation client',
+        'title': 'Annulation client (course acceptée)',
         'message':
-            'Annulation enregistrée ($count/$blockThreshold avant blocage auto).',
+            'Annulation post-acceptation ($count/$blockThreshold, reste $remaining avant blocage).',
         'clientId': clientId,
         'bookingId': bookingId,
         'cancellationCount': count,

@@ -7,7 +7,7 @@ import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/auth_error_helper.dart';
-import '../../../../core/utils/profile_completion_helper.dart';
+import '../../../../core/utils/auth_navigation_helper.dart';
 
 /// Connexion par email + mot de passe (Firebase Auth). Lie au compte client ou chauffeur si firebaseUid/email en base.
 class EmailLoginPage extends StatefulWidget {
@@ -55,11 +55,7 @@ class _EmailLoginPageState extends State<EmailLoginPage> {
           clientId: c.clientId,
         );
         notifySessionChanged();
-        if (!ProfileCompletionHelper.isClientProfileComplete(c)) {
-          context.pushReplacement('/client-profile-edit?required=1');
-        } else {
-          context.pushReplacement('/hello/client');
-        }
+        AuthNavigationHelper.navigateAfterClientLogin(context, c);
         return;
       }
       if (!widget.isClient && result.driver != null) {
@@ -71,13 +67,7 @@ class _EmailLoginPageState extends State<EmailLoginPage> {
           serviceType: d.serviceType,
         );
         notifySessionChanged();
-        if (!ProfileCompletionHelper.isDriverProfileComplete(d)) {
-          context.pushReplacement('/driver-profile-edit?required=1');
-        } else if (d.status == 'approved') {
-          context.pushReplacement('/hello/driver');
-        } else {
-          context.pushReplacement('/driver-dashboard');
-        }
+        AuthNavigationHelper.navigateAfterDriverLogin(context, d);
         return;
       }
       await _authService.signOut();

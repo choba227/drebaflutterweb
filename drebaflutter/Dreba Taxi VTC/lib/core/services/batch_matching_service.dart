@@ -7,6 +7,7 @@ import 'matching_service.dart' show DriverMatch, MatchingService;
 import 'firestore_service.dart';
 import 'intelligent_notification_service.dart';
 import 'driver_preferences_service.dart';
+import 'pricing_service.dart';
 
 /// Service pour gérer le batch matching avec timeout et élargissement automatique
 class BatchMatchingService {
@@ -14,7 +15,6 @@ class BatchMatchingService {
   final FirestoreService _firestoreService = FirestoreService();
   final IntelligentNotificationService _intelligentNotificationService = IntelligentNotificationService();
   final DriverPreferencesService _preferencesService = DriverPreferencesService();
-  static const double _kCommissionPercentOnAccept = 20.0;
 
   /// Lance le batch matching avec timeout et élargissement automatique
   /// Retourne un stream qui émet les états du matching
@@ -29,6 +29,8 @@ class BatchMatchingService {
     double currentRadius = initialRadiusKm;
     int attempt = 1;
     const maxAttempts = 3; // Maximum 3 tentatives avec élargissement
+    final commissionPercent =
+        (await PricingService.getPricingConfig()).commissionPercent;
 
     while (attempt <= maxAttempts) {
       debugPrint('Batch matching - Tentative $attempt, rayon: ${currentRadius}km');
@@ -36,6 +38,15 @@ class BatchMatchingService {
       final existingBookingId = booking.bookingId;
       if (existingBookingId != null && existingBookingId.isNotEmpty) {
         final existing = await _firestoreService.getBooking(existingBookingId);
+        if (existing != null && existing.status == 'cancelled') {
+          yield BatchMatchingState(
+            status: BatchMatchingStatus.failed,
+            message: 'Demande annulée.',
+            currentRadius: currentRadius,
+            attempt: attempt,
+          );
+          return;
+        }
         if (existing != null &&
             (existing.status == 'accepted' ||
                 existing.status == 'in_progress')) {
@@ -85,10 +96,13 @@ class BatchMatchingService {
           ? PriceRoundingHelper.roundRidePrice(basePrice * surgeMultiplier)
           : basePrice;
       final requiredCommission = effectivePrice > 0
-          ? effectivePrice * (_kCommissionPercentOnAccept / 100)
+          ? PricingService.commissionOnAmountWithPercent(
+              effectivePrice,
+              commissionPercent,
+            )
           : 0.0;
 
-      // 3. Enregistrer le surge sans modifier le prix convenu à la réservation
+      // 3. Analytics surge uniquement — le prix client (lockedPrice) n'est pas modifié.
       if (booking.bookingId != null && surgeMultiplier > 1.0) {
         await _firestoreService.updateBooking(booking.bookingId!, {
           'surgeMultiplier': surgeMultiplier,
@@ -250,6 +264,12 @@ class BatchMatchingService {
 
     // Écouter les changements du booking
     subscription = _firestoreService.watchBooking(bookingId).listen((booking) {
+      if (booking != null && booking.status == 'cancelled') {
+        if (!completer.isCompleted) {
+          completer.complete(false);
+        }
+        return;
+      }
       if (booking != null &&
           (booking.status == 'accepted' || booking.status == 'in_progress')) {
         if (!completer.isCompleted) {

@@ -1,34 +1,81 @@
 import '../models/client_model.dart';
 import '../models/driver_model.dart';
 
-/// Vérifie si les profils sont complets pour ne plus demander de complétion.
-/// Client : nom complet (prénom + nom) + numéro (email prérempli si Google).
-/// Chauffeur : nom complet + numéro + permis + plaque.
+/// Vérifie si les profils sont complets — seuls les comptes incomplets passent par la complétion.
+/// Client : prénom, nom, numéro valide, mot de passe (PIN ou compte Firebase email).
+/// Chauffeur : nom, numéro, permis, plaque, code PIN (ou compte Firebase email).
 class ProfileCompletionHelper {
   ProfileCompletionHelper._();
 
-  /// Client : nom complet (prénom + nom obligatoires) + numéro 8 chiffres.
-  /// Le numéro est obligatoire : l'utilisateur doit le remplir (y compris pour Google/email).
-  static bool isClientProfileComplete(Client? c) {
+  static bool hasValidEmail(String? email) {
+    final e = (email ?? '').trim();
+    return e.contains('@') && e.length >= 5;
+  }
+
+  static bool hasValidClientPhone(Client? c) {
     if (c == null) return false;
-    final fn = (c.firstName).trim();
-    final ln = (c.lastName).trim();
-    if (fn.isEmpty || ln.isEmpty) return false;
     final digits = c.phone.replaceAll(RegExp(r'\D'), '');
     if (digits.isEmpty) return false;
-    final phone8 = digits.length >= 8 ? digits.substring(digits.length - 8) : digits;
+    final phone8 =
+        digits.length >= 8 ? digits.substring(digits.length - 8) : digits;
     return phone8.length == 8 && phone8 != '00000000';
   }
 
-  /// Chauffeur : nom complet + numéro (8 chiffres) + permis + plaque.
+  static bool hasClientPassword(Client? c) {
+    if (c == null) return false;
+    if (c.pinHash.trim().isNotEmpty) return true;
+    // Compte Firebase (email, Google, Apple) — pas de PIN téléphone obligatoire.
+    return (c.firebaseUid ?? '').trim().isNotEmpty;
+  }
+
+  static bool hasDriverPassword(Driver? d) {
+    if (d == null) return false;
+    if ((d.pinHash ?? '').trim().isNotEmpty) return true;
+    return (d.firebaseUid ?? '').trim().isNotEmpty;
+  }
+
+  /// Client : prénom + nom + numéro Niger (email optionnel).
+  static bool isClientProfileComplete(Client? c) {
+    if (c == null) return false;
+    final fn = c.firstName.trim();
+    final ln = c.lastName.trim();
+    if (fn.isEmpty || ln.isEmpty) return false;
+    return hasValidClientPhone(c);
+  }
+
+  /// Chauffeur : identité + numéro + permis + plaque.
   static bool isDriverProfileComplete(Driver? d) {
     if (d == null) return false;
-    final phone = (d.phone).trim().replaceAll(RegExp(r'\D'), '');
+    final phone = d.phone.trim().replaceAll(RegExp(r'\D'), '');
     final phoneOk = phone.length >= 8 && phone != '00000000';
     final nameOk =
-        (d.firstName).trim().isNotEmpty && (d.lastName).trim().isNotEmpty;
+        d.firstName.trim().isNotEmpty && d.lastName.trim().isNotEmpty;
     final licenseOk = (d.license ?? '').trim().isNotEmpty;
     final plateOk = (d.plate ?? '').trim().isNotEmpty;
     return phoneOk && nameOk && licenseOk && plateOk;
+  }
+
+  /// Prêt pour le tableau de bord (profil + authentification).
+  static bool isClientAccountReady(Client? c) =>
+      isClientProfileComplete(c) && hasClientPassword(c);
+
+  static bool isDriverAccountReady(Driver? d) =>
+      isDriverProfileComplete(d) && hasDriverPassword(d);
+
+  static bool needsClientPasswordSetup(Client? c) =>
+      isClientProfileComplete(c) && !hasClientPassword(c);
+
+  static bool needsDriverPasswordSetup(Driver? d) =>
+      isDriverProfileComplete(d) && !hasDriverPassword(d);
+
+  /// Champs manquants (affichage UX).
+  static List<String> missingClientFields(Client? c) {
+    if (c == null) return ['profil'];
+    final missing = <String>[];
+    if (c.firstName.trim().isEmpty) missing.add('prénom');
+    if (c.lastName.trim().isEmpty) missing.add('nom');
+    if (!hasValidClientPhone(c)) missing.add('numéro');
+    if (!hasClientPassword(c)) missing.add('mot de passe');
+    return missing;
   }
 }

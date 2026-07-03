@@ -47,6 +47,7 @@ class ClientDriverWaitingPage extends StatefulWidget {
 class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   static const bool _useDriverWaitingRefonte = true;
   static const Duration _routeRefreshThrottle = Duration(seconds: 12);
+  static const Duration _postAcceptanceGrace = Duration(minutes: 5);
 
   final FirestoreService _firestore = FirestoreService();
   final SecurityService _securityService = SecurityService();
@@ -79,6 +80,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   Timer? _etaTickTimer;
   int? _displayEtaMinutes;
   double? _displayEtaDistanceKm;
+  Duration? _acceptanceGraceRemaining;
 
   @override
   void initState() {
@@ -90,6 +92,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     });
     _etaTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       _tickLocalEta();
+      _refreshAcceptanceGraceCountdown();
     });
     _loadClientPosition();
     _bookingSubscription =
@@ -145,6 +148,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
 
     _handleRedirects(booking);
     _ensureDriverDetailsLoaded(booking.driverId);
+    _refreshAcceptanceGraceCountdown(silent: true);
     if (locationChanged) _lastRouteRefresh = null;
     _refreshRouteAndEtaIfNeeded(force: locationChanged);
   }
@@ -342,6 +346,75 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     return null;
   }
 
+  void _refreshAcceptanceGraceCountdown({bool silent = false}) {
+    if (_isDisposed || !mounted) return;
+    final acceptedAt = _booking?.commissionDeductedAt;
+    Duration? next;
+    if (acceptedAt != null) {
+      final graceEnd = acceptedAt.add(_postAcceptanceGrace);
+      final remaining = graceEnd.difference(DateTime.now());
+      next = remaining.isNegative ? Duration.zero : remaining;
+    }
+    if (next == _acceptanceGraceRemaining) return;
+    if (silent) {
+      _acceptanceGraceRemaining = next;
+      return;
+    }
+    setState(() => _acceptanceGraceRemaining = next);
+  }
+
+  String _formatGraceCountdown(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  Widget _buildAcceptanceGraceBanner() {
+    final remaining = _acceptanceGraceRemaining;
+    if (remaining == null) return const SizedBox.shrink();
+    final inGrace = remaining > Duration.zero;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: inGrace
+            ? AppTheme.primaryOrange.withOpacity(0.08)
+            : AppTheme.errorRed.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: inGrace
+              ? AppTheme.primaryOrange.withOpacity(0.3)
+              : AppTheme.errorRed.withOpacity(0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            inGrace
+                ? 'Compte à rebours : ${_formatGraceCountdown(remaining)}'
+                : 'Délai de 5 min écoulé',
+            style: GoogleFonts.poppins(
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            inGrace
+                ? 'Après ce délai, des frais d\'annulation s\'appliquent. Seules les annulations après acceptation chauffeur comptent vers la limite de 5.'
+                : 'Frais d\'annulation possibles (100–300 FCFA). 5 annulations après acceptation = suspension du compte.',
+            style: GoogleFonts.poppins(
+              fontSize: 11,
+              color: AppTheme.grey600,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _tickLocalEta() {
     if (_isDisposed || !mounted) return;
     final pickup = _getPickupLatLng();
@@ -453,7 +526,12 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       return;
     }
 
-    final result = await showCancelBookingDialog(context);
+    final result = await showCancelBookingDialog(
+      context,
+      warningMessage: _booking?.commissionDeductedAt != null
+          ? 'Cette annulation compte dans votre quota de 5 annulations après acceptation chauffeur.'
+          : null,
+    );
     if (result.confirmed != true || !mounted) return;
 
     setState(() => _isCancelling = true);
@@ -1007,6 +1085,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                         label: const Text('Partager mon trajet'),
                       ),
                       const SizedBox(height: 8),
+                      _buildAcceptanceGraceBanner(),
                       TextButton.icon(
                         onPressed: _isCancelling ? null : _cancelCurrentRide,
                         icon: _isCancelling
@@ -1247,6 +1326,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                         child: const Text('Partager mon trajet'),
                       ),
                       const SizedBox(height: 4),
+                      _buildAcceptanceGraceBanner(),
                       TextButton(
                         onPressed: _isCancelling ? null : _cancelCurrentRide,
                         style: TextButton.styleFrom(

@@ -148,7 +148,8 @@ class RideCompletionService {
           'rideStatus': 'arrived_destination',
           'finalPrice': rideFare,
           'clientTotalCharged': clientTotalCharged,
-          if (outstandingTotal > 0) 'outstandingSettledAmount': outstandingTotal,
+          if (outstandingTotal > 0 && effectivePaymentMethod == 'wallet')
+            'outstandingSettledAmount': outstandingTotal,
           'actualDistanceKm': actualDistanceKm,
           'actualDurationMinutes': actualDurationMinutes,
           if (completedBy != null) 'completedBy': completedBy,
@@ -236,14 +237,7 @@ class RideCompletionService {
             paymentMethod: paymentMethodNorm,
           );
         }
-        if (outstandingTotal > 0 &&
-            paymentMethodNorm != 'wallet') {
-          await ClientOutstandingService.settleAllPendingForClient(
-            clientId: clientId,
-            settlementBookingId: bookingId,
-            invoiceId: invoiceRef.id,
-          );
-        }
+        // Cash / NITA / AMANA : régularisation et ledger après confirmation chauffeur.
 
         // 3. ADMIN : commission
         await _recordAdminCommission(
@@ -253,9 +247,8 @@ class RideCompletionService {
           bookingId: bookingId,
         );
 
-        // 4. TRACES rideLedger pour les 3 comptes
-        // Pour NITA/AMANA, on n'enregistre pas encore le ledger (attente confirmation)
-        if (paymentMethodNorm != 'nita' && paymentMethodNorm != 'amana') {
+        // 4. TRACES rideLedger — wallet immédiat ; cash/NITA/AMANA après confirmation
+        if (paymentMethodNorm == 'wallet') {
           await _recordRideLedger(
             bookingId: bookingId,
             invoiceId: invoiceRef.id,
@@ -269,13 +262,7 @@ class RideCompletionService {
         }
       }
 
-      // Mettre à jour le statut de paiement (par ref pour éviter délai de cohérence Firestore)
-      // Cash : confirmé immédiatement
-      // Wallet : payé immédiatement
-      // NITA/AMANA : pending (en attente de confirmation externe)
-      final paymentStatus = paymentMethodNorm == 'cash'
-          ? 'cash_confirmed'
-          : (paymentMethodNorm == 'wallet' ? 'paid' : 'pending');
+      final paymentStatus = paymentStatusForMethod(paymentMethodNorm);
       await _updateInvoicePaymentStatus(bookingId, paymentStatus,
           invoiceId: invoiceRef.id);
 
@@ -343,6 +330,17 @@ class RideCompletionService {
     if (v == 'nita') return 'nita';
     if (v == 'amana') return 'amana';
     return null;
+  }
+
+  /// Statut facture après finalisation course (wallet = payé, reste = en attente).
+  static String paymentStatusForMethod(String paymentMethodNorm) {
+    return paymentMethodNorm == 'wallet' ? 'paid' : 'pending';
+  }
+
+  /// Paiement nécessitant confirmation chauffeur avant encaissement comptable.
+  static bool requiresDriverPaymentConfirmation(String paymentMethodNorm) {
+    final m = paymentMethodNorm.toLowerCase();
+    return m == 'cash' || m == 'nita' || m == 'amana';
   }
 
   static Future<void> _updateInvoicePaymentStatus(

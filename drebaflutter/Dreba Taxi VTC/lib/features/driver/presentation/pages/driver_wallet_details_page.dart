@@ -1607,10 +1607,11 @@ class _DriverWalletDetailsPageState extends State<DriverWalletDetailsPage> {
                         ),
                       ),
                     ),
-                  // Badge pour paiement en attente (NITA/AMANA)
+                  // Paiement en attente de confirmation chauffeur (espèces / NITA / AMANA)
                   if (inv.paymentStatus == 'pending' &&
                       (inv.paymentMethod?.toLowerCase() == 'nita' ||
-                          inv.paymentMethod?.toLowerCase() == 'amana'))
+                          inv.paymentMethod?.toLowerCase() == 'amana' ||
+                          inv.paymentMethod?.toLowerCase() == 'cash'))
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: _buildPendingPaymentBadge(inv),
@@ -1695,16 +1696,22 @@ class _DriverWalletDetailsPageState extends State<DriverWalletDetailsPage> {
     );
   }
 
-  /// Confirme le paiement externe (NITA/AMANA)
+  /// Confirme espèces, NITA ou AMANA
   Future<void> _confirmPayment(RideInvoice inv) async {
     if (_driverId == null || inv.bookingId.isEmpty) return;
 
     final paymentMethod = inv.paymentMethod?.toLowerCase();
-    if (paymentMethod != 'nita' && paymentMethod != 'amana') return;
+    if (paymentMethod != 'nita' &&
+        paymentMethod != 'amana' &&
+        paymentMethod != 'cash') {
+      return;
+    }
 
-    // Demander le code de transaction et confirmation
+    final isCash = paymentMethod == 'cash';
     final confirmationCodeController = TextEditingController();
     String? confirmationCode;
+    final displayAmount =
+        (inv.clientTotalCharged ?? inv.finalPrice).round();
 
     final dialogTheme = Theme.of(context);
     final dialogOnSurface = dialogTheme.colorScheme.onSurface;
@@ -1716,7 +1723,7 @@ class _DriverWalletDetailsPageState extends State<DriverWalletDetailsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(
-          'Confirmer le paiement',
+          isCash ? 'Confirmer réception espèces' : 'Confirmer le paiement',
           style: GoogleFonts.poppins(
             fontWeight: FontWeight.w600,
           ),
@@ -1727,35 +1734,37 @@ class _DriverWalletDetailsPageState extends State<DriverWalletDetailsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Montant: ${_numberFormat.format(inv.finalPrice.round())} FCFA',
+                'Montant: ${_numberFormat.format(displayAmount)} FCFA',
                 style: GoogleFonts.poppins(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                   color: dialogOnSurface,
                 ),
               ),
-              const SizedBox(height: 16),
-              Text(
-                'Code de transaction ${paymentMethod?.toUpperCase()} (recommandé)',
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: confirmationCodeController,
-                decoration: InputDecoration(
-                  hintText: 'Ex: TXN123456789',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
+              if (!isCash) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'Code de transaction ${paymentMethod?.toUpperCase()} (recommandé)',
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
                   ),
-                  helperText:
-                      'Ce code permet de vérifier le paiement en cas de litige',
                 ),
-                onChanged: (value) => confirmationCode =
-                    value.trim().isEmpty ? null : value.trim(),
-              ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: confirmationCodeController,
+                  decoration: InputDecoration(
+                    hintText: 'Ex: TXN123456789',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    helperText:
+                        'Ce code permet de vérifier le paiement en cas de litige',
+                  ),
+                  onChanged: (value) => confirmationCode =
+                      value.trim().isEmpty ? null : value.trim(),
+                ),
+              ],
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(12),

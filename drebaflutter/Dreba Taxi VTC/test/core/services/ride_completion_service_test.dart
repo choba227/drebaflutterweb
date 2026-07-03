@@ -25,4 +25,35 @@ void main() {
       expect(r.finalPrice, isNull);
     });
   });
+
+  group('paymentStatusForMethod', () {
+    test('wallet is paid immediately', () {
+      expect(RideCompletionService.paymentStatusForMethod('wallet'), 'paid');
+    });
+
+    test('cash stays pending until driver confirms', () {
+      expect(RideCompletionService.paymentStatusForMethod('cash'), 'pending');
+    });
+
+    test('nita and amana stay pending', () {
+      expect(RideCompletionService.paymentStatusForMethod('nita'), 'pending');
+      expect(RideCompletionService.paymentStatusForMethod('amana'), 'pending');
+    });
+  });
+
+  group('requiresDriverPaymentConfirmation', () {
+    test('cash nita amana require confirmation', () {
+      expect(RideCompletionService.requiresDriverPaymentConfirmation('cash'),
+          isTrue);
+      expect(RideCompletionService.requiresDriverPaymentConfirmation('nita'),
+          isTrue);
+      expect(RideCompletionService.requiresDriverPaymentConfirmation('amana'),
+          isTrue);
+    });
+
+    test('wallet does not require confirmation', () {
+      expect(RideCompletionService.requiresDriverPaymentConfirmation('wallet'),
+          isFalse);
+    });
+  });
 }

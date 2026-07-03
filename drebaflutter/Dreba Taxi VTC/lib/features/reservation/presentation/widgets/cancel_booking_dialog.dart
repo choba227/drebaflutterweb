@@ -113,9 +113,8 @@ Future<CancelBookingResult> showCancelBookingDialog(
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Après 5 annulations, votre compte peut être suspendu. '
-                                'En cas de blocage, contactez Dréba (appel ou WhatsApp) '
-                                'depuis l\'écran de suspension.',
+                                'Après 5 annulations de courses déjà acceptées par un chauffeur, votre compte peut être suspendu. '
+                                'Une fois débloqué par Dréba, vous disposez à nouveau de 5 annulations avant blocage.',
                                 style: GoogleFonts.poppins(
                                   fontSize: 12,
                                   height: 1.4,

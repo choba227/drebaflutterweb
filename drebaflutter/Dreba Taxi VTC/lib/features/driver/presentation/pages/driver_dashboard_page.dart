@@ -17,6 +17,7 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/wallet_service.dart';
+import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/driver_settings_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -93,6 +94,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
+  double _commissionPercentOnAccept = PricingService.commissionPercentCached;
 
   @override
   void initState() {
@@ -102,6 +104,13 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     _initializeLocale();
     _loadSession();
     _loadDriverSettings();
+    _loadPricingCommission();
+  }
+
+  Future<void> _loadPricingCommission() async {
+    final config = await PricingService.getPricingConfig();
+    if (!mounted) return;
+    setState(() => _commissionPercentOnAccept = config.commissionPercent);
   }
 
   Future<void> _initializeLocale() async {
@@ -430,12 +439,14 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   static const double _kMinCreditToOperate =
       WalletService.minBalanceToOperateFCFA;
   static const double _kDebtLimitFCFA = WalletService.debtLimitFCFA;
-  static const double _kCommissionPercentOnAccept = 20.0;
 
   double _requiredCommissionForBooking(Booking booking) {
     final ridePrice = booking.estimatedPrice ?? 0.0;
     if (ridePrice <= 0) return 0.0;
-    return ridePrice * (_kCommissionPercentOnAccept / 100);
+    return PricingService.commissionOnAmountWithPercent(
+      ridePrice,
+      _commissionPercentOnAccept,
+    );
   }
 
   void _showInsufficientCommissionDialog({

@@ -12,14 +12,22 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/services/firebase_auth_service.dart';
+import '../../../../core/utils/profile_completion_helper.dart';
+import '../../../auth/presentation/widgets/profile_password_setup_card.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 class DriverProfileEditPage extends StatefulWidget {
-  const DriverProfileEditPage({super.key, this.requiredCompletion = false});
+  const DriverProfileEditPage({
+    super.key,
+    this.requiredCompletion = false,
+    this.setupPassword = false,
+  });
 
   /// Ouverture depuis la connexion : le chauffeur doit compléter tél, nom, permis, plaque.
   final bool requiredCompletion;
+  final bool setupPassword;
 
   @override
   State<DriverProfileEditPage> createState() => _DriverProfileEditPageState();
@@ -39,8 +47,14 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
   final _vehicleColorController = TextEditingController();
   final _nitaQrCodeController = TextEditingController();
   final _amanaQrCodeController = TextEditingController();
+  final _pinController = TextEditingController();
+  final _confirmPinController = TextEditingController();
+  final _authService = FirebaseAuthService();
 
   String? _driverId;
+  bool _hasPassword = true;
+  bool _obscureSetupPin = true;
+  bool _obscureSetupConfirm = true;
   XFile? _profileImage;
   Uint8List? _profileImageBytes;
   XFile? _vehicleImage;
@@ -90,6 +104,8 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
     _vehicleColorController.dispose();
     _nitaQrCodeController.dispose();
     _amanaQrCodeController.dispose();
+    _pinController.dispose();
+    _confirmPinController.dispose();
     super.dispose();
   }
 
@@ -150,6 +166,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
             _selectedServiceType = _serviceTypes.contains(raw) ? raw : 'simple';
             _profilePhotoUrl = driver.profilePhotoUrl;
             _vehiclePhotoUrl = driver.vehiclePhotoUrl;
+            _hasPassword = ProfileCompletionHelper.hasDriverPassword(driver);
           } else {
             // Utiliser les infos de session si le chauffeur n'existe pas dans Firestore ou en cas de timeout
             _loadSessionData();
@@ -402,6 +419,31 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
         updateData['amanaQrCode'] = amanaQrCode;
       }
 
+      if (!_hasPassword) {
+        final pin = _pinController.text.trim();
+        final confirm = _confirmPinController.text.trim();
+        if (pin.length < 4) {
+          if (!silent) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Le code PIN doit contenir au moins 4 chiffres'),
+              ),
+            );
+          }
+          return;
+        }
+        if (pin != confirm) {
+          if (!silent) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Les codes PIN ne correspondent pas')),
+            );
+          }
+          return;
+        }
+        updateData['pinHash'] = _authService.hashPin(pin);
+        updateData['pin'] = null;
+      }
+
       await _firestoreService.updateDriver(_driverId!, updateData);
 
       // Mettre à jour la session
@@ -473,11 +515,29 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Complétez votre profil : téléphone, nom, numéro de permis et plaque d\'immatriculation sont requis.',
+                        'Complétez votre profil : téléphone, nom, permis et plaque. '
+                        '${!_hasPassword || widget.setupPassword ? 'Créez aussi un code PIN pour vos prochaines connexions.' : ''}',
                         style: GoogleFonts.poppins(fontSize: 13, color: Theme.of(context).colorScheme.onSurface),
                       ),
                     ),
                   ],
+                ),
+              ),
+            if (!_hasPassword || widget.setupPassword)
+              Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: ResponsiveHelper.horizontalPadding(context),
+                ),
+                child: ProfilePasswordSetupCard(
+                  pinController: _pinController,
+                  confirmPinController: _confirmPinController,
+                  isDriver: true,
+                  obscurePin: _obscureSetupPin,
+                  obscureConfirm: _obscureSetupConfirm,
+                  onTogglePin: () =>
+                      setState(() => _obscureSetupPin = !_obscureSetupPin),
+                  onToggleConfirm: () => setState(
+                      () => _obscureSetupConfirm = !_obscureSetupConfirm),
                 ),
               ),
             Expanded(

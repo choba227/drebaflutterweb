@@ -70,8 +70,10 @@ class MatchingService {
       // 2. Calculer le score de matching pour chaque chauffeur
       final matches = <DriverMatch>[];
       final clientId = booking.clientId ?? '';
+      final rejectedIds = booking.rejectedByDriverIds;
 
       for (final driver in nearbyDrivers) {
+        if (rejectedIds.contains(driver.driverId)) continue;
         try {
           // Calculer la distance
           final driverLoc = driver.location;

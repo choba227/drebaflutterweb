@@ -2,6 +2,6 @@
 class AuthFeatureFlags {
   AuthFeatureFlags._();
 
-  /// Google, SMS et email masqués : téléphone + PIN uniquement.
-  static const bool showAlternateAuthMethods = false;
+  /// Google, SMS et méthodes alternatives sur l'écran chauffeur.
+  static const bool showAlternateAuthMethods = true;
 }

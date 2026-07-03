@@ -7,7 +7,7 @@ import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/utils/profile_completion_helper.dart';
+import '../../../../core/utils/auth_navigation_helper.dart';
 
 /// Inscription par email + mot de passe (Firebase Auth). Crée automatiquement le compte client.
 class EmailRegisterPage extends StatefulWidget {
@@ -70,13 +70,7 @@ class _EmailRegisterPageState extends State<EmailRegisterPage> {
         if (mounted) {
           await AppAnalyticsService.logSignUp(method: 'email');
           await AppAnalyticsService.setUserRole('client');
-        }
-        if (mounted) {
-          if (!ProfileCompletionHelper.isClientProfileComplete(client)) {
-            context.pushReplacement('/client-profile-edit?required=1');
-          } else {
-            context.pushReplacement('/hello/client');
-          }
+          AuthNavigationHelper.navigateAfterClientLogin(context, client);
         }
       } else {
         final driver = await _authService.createDriverFromEmailUser(
@@ -95,15 +89,7 @@ class _EmailRegisterPageState extends State<EmailRegisterPage> {
         if (mounted) {
           await AppAnalyticsService.logSignUp(method: 'email');
           await AppAnalyticsService.setUserRole('driver');
-        }
-        if (mounted) {
-          if (!ProfileCompletionHelper.isDriverProfileComplete(driver)) {
-            context.pushReplacement('/driver-profile-edit?required=1');
-          } else if (driver.status == 'approved') {
-            context.pushReplacement('/hello/driver');
-          } else {
-            context.pushReplacement('/driver-dashboard');
-          }
+          AuthNavigationHelper.navigateAfterDriverLogin(context, driver);
         }
       }
     } catch (e) {

@@ -14,6 +14,7 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/services/settings_preferences_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
+import '../../../../core/services/account_identity_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
@@ -950,16 +951,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   }
 
                   final auth = FirebaseAuthService();
-                  final firestore = FirebaseFirestore.instance;
+                  final identity = AccountIdentityService();
+                  final sessionClientId = await SessionService.getClientId();
 
-                  // Normaliser le téléphone comme dans l’auth
-                  final normalizedPhone = auth.normalizePhone(clientPhone);
+                  final doc = await identity.findClientDoc(
+                    clientId: sessionClientId,
+                    phone: clientPhone,
+                  );
 
-                  final docRef =
-                      firestore.collection('clients').doc(normalizedPhone);
-                  final snap = await docRef.get();
-
-                  if (!snap.exists) {
+                  if (doc == null) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(l10n.accountNotFound),
@@ -969,7 +969,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     return;
                   }
 
-                  final data = snap.data() ?? {};
+                  final data = doc.data() ?? {};
+                  final docRef = doc.reference;
                   final storedPinHash = data['pinHash'] as String?;
 
                   // Vérifier l’ancien PIN

@@ -1,0 +1,235 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+
+import '../models/client_model.dart';
+import '../models/driver_model.dart';
+
+/// Résolution intelligente des comptes : un numéro = un compte, anti-doublon et anti-fantôme.
+class AccountIdentityService {
+  AccountIdentityService({FirebaseFirestore? firestore})
+      : _firestore = firestore ?? FirebaseFirestore.instance;
+
+  final FirebaseFirestore _firestore;
+
+  static const String clientsCollection = 'clients';
+  static const String driversCollection = 'drivers';
+
+  String normalizePhone(String phone) {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 11 && digits.startsWith('227')) {
+      return digits.substring(3);
+    }
+    if (digits.length == 8) return digits;
+    return digits.length > 8 ? digits.substring(digits.length - 8) : digits;
+  }
+
+  String phoneToE164(String phone) {
+    final n = normalizePhone(phone);
+    if (n.length != 8) return phone;
+    return '+227$n';
+  }
+
+  /// Recherche client : doc id, champ phone, ou firebaseUid.
+  Future<DocumentSnapshot<Map<String, dynamic>>?> findClientDoc({
+    String? clientId,
+    String? phone,
+    String? firebaseUid,
+  }) async {
+    try {
+      if (clientId != null && clientId.trim().isNotEmpty) {
+        final doc =
+            await _firestore.collection(clientsCollection).doc(clientId.trim()).get();
+        if (doc.exists) return doc;
+      }
+
+      final normalized = phone != null ? normalizePhone(phone) : null;
+      if (normalized != null && normalized.length == 8) {
+        final byId =
+            await _firestore.collection(clientsCollection).doc(normalized).get();
+        if (byId.exists) return byId;
+
+        final byPhone = await _firestore
+            .collection(clientsCollection)
+            .where('phone', isEqualTo: normalized)
+            .limit(1)
+            .get();
+        if (byPhone.docs.isNotEmpty) return byPhone.docs.first;
+      }
+
+      if (firebaseUid != null && firebaseUid.trim().isNotEmpty) {
+        final byUid = await _firestore
+            .collection(clientsCollection)
+            .where('firebaseUid', isEqualTo: firebaseUid.trim())
+            .limit(1)
+            .get();
+        if (byUid.docs.isNotEmpty) return byUid.docs.first;
+      }
+    } catch (e) {
+      debugPrint('AccountIdentityService findClientDoc: $e');
+    }
+    return null;
+  }
+
+  Future<Client?> findClient({
+    String? clientId,
+    String? phone,
+    String? firebaseUid,
+  }) async {
+    final doc = await findClientDoc(
+      clientId: clientId,
+      phone: phone,
+      firebaseUid: firebaseUid,
+    );
+    if (doc == null) return null;
+    return Client.fromFirestore(doc);
+  }
+
+  /// Recherche chauffeur : doc id, champ phone, ou firebaseUid.
+  Future<DocumentSnapshot<Map<String, dynamic>>?> findDriverDoc({
+    String? driverId,
+    String? phone,
+    String? firebaseUid,
+  }) async {
+    try {
+      if (driverId != null && driverId.trim().isNotEmpty) {
+        final doc =
+            await _firestore.collection(driversCollection).doc(driverId.trim()).get();
+        if (doc.exists) return doc;
+      }
+
+      final normalized = phone != null ? normalizePhone(phone) : null;
+      if (normalized != null && normalized.length == 8) {
+        final byPhone = await _firestore
+            .collection(driversCollection)
+            .where('phone', isEqualTo: normalized)
+            .limit(1)
+            .get();
+        if (byPhone.docs.isNotEmpty) return byPhone.docs.first;
+      }
+
+      if (firebaseUid != null && firebaseUid.trim().isNotEmpty) {
+        final byUidDoc =
+            await _firestore.collection(driversCollection).doc(firebaseUid.trim()).get();
+        if (byUidDoc.exists) return byUidDoc;
+
+        final byUid = await _firestore
+            .collection(driversCollection)
+            .where('firebaseUid', isEqualTo: firebaseUid.trim())
+            .limit(1)
+            .get();
+        if (byUid.docs.isNotEmpty) return byUid.docs.first;
+      }
+    } catch (e) {
+      debugPrint('AccountIdentityService findDriverDoc: $e');
+    }
+    return null;
+  }
+
+  Future<Driver?> findDriver({
+    String? driverId,
+    String? phone,
+    String? firebaseUid,
+  }) async {
+    final doc = await findDriverDoc(
+      driverId: driverId,
+      phone: phone,
+      firebaseUid: firebaseUid,
+    );
+    if (doc == null) return null;
+    return Driver.fromFirestore(doc);
+  }
+
+  Future<bool> clientPhoneExists(String phone) async {
+    final doc = await findClientDoc(phone: phone);
+    return doc != null;
+  }
+
+  Future<bool> driverPhoneExists(String phone) async {
+    final doc = await findDriverDoc(phone: phone);
+    return doc != null;
+  }
+
+  /// Un numéro ne peut pas être client ET chauffeur.
+  Future<void> assertPhoneFreeForClientRegistration(String phone) async {
+    final normalized = normalizePhone(phone);
+    if (normalized.length != 8) {
+      throw Exception('Numéro de téléphone invalide (8 chiffres requis).');
+    }
+    if (await clientPhoneExists(normalized)) {
+      throw Exception(
+        'Ce numéro est déjà inscrit comme client. Connectez-vous avec votre mot de passe.',
+      );
+    }
+    if (await driverPhoneExists(normalized)) {
+      throw Exception(
+        'Ce numéro est déjà utilisé comme compte chauffeur. Un numéro ne peut pas servir pour les deux.',
+      );
+    }
+  }
+
+  Future<void> assertPhoneFreeForDriverRegistration(String phone) async {
+    final normalized = normalizePhone(phone);
+    if (normalized.length != 8) {
+      throw Exception('Numéro de téléphone invalide (8 chiffres requis).');
+    }
+    if (await clientPhoneExists(normalized)) {
+      throw Exception(
+        'Ce numéro est déjà inscrit comme client. Un compte ne peut pas être client et chauffeur.',
+      );
+    }
+    if (await driverPhoneExists(normalized)) {
+      throw Exception(
+        'Ce numéro est déjà utilisé comme chauffeur. Connectez-vous avec votre code PIN.',
+      );
+    }
+  }
+
+  /// Compte créé sans OTP ou profil incomplet.
+  bool isIncompleteClient(Map<String, dynamic> data) {
+    if (data['phoneVerified'] == true) return false;
+    final status = (data['accountStatus'] ?? '').toString();
+    return status == 'incomplete' || data['pinHash'] == null;
+  }
+
+  /// Résout le client à partir de la session locale (répare les IDs obsolètes).
+  Future<Client?> resolveClientFromSession({
+    String? clientId,
+    String? phoneE164,
+  }) async {
+    return findClient(
+      clientId: clientId,
+      phone: phoneE164,
+    );
+  }
+
+  /// Résout le chauffeur à partir de la session locale.
+  Future<Driver?> resolveDriverFromSession({
+    String? driverId,
+    String? phoneE164,
+  }) async {
+    return findDriver(
+      driverId: driverId,
+      phone: phoneE164,
+    );
+  }
+
+  Future<void> linkFirebaseUidToClientDoc({
+    required DocumentReference<Map<String, dynamic>> ref,
+    required String firebaseUid,
+  }) async {
+    await ref.set({
+      'firebaseUid': firebaseUid,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> linkFirebaseUidToDriverDoc({
+    required DocumentReference<Map<String, dynamic>> ref,
+    required String firebaseUid,
+  }) async {
+    await ref.set({
+      'firebaseUid': firebaseUid,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+}

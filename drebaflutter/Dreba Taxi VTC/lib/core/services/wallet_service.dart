@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import '../models/booking_model.dart';
 import '../models/client_wallet_snapshot.dart';
 import 'client_outstanding_service.dart';
 
@@ -269,6 +270,56 @@ class WalletService {
     }
 
     return 0.0;
+  }
+
+  /// Rembourse le prépaiement portefeuille si la course est annulée avant exécution.
+  static Future<void> refundPrepaidWalletIfNeeded({
+    required Booking? booking,
+    required String bookingId,
+  }) async {
+    try {
+      if (booking == null) return;
+      if (booking.paymentTiming != 'now' || booking.paymentMethod != 'wallet') {
+        return;
+      }
+      final clientId = booking.clientId;
+      if (clientId == null || clientId.isEmpty) return;
+
+      final bookingRef =
+          FirebaseFirestore.instance.collection('bookings').doc(bookingId);
+      final bookingSnap = await bookingRef.get();
+      if (!bookingSnap.exists) return;
+      if (bookingSnap.data()?['walletRefunded'] == true) return;
+
+      final prepaid =
+          (bookingSnap.data()?['walletPrepaidAmount'] as num?)?.toDouble();
+      if (prepaid == null || prepaid <= 0) return;
+
+      await creditClientWallet(
+        clientId: clientId,
+        amount: prepaid,
+        bookingId: bookingId,
+        description: 'Remboursement annulation (prépaiement portefeuille)',
+      );
+
+      final outstandingPortion =
+          (bookingSnap.data()?['walletPrepaidOutstandingAmount'] as num?)
+                  ?.toDouble() ??
+              0.0;
+      if (outstandingPortion > 0) {
+        await ClientOutstandingService.reopenChargesSettledByBooking(
+          clientId: clientId,
+          settlementBookingId: bookingId,
+        );
+      }
+
+      await bookingRef.set({
+        'walletRefunded': true,
+        'walletRefundedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('WalletService refundPrepaidWalletIfNeeded: $e');
+    }
   }
 
   /// Frais d'annulation client : ajoutés aux montants à régulariser (prochaine facture).

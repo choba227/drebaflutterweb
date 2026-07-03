@@ -11,15 +11,19 @@ import '../../../../core/services/settings_preferences_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/auth_error_helper.dart';
-import '../../../../core/utils/profile_completion_helper.dart';
+import '../../../../core/utils/auth_navigation_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/models/driver_model.dart';
 import '../widgets/otp_code_dialog.dart';
 import '../widgets/auth_option_button.dart';
+import '../widgets/niger_phone_field.dart';
+import '../widgets/social_auth_button.dart';
 import '../widgets/connection_status_chip.dart';
+import '../../../../core/utils/haptic_feedback_helper.dart';
 
-/// Page de connexion chauffeur - Connexion par numéro de téléphone + PIN uniquement.
-/// Layout rebrandé DREBA: même style que client_login_page (#EDAE10).
+enum _DriverLoginMode { welcome, pinLogin }
+
+/// Page de connexion chauffeur — alignée sur le design client Dreba.
 class DriverLoginPage extends StatefulWidget {
   const DriverLoginPage({super.key});
 
@@ -31,12 +35,14 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _pinController = TextEditingController();
+  final _pinFocusNode = FocusNode();
   final _authService = FirebaseAuthService();
   final _biometricService = BiometricAuthService();
   bool _isLoading = false;
   bool _obscurePin = true;
   bool _showBiometricButton = false;
   String _biometricLabel = 'Empreinte';
+  _DriverLoginMode _mode = _DriverLoginMode.welcome;
   /// État de connexion affiché à l'utilisateur (aucun effet sur la logique ou le mode offline).
   bool? _isConnected;
 
@@ -145,23 +151,55 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   void dispose() {
     _phoneController.dispose();
     _pinController.dispose();
+    _pinFocusNode.dispose();
     super.dispose();
   }
 
+  void _switchToPinLogin() {
+    setState(() => _mode = _DriverLoginMode.pinLogin);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _pinFocusNode.requestFocus();
+    });
+  }
+
+  String? _validatePhoneDigits(String? value) {
+    final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return 'Entrez votre numéro';
+    if (digits.length < 8) return '8 chiffres requis';
+    return null;
+  }
+
+  String _phoneDigits() =>
+      _phoneController.text.replaceAll(RegExp(r'\D'), '');
+
+  Future<void> _handleContinue() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+    HapticFeedbackHelper.medium();
+    try {
+      final exists =
+          await _authService.driverPhoneAccountExists(_phoneController.text);
+      if (!mounted) return;
+      if (exists) {
+        _switchToPinLogin();
+        return;
+      }
+      final phone8 = _authService.normalizePhone(_phoneController.text);
+      context.push('/driver-register?phone=${Uri.encodeComponent(phone8)}');
+    } catch (e) {
+      if (mounted) {
+        _showError(AuthErrorHelper.userFriendlyAuthError(
+          e.toString().replaceFirst('Exception: ', ''),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   void _navigateAfterDriverLogin(Driver? driver) {
-    if (driver == null) {
-      context.pushReplacement('/driver-dashboard');
-      return;
-    }
-    if (!ProfileCompletionHelper.isDriverProfileComplete(driver)) {
-      context.pushReplacement('/driver-profile-edit?required=1');
-      return;
-    }
-    if (driver.status == 'approved') {
-      context.pushReplacement('/hello/driver');
-    } else {
-      context.pushReplacement('/driver-dashboard');
-    }
+    AuthNavigationHelper.navigateAfterDriverLogin(context, driver);
   }
 
   Future<void> _handleLogin() async {
@@ -284,24 +322,9 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
         Driver? driver = await _authService.getDriverAfterPhoneAuth();
         if (!mounted) return;
         if (driver == null) {
-          final signupData = await _showDriverSmsSignupDialog(phoneInput);
-          if (signupData != null && mounted) {
-            driver = await _authService.createDriverFromPhoneAuth(
-              phone: phoneInput,
-              firstName: signupData.firstName,
-              lastName: signupData.lastName,
-            );
-            await SessionService.setDriverSession(
-              driverId: driver.driverId,
-              phoneE164: '+227${driver.phone}',
-              name: driver.fullName,
-              serviceType: driver.serviceType,
-            );
-            notifySessionChanged();
-            _navigateAfterDriverLogin(driver);
-            return;
-          }
           await _authService.signOut();
+          if (!mounted) return;
+          await _promptDriverFullRegistration();
           return;
         }
         await SessionService.setDriverSession(
@@ -332,34 +355,19 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
       if (submitted == true && mounted) {
         Driver? driver = await _authService.getDriverAfterPhoneAuth();
         if (driver == null) {
-          final signupData = await _showDriverSmsSignupDialog(phoneInput);
-          if (signupData != null && mounted) {
-            driver = await _authService.createDriverFromPhoneAuth(
-              phone: phoneInput,
-              firstName: signupData.firstName,
-              lastName: signupData.lastName,
-            );
-            await SessionService.setDriverSession(
-              driverId: driver.driverId,
-              phoneE164: '+227${driver.phone}',
-              name: driver.fullName,
-              serviceType: driver.serviceType,
-            );
-            notifySessionChanged();
-            _navigateAfterDriverLogin(driver);
-          } else {
-            await _authService.signOut();
-          }
-        } else {
-          await SessionService.setDriverSession(
-            driverId: driver.driverId,
-            phoneE164: '+227${driver.phone}',
-            name: driver.fullName,
-            serviceType: driver.serviceType,
-          );
-          notifySessionChanged();
-          _navigateAfterDriverLogin(driver);
+          await _authService.signOut();
+          if (!mounted) return;
+          await _promptDriverFullRegistration();
+          return;
         }
+        await SessionService.setDriverSession(
+          driverId: driver.driverId,
+          phoneE164: '+227${driver.phone}',
+          name: driver.fullName,
+          serviceType: driver.serviceType,
+        );
+        notifySessionChanged();
+        _navigateAfterDriverLogin(driver);
       }
     } catch (e) {
       if (mounted) {
@@ -369,6 +377,32 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _promptDriverFullRegistration() async {
+    final goRegister = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Compte chauffeur introuvable'),
+        content: const Text(
+          'Ce numéro n\'est pas encore inscrit comme chauffeur. '
+          'Complétez l\'inscription (permis, véhicule, documents) pour accéder à l\'app.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Devenir chauffeur'),
+          ),
+        ],
+      ),
+    );
+    if (goRegister == true && mounted) {
+      context.push('/driver-register');
     }
   }
 
@@ -490,299 +524,357 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final onSurface = theme.colorScheme.onSurface;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
-    final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-    final tertiaryColor = isDark ? AppTheme.darkTextTertiary : AppTheme.grey500;
+    final secondaryColor =
+        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
     final fillColor = isDark ? AppTheme.darkCard : null;
-
     final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
+    final isWelcome = _mode == _DriverLoginMode.welcome;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: isDark ? theme.scaffoldBackgroundColor : AppTheme.grey50,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    IconButton(
-                      icon: Icon(Icons.arrow_back, color: onSurface, size: 24),
-                      onPressed: () => context.go('/welcome-choice'),
-                      padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints(minWidth: 48, minHeight: 48),
-                    ),
-                    const Spacer(),
-                    Image.asset(
-                      'assets/icons/icone_dreba.png',
-                      height: 36,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => Text(
-                        'DREBA',
-                        style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: onSurface,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+            return Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    ResponsiveHelper.verticalPadding(context),
+                    horizontalPadding,
+                    horizontalPadding + bottomInset + 24,
+                  ),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: IconButton(
+                            icon: Icon(
+                              Icons.arrow_back_rounded,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                            onPressed: _isLoading
+                                ? null
+                                : () => context.canPop()
+                                    ? context.pop()
+                                    : context.go('/welcome-choice'),
+                          ),
                         ),
-                      ),
-                    ),
-                    const Spacer(),
-                    const SizedBox(width: 48),
-                  ],
-                ),
-                const SizedBox(height: 32),
-                Text(
-                  'Connexion Chauffeur',
-                  style: GoogleFonts.poppins(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: onSurface,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Connectez-vous avec votre numéro',
-                  style: GoogleFonts.poppins(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w400,
-                    color: secondaryColor,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _buildConnectionStatus(),
-                if (_isConnected != true) const SizedBox(height: 24) else const SizedBox(height: 8),
-                if (_showBiometricButton) ...[
-                  AuthOptionButton(
-                    onPressed: _isLoading ? null : _handleBiometricLogin,
-                    icon: Icons.fingerprint,
-                    label: 'Connexion par $_biometricLabel',
-                    iconColor: _ctaColor,
-                  ),
-                  const SizedBox(height: 20),
-                ],
-                SizedBox(
-                  height: MediaQuery.of(context).size.width < 360 ? 52 : 56,
-                  child: TextFormField(
-                    controller: _phoneController,
-                    decoration: InputDecoration(
-                      labelText: 'Numéro de téléphone',
-                      hintText: '87776776',
-                      fillColor: fillColor,
-                      filled: fillColor != null,
-                      prefixIcon: Icon(Icons.phone_outlined,
-                          color: secondaryColor, size: 22),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: borderColor),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: borderColor),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: _ctaColor, width: 2),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 18),
-                    ),
-                    style: GoogleFonts.poppins(fontSize: 16, color: theme.colorScheme.onSurface),
-                    keyboardType: TextInputType.phone,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    validator: (v) {
-                      if (v == null || v.isEmpty) return 'Entrez votre numéro';
-                      final d = v.replaceAll(RegExp(r'\D'), '');
-                      if (d.length < 8) return 'Au moins 8 chiffres';
-                      if (d.length > 11) return 'Numéro invalide';
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  height: MediaQuery.of(context).size.width < 360 ? 52 : 56,
-                  child: TextFormField(
-                    controller: _pinController,
-                    decoration: InputDecoration(
-                      labelText: 'Code PIN',
-                      fillColor: fillColor,
-                      filled: fillColor != null,
-                      prefixIcon: Icon(Icons.lock_outline,
-                          color: secondaryColor, size: 22),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscurePin
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                          color: secondaryColor,
-                          size: 22,
+                        if (_isConnected == false) ...[
+                          _buildConnectionStatus(),
+                          const SizedBox(height: 16),
+                        ],
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _ctaColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: _ctaColor.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.local_taxi_rounded,
+                                  color: _ctaColor, size: 18),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Espace Chauffeur VTC',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _ctaColor,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        onPressed: () =>
-                            setState(() => _obscurePin = !_obscurePin),
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: borderColor),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: borderColor),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: _ctaColor, width: 2),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 18),
-                    ),
-                    style: GoogleFonts.poppins(fontSize: 16, color: theme.colorScheme.onSurface),
-                    obscureText: _obscurePin,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(6),
-                    ],
-                    validator: (v) {
-                      if (v == null || v.isEmpty)
-                        return 'Entrez votre code PIN';
-                      if (v.length < 4) return 'Au moins 4 chiffres';
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () {
-                      final phone = _phoneController.text.replaceAll(RegExp(r'\D'), '');
-                      context.push(phone.isNotEmpty
-                          ? '/forgot-pin?type=driver&phone=${Uri.encodeComponent(phone)}'
-                          : '/forgot-pin?type=driver');
-                    },
-                    child: Text(
-                      'Code PIN oublié ?',
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: _ctaColor,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 52,
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _isLoading ? null : _handleLogin,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _ctaColor,
-                      foregroundColor: isDark ? Colors.white : AppTheme.primaryBlack,
-                      elevation: 0,
-                      shadowColor: Colors.transparent,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: _isLoading
-                        ? SizedBox(
-                            height: 22,
-                            width: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                isDark ? Colors.white : Colors.black54,
+                        const SizedBox(height: 16),
+                        Text(
+                          isWelcome ? 'Bonjour Chauffeur 👋' : 'Connexion',
+                          style: GoogleFonts.poppins(
+                            fontSize: ResponsiveHelper.titleFontSize(context) *
+                                1.25,
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          isWelcome
+                              ? 'Recevez des courses, gérez vos gains et votre véhicule'
+                              : 'Entrez votre code PIN pour accéder à votre espace',
+                          style: GoogleFonts.poppins(
+                            fontSize: ResponsiveHelper.bodyFontSize(context),
+                            color: secondaryColor,
+                            height: 1.45,
+                          ),
+                        ),
+                        SizedBox(height: horizontalPadding * 1.4),
+                        if (_showBiometricButton && isWelcome) ...[
+                          AuthOptionButton(
+                            onPressed:
+                                _isLoading ? null : _handleBiometricLogin,
+                            icon: Icons.fingerprint,
+                            label: 'Connexion par $_biometricLabel',
+                            iconColor: _ctaColor,
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        NigerPhoneField(
+                          controller: _phoneController,
+                          enabled: !_isLoading,
+                          validator: _validatePhoneDigits,
+                        ),
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.topCenter,
+                          child: isWelcome
+                              ? const SizedBox.shrink()
+                              : Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    const SizedBox(height: 16),
+                                    TextFormField(
+                                      controller: _pinController,
+                                      focusNode: _pinFocusNode,
+                                      decoration: InputDecoration(
+                                        labelText: 'Code PIN',
+                                        fillColor: fillColor,
+                                        filled: fillColor != null,
+                                        prefixIcon: Icon(Icons.lock_outline,
+                                            color: secondaryColor),
+                                        suffixIcon: IconButton(
+                                          icon: Icon(
+                                            _obscurePin
+                                                ? Icons.visibility_outlined
+                                                : Icons.visibility_off_outlined,
+                                            color: secondaryColor,
+                                          ),
+                                          onPressed: () => setState(
+                                            () => _obscurePin = !_obscurePin,
+                                          ),
+                                        ),
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          borderSide:
+                                              BorderSide(color: borderColor),
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          borderSide:
+                                              BorderSide(color: borderColor),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          borderSide: const BorderSide(
+                                            color: _ctaColor,
+                                            width: 2,
+                                          ),
+                                        ),
+                                      ),
+                                      obscureText: _obscurePin,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                        LengthLimitingTextInputFormatter(6),
+                                      ],
+                                      validator: (v) {
+                                        if (_mode != _DriverLoginMode.pinLogin) {
+                                          return null;
+                                        }
+                                        if (v == null || v.isEmpty) {
+                                          return 'Entrez votre code PIN';
+                                        }
+                                        if (v.length < 4) {
+                                          return 'Au moins 4 chiffres';
+                                        }
+                                        return null;
+                                      },
+                                    ),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: TextButton(
+                                        onPressed: _isLoading
+                                            ? null
+                                            : () {
+                                                final phone = _phoneDigits();
+                                                context.push(
+                                                  phone.isNotEmpty
+                                                      ? '/forgot-pin?type=driver&phone=${Uri.encodeComponent(phone)}'
+                                                      : '/forgot-pin?type=driver',
+                                                );
+                                              },
+                                        child: Text(
+                                          'Code PIN oublié ?',
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: _ctaColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 52,
+                          child: ElevatedButton(
+                            onPressed: _isLoading
+                                ? null
+                                : (isWelcome ? _handleContinue : _handleLogin),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _ctaColor,
+                              foregroundColor: AppTheme.primaryBlack,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                          )
-                        : Text(
-                            'Se connecter',
-                            style: GoogleFonts.poppins(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                  ),
-                ),
-                if (AuthFeatureFlags.showAlternateAuthMethods) ...[
-                  const SizedBox(height: 40),
-                  Row(
-                    children: [
-                      Expanded(child: Divider(color: borderColor)),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(
-                          'Ou',
-                          style: GoogleFonts.poppins(
-                            fontSize: 14,
-                            color: tertiaryColor,
+                            child: _isLoading
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppTheme.primaryBlack,
+                                    ),
+                                  )
+                                : Text(
+                                    isWelcome ? 'Continuer' : 'Se connecter',
+                                    style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 16,
+                                    ),
+                                  ),
                           ),
                         ),
-                      ),
-                      Expanded(child: Divider(color: borderColor)),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  AuthOptionButton(
-                    onPressed: _isLoading ? null : _handleLoginWithGoogle,
-                    icon: Icons.g_mobiledata_rounded,
-                    label: 'Continuer avec Google',
-                    iconColor: const Color(0xFF4285F4),
-                  ),
-                  const SizedBox(height: 12),
-                  AuthOptionButton(
-                    onPressed: _isLoading ? null : _handleLoginWithSms,
-                    icon: Icons.sms_outlined,
-                    label: 'Code par SMS',
-                  ),
-                  const SizedBox(height: 12),
-                  AuthOptionButton(
-                    onPressed: _isLoading
-                        ? null
-                        : () => context.push('/email-login?client=false'),
-                    icon: Icons.email_outlined,
-                    label: 'Se connecter avec email',
-                  ),
-                ],
-                const SizedBox(height: 32),
-                Center(
-                  child: GestureDetector(
-                    onTap: () => context.push('/driver-register'),
-                    child: RichText(
-                      textAlign: TextAlign.center,
-                      text: TextSpan(
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF5A5A5A),
-                        ),
-                        children: [
-                          const TextSpan(text: 'Pas de compte ? '),
-                          TextSpan(
-                            text: 'Devenir chauffeur',
-                            style: GoogleFonts.poppins(
-                              fontWeight: FontWeight.w700,
-                              color: _ctaColor,
-                            ),
+                        if (isWelcome &&
+                            AuthFeatureFlags.showAlternateAuthMethods) ...[
+                          const SizedBox(height: 28),
+                          Row(
+                            children: [
+                              Expanded(child: Divider(color: borderColor)),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16),
+                                child: Text('ou',
+                                    style: GoogleFonts.poppins(
+                                        color: secondaryColor)),
+                              ),
+                              Expanded(child: Divider(color: borderColor)),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          AuthOptionButton(
+                            onPressed: _isLoading
+                                ? null
+                                : () =>
+                                    context.push('/email-login?client=false'),
+                            icon: Icons.email_outlined,
+                            label: 'Email et mot de passe',
+                            iconColor: _ctaColor,
+                          ),
+                          const SizedBox(height: 12),
+                          SocialAuthButton(
+                            onPressed:
+                                _isLoading ? null : _handleLoginWithGoogle,
+                            label: 'Continuer avec Google',
+                            leading: const Icon(Icons.g_mobiledata_rounded,
+                                size: 22, color: Color(0xFF4285F4)),
+                          ),
+                          const SizedBox(height: 12),
+                          AuthOptionButton(
+                            onPressed:
+                                _isLoading ? null : _handleLoginWithSms,
+                            icon: Icons.sms_outlined,
+                            label: 'Code par SMS',
+                            iconColor: _ctaColor,
                           ),
                         ],
-                      ),
+                        SizedBox(height: horizontalPadding * 2),
+                        Center(
+                          child: GestureDetector(
+                            onTap: _isLoading
+                                ? null
+                                : () {
+                                    if (isWelcome) {
+                                      _handleContinue();
+                                    } else {
+                                      final phone = _phoneDigits();
+                                      if (phone.length == 8) {
+                                        context.push(
+                                          '/driver-register?phone=${Uri.encodeComponent(phone)}',
+                                        );
+                                      } else {
+                                        context.push('/driver-register');
+                                      }
+                                    }
+                                  },
+                            child: RichText(
+                              text: TextSpan(
+                                style: GoogleFonts.poppins(
+                                  fontSize: 15,
+                                  color: secondaryColor,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: isWelcome
+                                        ? 'Déjà chauffeur Dreba ? '
+                                        : 'Pas encore inscrit ? ',
+                                  ),
+                                  TextSpan(
+                                    text: isWelcome
+                                        ? 'Se connecter'
+                                        : 'Devenir chauffeur',
+                                    style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.w700,
+                                      color: _ctaColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (!isWelcome)
+                          Center(
+                            child: TextButton(
+                              onPressed: _isLoading
+                                  ? null
+                                  : () => setState(
+                                        () => _mode = _DriverLoginMode.welcome,
+                                      ),
+                              child: Text('Retour',
+                                  style: GoogleFonts.poppins(
+                                      color: secondaryColor)),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 48),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );

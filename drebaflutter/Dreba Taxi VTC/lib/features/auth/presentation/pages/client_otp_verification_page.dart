@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../../core/config/otp_sms_config.dart';
 import '../../../../core/providers/session_provider.dart';
@@ -13,6 +14,7 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/profile_completion_helper.dart';
+import '../../../../core/utils/auth_navigation_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../domain/client_register_draft.dart';
 import '../widgets/otp_pin_input.dart';
@@ -179,6 +181,7 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
     });
 
     try {
+      final firebaseUid = FirebaseAuth.instance.currentUser?.uid;
       final client = await _authService.registerClient(
         phone: _draft.phone,
         pin: _draft.pin,
@@ -186,6 +189,7 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
         lastName: _draft.lastName,
         email: _draft.email,
         phoneVerified: true,
+        firebaseUid: firebaseUid,
       );
 
       await _authService.signOut();
@@ -218,13 +222,32 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
         ),
       );
 
-      if (ProfileCompletionHelper.isClientProfileComplete(client)) {
+      if (ProfileCompletionHelper.isClientAccountReady(client)) {
         context.go('/client-dashboard');
       } else {
-        context.pushReplacement('/client-profile-edit?required=1');
+        AuthNavigationHelper.navigateAfterClientLogin(context, client);
       }
     } catch (e) {
       if (!mounted) return;
+      final msg = AppErrorHelper.userMessageFromException(
+        e,
+        'Erreur lors de la création du compte.',
+      );
+      if (msg.contains('déjà inscrit')) {
+        try {
+          final client = await _authService.loginClient(_draft.phone, _draft.pin);
+          if (!mounted || client == null) return;
+          final phone8 = _authService.normalizePhone(_draft.phone);
+          await SessionService.setClientSession(
+            phoneE164: '+227$phone8',
+            name: client.fullName,
+            clientId: client.clientId,
+          );
+          notifySessionChanged();
+          AuthNavigationHelper.navigateAfterClientLogin(context, client);
+          return;
+        } catch (_) {}
+      }
       await _authService.signOut();
       AppErrorHelper.showError(
         context,

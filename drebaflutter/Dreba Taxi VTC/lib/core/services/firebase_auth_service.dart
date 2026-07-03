@@ -8,6 +8,8 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../models/driver_model.dart';
 import '../models/client_model.dart';
 import '../utils/profile_completion_helper.dart';
+import 'account_identity_service.dart';
+import 'client_account_guard_service.dart';
 
 /// Résultat de l'envoi d'un OTP SMS (Phone Auth).
 class PhoneOtpResult {
@@ -24,6 +26,7 @@ class PhoneOtpResult {
 class FirebaseAuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final AccountIdentityService _identity = AccountIdentityService();
 
   static bool _googleSignInInitialized = false;
 
@@ -46,23 +49,10 @@ class FirebaseAuthService {
   }
 
   // Normalize phone number (8 chiffres Niger)
-  String normalizePhone(String phone) {
-    final digits = phone.replaceAll(RegExp(r'\D'), '');
-    if (digits.length == 11 && digits.startsWith('227')) {
-      return digits.substring(3);
-    }
-    if (digits.length == 8) {
-      return digits;
-    }
-    return digits.length > 8 ? digits.substring(digits.length - 8) : digits;
-  }
+  String normalizePhone(String phone) => _identity.normalizePhone(phone);
 
   /// Format E.164 pour Firebase Phone Auth (Niger: +227).
-  String phoneToE164(String phone) {
-    final n = normalizePhone(phone);
-    if (n.length != 8) return phone;
-    return '+227$n';
-  }
+  String phoneToE164(String phone) => _identity.phoneToE164(phone);
 
   // S'assurer d'être authentifié avant toute opération Firestore
   Future<void> _ensureAuthenticated() async {
@@ -92,14 +82,20 @@ class FirebaseAuthService {
 
       final pinHash = hashPin(pin);
 
-      final doc =
-          await _firestore.collection('clients').doc(normalizedPhone).get();
-
-      if (!doc.exists) {
-        throw Exception('Compte introuvable.');
+      final doc = await _identity.findClientDoc(phone: normalizedPhone);
+      if (doc == null) {
+        throw Exception(
+          'Aucun compte client pour ce numéro. Vérifiez le numéro ou créez un compte.',
+        );
       }
 
       final data = doc.data()!;
+      if (_identity.isIncompleteClient(data)) {
+        throw Exception(
+          'Inscription incomplète pour ce numéro. Terminez la création de compte.',
+        );
+      }
+
       final storedPinHash = data['pinHash'] as String?;
       final oldPin = data['pin'] as String?;
 
@@ -109,8 +105,7 @@ class FirebaseAuthService {
       } else if (oldPin != null) {
         pinValid = oldPin == pin;
         if (pinValid) {
-          // Migration auto vers pinHash
-          await _firestore.collection('clients').doc(normalizedPhone).update({
+          await doc.reference.update({
             'pinHash': pinHash,
             'pin': FieldValue.delete(),
           });
@@ -137,11 +132,17 @@ class FirebaseAuthService {
   Future<bool> clientPhoneAccountExists(String phone) async {
     try {
       await _ensureAuthenticated();
-      final normalizedPhone = normalizePhone(phone);
-      if (normalizedPhone.length != 8) return false;
-      final doc =
-          await _firestore.collection('clients').doc(normalizedPhone).get();
-      return doc.exists;
+      return _identity.clientPhoneExists(phone);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Vérifie si un compte chauffeur existe pour ce numéro (8 chiffres).
+  Future<bool> driverPhoneAccountExists(String phone) async {
+    try {
+      await _ensureAuthenticated();
+      return _identity.driverPhoneExists(phone);
     } catch (_) {
       return false;
     }
@@ -155,30 +156,44 @@ class FirebaseAuthService {
     required String lastName,
     String? email,
     bool phoneVerified = false,
+    String? firebaseUid,
   }) async {
     try {
       await _ensureAuthenticated();
       final normalizedPhone = normalizePhone(phone);
       final pinHash = hashPin(pin);
 
-      // Vérification anti-double compte : vérifier si téléphone existe déjà comme client
-      final existingClientDoc =
-          await _firestore.collection('clients').doc(normalizedPhone).get();
-      if (existingClientDoc.exists) {
-        throw Exception(
-            'Ce numéro de téléphone est déjà utilisé. Connectez-vous avec votre mot de passe.');
+      final existingDoc = await _identity.findClientDoc(phone: normalizedPhone);
+      if (existingDoc != null) {
+        final data = existingDoc.data() ?? {};
+        if (data['phoneVerified'] == true) {
+          if (firebaseUid != null) {
+            await _identity.linkFirebaseUidToClientDoc(
+              ref: existingDoc.reference,
+              firebaseUid: firebaseUid,
+            );
+          }
+          throw Exception(
+            'Ce numéro est déjà inscrit. Connectez-vous avec votre mot de passe.',
+          );
+        }
+        await existingDoc.reference.set({
+          'firstName': firstName,
+          'lastName': lastName,
+          'phone': normalizedPhone,
+          'pinHash': pinHash,
+          'pin': FieldValue.delete(),
+          if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+          'phoneVerified': true,
+          'phoneVerifiedAt': FieldValue.serverTimestamp(),
+          'accountStatus': 'active',
+          if (firebaseUid != null) 'firebaseUid': firebaseUid,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        return Client.fromFirestore(await existingDoc.reference.get());
       }
 
-      // Vérification croisée : vérifier si téléphone existe comme chauffeur
-      final existingDriverQuery = await _firestore
-          .collection('drivers')
-          .where('phone', isEqualTo: normalizedPhone)
-          .limit(1)
-          .get();
-      if (existingDriverQuery.docs.isNotEmpty) {
-        throw Exception(
-            'Ce numéro de téléphone est déjà utilisé comme compte chauffeur. Un numéro ne peut pas être utilisé pour les deux types de comptes.');
-      }
+      await _identity.assertPhoneFreeForClientRegistration(normalizedPhone);
 
       final client = Client(
         clientId: normalizedPhone,
@@ -192,14 +207,18 @@ class FirebaseAuthService {
 
       await _firestore.collection('clients').doc(normalizedPhone).set({
         ...client.toFirestore(),
-        if (phoneVerified) ...{
-          'phoneVerified': true,
-          'phoneVerifiedAt': FieldValue.serverTimestamp(),
-        },
+        'phoneVerified': phoneVerified,
+        if (phoneVerified) 'phoneVerifiedAt': FieldValue.serverTimestamp(),
+        'accountStatus': 'active',
+        if (firebaseUid != null) 'firebaseUid': firebaseUid,
+        'cancellationCycleStartedAt': FieldValue.serverTimestamp(),
+        'cancellationQuotaRemaining': ClientAccountGuardService.blockThreshold,
       });
       return client;
     } catch (e) {
-      throw Exception('Erreur d\'inscription: $e');
+      final msg = e.toString().replaceAll('Exception: ', '');
+      if (msg.startsWith('Erreur d\'inscription:')) rethrow;
+      throw Exception(msg.startsWith('Erreur') ? msg : 'Erreur d\'inscription: $msg');
     }
   }
 
@@ -209,18 +228,14 @@ class FirebaseAuthService {
       await _ensureAuthenticated();
       final normalizedPhone = normalizePhone(phone);
 
-      final querySnapshot = await _firestore
-          .collection('drivers')
-          .where('phone', isEqualTo: normalizedPhone)
-          .limit(1)
-          .get();
-
-      if (querySnapshot.docs.isEmpty) {
-        throw Exception('Chauffeur non trouvé.');
+      final doc = await _identity.findDriverDoc(phone: normalizedPhone);
+      if (doc == null) {
+        throw Exception(
+          'Aucun compte chauffeur pour ce numéro. Inscrivez-vous via « Devenir chauffeur ».',
+        );
       }
 
-      final doc = querySnapshot.docs.first;
-      final data = doc.data();
+      final data = doc.data()!;
       final driver = Driver.fromFirestore(doc);
 
       if (driver.isBlocked) throw Exception('Votre compte est bloqué.');
@@ -262,22 +277,7 @@ class FirebaseAuthService {
       await _ensureAuthenticated();
       final normalizedPhone = normalizePhone(phone);
 
-      // Un même numéro ne peut pas être chauffeur et client
-      final existingClientDoc =
-          await _firestore.collection('clients').doc(normalizedPhone).get();
-      if (existingClientDoc.exists) {
-        throw Exception(
-            'Ce numéro est déjà inscrit comme client. Un compte ne peut pas être à la fois chauffeur et client.');
-      }
-      final existingDriverByPhone = await _firestore
-          .collection('drivers')
-          .where('phone', isEqualTo: normalizedPhone)
-          .limit(1)
-          .get();
-      if (existingDriverByPhone.docs.isNotEmpty) {
-        throw Exception(
-            'Ce numéro est déjà utilisé comme compte chauffeur. Connectez-vous avec votre code PIN.');
-      }
+      await _identity.assertPhoneFreeForDriverRegistration(normalizedPhone);
 
       final driverId = normalizedPhone;
 
@@ -482,21 +482,18 @@ class FirebaseAuthService {
     }
     final phone = normalizePhone(user!.phoneNumber!);
     if (phone.length != 8) return null;
-    final doc = await _firestore.collection('clients').doc(phone).get();
-    if (!doc.exists) {
+    final doc = await _identity.findClientDoc(phone: phone, firebaseUid: user.uid);
+    if (doc == null) {
       return null;
     }
     final client = Client.fromFirestore(doc);
     try {
-      await _firestore.collection('clients').doc(phone).set(
-        {
-          'firebaseUid': user.uid,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
+      await _identity.linkFirebaseUidToClientDoc(
+        ref: doc.reference,
+        firebaseUid: user.uid,
       );
     } catch (_) {
-      // Ne pas bloquer la connexion si la mise à jour uid échoue (ex. web Firestore instable).
+      // Ne pas bloquer la connexion si la mise à jour uid échoue.
     }
     return client;
   }
@@ -513,23 +510,19 @@ class FirebaseAuthService {
     }
     final phone = normalizePhone(user!.phoneNumber!);
     if (phone.length != 8) return null;
-    final snap = await _firestore
-        .collection('drivers')
-        .where('phone', isEqualTo: phone)
-        .limit(1)
-        .get();
-    if (snap.docs.isEmpty) {
+    final doc = await _identity.findDriverDoc(phone: phone, firebaseUid: user.uid);
+    if (doc == null) {
       return null;
     }
-    final driver = Driver.fromFirestore(snap.docs.first);
+    final driver = Driver.fromFirestore(doc);
     if (driver.isBlocked) {
       await _auth.signOut();
       return null;
     }
-    await snap.docs.first.reference.update({
-      'firebaseUid': user.uid,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    await _identity.linkFirebaseUidToDriverDoc(
+      ref: doc.reference,
+      firebaseUid: user.uid,
+    );
     return driver;
   }
 
@@ -821,41 +814,20 @@ class FirebaseAuthService {
     return driver;
   }
 
-  /// Crée un chauffeur à partir de la vérification téléphone (inscription après SMS).
+  /// Création rapide chauffeur désactivée : inscription complète obligatoire (anti-compte fantôme).
   Future<Driver> createDriverFromPhoneAuth({
     required String phone,
     required String firstName,
     required String lastName,
   }) async {
-    final user = _auth.currentUser;
-    if (user == null || user.phoneNumber == null) {
-      throw Exception('Vérifiez d\'abord votre numéro par SMS.');
+    final existing = await _identity.findDriverDoc(phone: phone);
+    if (existing != null) {
+      return Driver.fromFirestore(existing);
     }
-    final normalizedPhone = normalizePhone(phone);
-    if (normalizedPhone.length != 8) throw Exception('Numéro invalide.');
-
-    // Un même numéro ne peut pas être chauffeur et client
-    final existingClientDoc =
-        await _firestore.collection('clients').doc(normalizedPhone).get();
-    if (existingClientDoc.exists) {
-      throw Exception(
-          'Ce numéro est déjà inscrit comme client. Un compte ne peut pas être à la fois chauffeur et client.');
-    }
-
-    final driver = Driver(
-      driverId: normalizedPhone,
-      phone: normalizedPhone,
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      status: 'pending',
-      firebaseUid: user.uid,
-      createdAt: DateTime.now(),
+    throw Exception(
+      'Aucun compte chauffeur pour ce numéro. Complétez l\'inscription via « Devenir chauffeur » '
+      '(permis, plaque, documents).',
     );
-    await _firestore
-        .collection('drivers')
-        .doc(normalizedPhone)
-        .set(driver.toFirestore());
-    return driver;
   }
 
   // ---------- Email / Mot de passe ----------
@@ -1145,19 +1117,20 @@ class FirebaseAuthService {
     final normalizedPhone = normalizePhone(phone);
     if (normalizedPhone.length != 8) throw Exception('Numéro invalide.');
     final pinHash = hashPin(pin);
-    final doc =
-        await _firestore.collection('clients').doc(normalizedPhone).get();
-    if (!doc.exists) throw Exception('Compte client introuvable.');
+    final doc = await _identity.findClientDoc(phone: normalizedPhone);
+    if (doc == null) {
+      throw Exception('Compte client introuvable pour ce numéro.');
+    }
     final data = doc.data()!;
     final storedHash = data['pinHash'] as String?;
     final oldPin = data['pin'] as String?;
     bool ok = storedHash == pinHash || (oldPin != null && oldPin == pin);
     if (!ok) throw Exception('Code PIN incorrect.');
-    await _firestore.collection('clients').doc(normalizedPhone).update({
-      'firebaseUid': user.uid,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    return Client.fromFirestore(doc);
+    await _identity.linkFirebaseUidToClientDoc(
+      ref: doc.reference,
+      firebaseUid: user.uid,
+    );
+    return Client.fromFirestore(await doc.reference.get());
   }
 
   /// Lie l'utilisateur Firebase courant à un compte chauffeur (téléphone uniquement, pas de PIN côté driver).
@@ -1166,19 +1139,15 @@ class FirebaseAuthService {
     if (user == null) throw Exception('Aucun utilisateur connecté.');
     final normalizedPhone = normalizePhone(phone);
     if (normalizedPhone.length != 8) throw Exception('Numéro invalide.');
-    final snap = await _firestore
-        .collection('drivers')
-        .where('phone', isEqualTo: normalizedPhone)
-        .limit(1)
-        .get();
-    if (snap.docs.isEmpty) throw Exception('Compte chauffeur introuvable.');
-    final driver = Driver.fromFirestore(snap.docs.first);
+    final doc = await _identity.findDriverDoc(phone: normalizedPhone);
+    if (doc == null) throw Exception('Compte chauffeur introuvable.');
+    final driver = Driver.fromFirestore(doc);
     if (driver.isBlocked) throw Exception('Ce compte est bloqué.');
-    await snap.docs.first.reference.update({
-      'firebaseUid': user.uid,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    return driver;
+    await _identity.linkFirebaseUidToDriverDoc(
+      ref: doc.reference,
+      firebaseUid: user.uid,
+    );
+    return Driver.fromFirestore(await doc.reference.get());
   }
 
   // ---------- MFA (SMS) ----------

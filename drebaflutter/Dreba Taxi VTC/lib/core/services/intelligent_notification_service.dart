@@ -4,6 +4,7 @@ import '../models/booking_model.dart';
 import 'driver_preferences_service.dart';
 import 'firestore_service.dart';
 import 'wallet_service.dart';
+import 'pricing_service.dart';
 
 /// Service pour les notifications intelligentes
 /// Ne notifie que si le chauffeur est disponible et correspond aux critères
@@ -13,7 +14,6 @@ class IntelligentNotificationService {
   final FirestoreService _firestoreService = FirestoreService();
   static const double _kMinBalanceToReceiveRequests =
       WalletService.minBalanceToOperateFCFA;
-  static const double _kCommissionPercentOnAccept = 20.0;
 
   /// Vérifie si un chauffeur doit recevoir une notification pour une demande
   Future<bool> shouldNotifyDriver({
@@ -72,7 +72,7 @@ class IntelligentNotificationService {
         final balance = await WalletService.getDriverBalance(driverId);
         final estimatedPrice = booking.estimatedPrice ?? 0.0;
         final computedCommission = estimatedPrice > 0
-            ? estimatedPrice * (_kCommissionPercentOnAccept / 100)
+            ? await PricingService.calculateCommission(estimatedPrice)
             : 0.0;
         final commissionThreshold = requiredCommission ?? computedCommission;
         final requiredBalance = commissionThreshold > _kMinBalanceToReceiveRequests

@@ -168,7 +168,23 @@ class PricingService {
   /// Calcule la commission sur un montant (pour compatibilité)
   static Future<double> calculateCommission(double ridePrice) async {
     final config = await getPricingConfig();
-    return ridePrice * (config.commissionPercent / 100);
+    return commissionOnAmountWithPercent(ridePrice, config.commissionPercent);
+  }
+
+  /// Pourcentage de commission depuis le cache (défaut 20 % si config non chargée).
+  static double get commissionPercentCached => _cachedConfig.commissionPercent;
+
+  /// Commission sur un montant avec le % courant (cache / défaut).
+  static double commissionOnAmountSync(double amount) {
+    return commissionOnAmountWithPercent(amount, commissionPercentCached);
+  }
+
+  static double commissionOnAmountWithPercent(
+    double amount,
+    double commissionPercent,
+  ) {
+    if (amount <= 0 || commissionPercent <= 0) return 0.0;
+    return amount * (commissionPercent / 100);
   }
 }
 

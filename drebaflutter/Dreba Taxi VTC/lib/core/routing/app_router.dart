@@ -5,6 +5,7 @@ import '../constants/app_animations.dart';
 import '../providers/session_provider.dart';
 import 'route_observer.dart';
 import '../services/session_service.dart';
+import '../services/account_identity_service.dart';
 import '../../features/welcome/presentation/pages/welcome_page.dart';
 import '../../features/onboarding/presentation/pages/onboarding_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
@@ -151,21 +152,54 @@ class AppRouter {
       if (state.matchedLocation == '/welcome') {
         final clientPhone = await SessionService.getClientPhoneE164();
         final driverId = await SessionService.getDriverId();
-        if (clientPhone != null || driverId != null) {
-          if (clientPhone != null) {
-            final clientId = await SessionService.getClientId();
+        final identity = AccountIdentityService();
+
+        if (clientPhone != null) {
+          final clientId = await SessionService.getClientId();
+          final client = await identity.resolveClientFromSession(
+            clientId: clientId,
+            phoneE164: clientPhone,
+          );
+          if (client == null) {
+            await SessionService.clearClientSession();
+          } else {
+            if (client.clientId != clientId) {
+              await SessionService.setClientSession(
+                phoneE164: clientPhone,
+                name: client.fullName,
+                clientId: client.clientId,
+              );
+            }
             final activeRoute = await _routeForActiveClientBooking(
               clientPhoneE164: clientPhone,
-              clientId: clientId,
+              clientId: client.clientId,
             );
             if (activeRoute != null) return activeRoute;
             return '/client-dashboard';
           }
-          if (driverId != null) {
-            final activeRoute = await _routeForActiveDriverBooking(driverId);
+        }
+
+        if (driverId != null) {
+          final driverPhone = await SessionService.getDriverPhoneE164();
+          final driver = await identity.resolveDriverFromSession(
+            driverId: driverId,
+            phoneE164: driverPhone,
+          );
+          if (driver == null) {
+            await SessionService.clearDriverSession();
+          } else {
+            if (driver.driverId != driverId) {
+              await SessionService.setDriverSession(
+                driverId: driver.driverId,
+                phoneE164: driverPhone ?? '+227${driver.phone}',
+                name: driver.fullName,
+                serviceType: driver.serviceType,
+              );
+            }
+            final activeRoute = await _routeForActiveDriverBooking(driver.driverId);
             if (activeRoute != null) return activeRoute;
+            return '/driver-dashboard';
           }
-          return '/driver-dashboard';
         }
       }
       // Garde-fou : profil incomplet → compléter avant d'accéder au dashboard
@@ -190,8 +224,11 @@ class AppRouter {
               client = await FirestoreService().getClient(phone8);
             }
             if (client != null &&
-                !ProfileCompletionHelper.isClientProfileComplete(client)) {
-              return '/client-profile-edit?required=1';
+                !ProfileCompletionHelper.isClientAccountReady(client)) {
+              if (!ProfileCompletionHelper.isClientProfileComplete(client)) {
+                return '/client-profile-edit?required=1';
+              }
+              return '/client-profile-edit?required=1&setupPassword=1';
             }
           } catch (_) {}
         }
@@ -205,8 +242,11 @@ class AppRouter {
           try {
             final driver = await FirestoreService().getDriver(driverId);
             if (driver != null &&
-                !ProfileCompletionHelper.isDriverProfileComplete(driver)) {
-              return '/driver-profile-edit?required=1';
+                !ProfileCompletionHelper.isDriverAccountReady(driver)) {
+              if (!ProfileCompletionHelper.isDriverProfileComplete(driver)) {
+                return '/driver-profile-edit?required=1';
+              }
+              return '/driver-profile-edit?required=1&setupPassword=1';
             }
           } catch (_) {}
         }
@@ -535,6 +575,7 @@ class AppRouter {
             state,
             ClientProfileEditPage(
               requiredCompletion: state.uri.queryParameters['required'] == '1',
+              setupPassword: state.uri.queryParameters['setupPassword'] == '1',
             )),
       ),
       GoRoute(
@@ -544,6 +585,7 @@ class AppRouter {
             state,
             DriverProfileEditPage(
               requiredCompletion: state.uri.queryParameters['required'] == '1',
+              setupPassword: state.uri.queryParameters['setupPassword'] == '1',
             )),
       ),
       GoRoute(

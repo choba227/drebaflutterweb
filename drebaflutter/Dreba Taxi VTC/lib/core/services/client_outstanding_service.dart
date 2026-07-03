@@ -151,4 +151,51 @@ class ClientOutstandingService {
       debugPrint('ClientOutstandingService settleAllPendingForClient: $e');
     }
   }
+
+  /// Réouvre les lignes soldées par une réservation (ex. annulation après prépaiement wallet).
+  static Future<void> reopenChargesSettledByBooking({
+    required String clientId,
+    required String settlementBookingId,
+  }) async {
+    if (clientId.isEmpty || settlementBookingId.isEmpty) return;
+    try {
+      final settled = await FirebaseFirestore.instance
+          .collection(_chargesCollection)
+          .where('clientId', isEqualTo: clientId)
+          .where('settlementBookingId', isEqualTo: settlementBookingId)
+          .where('status', isEqualTo: 'settled')
+          .get();
+      if (settled.docs.isEmpty) return;
+
+      var reopenedTotal = 0.0;
+      final batch = FirebaseFirestore.instance.batch();
+      for (final doc in settled.docs) {
+        reopenedTotal += (doc.data()['amount'] as num?)?.toDouble() ?? 0.0;
+        batch.update(doc.reference, {
+          'status': 'pending',
+          'settledAt': FieldValue.delete(),
+          'settlementBookingId': FieldValue.delete(),
+          'settlementInvoiceId': FieldValue.delete(),
+        });
+      }
+
+      final walletRef =
+          FirebaseFirestore.instance.collection(_walletsCollection).doc(clientId);
+      final walletSnap = await walletRef.get();
+      final current =
+          (walletSnap.data()?['outstandingAmount'] as num?)?.toDouble() ?? 0.0;
+      batch.set(
+        walletRef,
+        {
+          'outstandingAmount': current + reopenedTotal,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      await batch.commit();
+    } catch (e) {
+      debugPrint(
+          'ClientOutstandingService reopenChargesSettledByBooking: $e');
+    }
+  }
 }

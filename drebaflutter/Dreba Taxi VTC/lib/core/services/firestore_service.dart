@@ -15,9 +15,11 @@ import '../models/wallet_transaction_model.dart';
 import 'financial_security_service.dart';
 import '../models/ride_invoice_model.dart';
 import 'wallet_service.dart';
+import 'pricing_service.dart';
 import 'driver_account_guard_service.dart';
 import '../utils/locked_price_helper.dart';
 import 'driver_penalty_service.dart';
+import 'account_identity_service.dart';
 
 class FirestoreService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -171,6 +173,11 @@ class FirestoreService {
     if (cancelledBy == 'client' && clientId != null && clientId.isNotEmpty) {
       // Utiliser commissionDeductedAt comme proxy pour acceptedAt (ils sont synchrones)
       final acceptedAt = booking?.commissionDeductedAt;
+      final wasAcceptedByDriver = acceptedAt != null ||
+          (booking?.driverId != null && booking!.driverId!.isNotEmpty) ||
+          booking?.status == 'accepted' ||
+          booking?.status == 'in_progress';
+
       await WalletService.applyClientCancellationPenalty(
         clientId: clientId,
         bookingId: bookingId,
@@ -178,18 +185,29 @@ class FirestoreService {
         rideStatus: booking?.rideStatus,
       );
 
+      if (wasAcceptedByDriver) {
+        try {
+          await ClientAccountGuardService().recordCancellationAndCheckBlock(
+            clientId: clientId,
+            bookingId: bookingId,
+            cancelReason: cancelReason,
+            cancelReasonCustom: cancelReasonCustom,
+            rideStatus: booking?.rideStatus,
+            pickupAddress: booking?.pickupAddress,
+            destinationAddress: booking?.destinationAddress,
+          );
+        } catch (e) {
+          debugPrint('FirestoreService client cancellation guard: $e');
+        }
+      }
+
       try {
-        await ClientAccountGuardService().recordCancellationAndCheckBlock(
-          clientId: clientId,
+        await WalletService.refundPrepaidWalletIfNeeded(
+          booking: booking,
           bookingId: bookingId,
-          cancelReason: cancelReason,
-          cancelReasonCustom: cancelReasonCustom,
-          rideStatus: booking?.rideStatus,
-          pickupAddress: booking?.pickupAddress,
-          destinationAddress: booking?.destinationAddress,
         );
       } catch (e) {
-        debugPrint('FirestoreService client cancellation guard: $e');
+        debugPrint('FirestoreService wallet refund on cancel: $e');
       }
     }
 
@@ -542,6 +560,9 @@ class FirestoreService {
   }) async {
     await _ensureAuth();
 
+    final pricingConfig = await PricingService.getPricingConfig();
+    final commissionPercent = pricingConfig.commissionPercent;
+
     await _firestore.runTransaction((transaction) async {
       final bookingRef = _firestore.collection('bookings').doc(bookingId);
       final bookingSnap = await transaction.get(bookingRef);
@@ -561,8 +582,10 @@ class FirestoreService {
       }
 
       final ridePrice = booking.estimatedPrice ?? 0.0;
-      const commissionPercent = 20.0;
-      final commission = ridePrice * (commissionPercent / 100);
+      final commission = PricingService.commissionOnAmountWithPercent(
+        ridePrice,
+        commissionPercent,
+      );
       final driverEarnings = ridePrice - commission;
 
       if (commission > 0) {
@@ -750,9 +773,8 @@ class FirestoreService {
   Future<Driver?> getDriver(String driverId) async {
     await _ensureAuth();
     try {
-      final doc = await _firestore.collection('drivers').doc(driverId).get();
-      if (!doc.exists) return null;
-      return Driver.fromFirestore(doc);
+      final identity = AccountIdentityService();
+      return identity.findDriver(driverId: driverId, phone: driverId);
     } catch (e) {
       debugPrint('Erreur récupération chauffeur: $e');
       return null;
@@ -1509,9 +1531,8 @@ class FirestoreService {
   // Clients
   Future<Client?> getClient(String clientId) async {
     await _ensureAuth();
-    final doc = await _firestore.collection('clients').doc(clientId).get();
-    if (!doc.exists) return null;
-    return Client.fromFirestore(doc);
+    final identity = AccountIdentityService();
+    return identity.findClient(clientId: clientId, phone: clientId);
   }
 
   Stream<Client?> watchClient(String clientId) {

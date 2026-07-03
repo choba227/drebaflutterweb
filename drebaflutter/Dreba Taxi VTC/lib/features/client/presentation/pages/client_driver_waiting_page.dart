@@ -1198,6 +1198,12 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
+                      RidePhaseStatusBanner(
+                        rideStatus: 'driver_arrived',
+                        forDriver: false,
+                        compact: true,
+                      ),
+                      const SizedBox(height: 12),
                       Text(
                         'Chauffeur arrivé !',
                         style: GoogleFonts.poppins(

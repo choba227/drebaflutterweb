@@ -182,7 +182,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
   void _openAccountSettings() {
     HapticFeedbackHelper.light();
-    context.push('/settings');
+    context.push('/driver-profile-edit');
   }
 
   Future<void> _requestWithdraw(double maxAmount) async {

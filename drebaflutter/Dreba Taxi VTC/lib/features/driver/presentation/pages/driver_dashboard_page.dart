@@ -21,6 +21,7 @@ import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/driver_settings_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/utils/booking_estimate_helper.dart';
+import '../../../../core/utils/driver_booking_earnings_helper.dart';
 import '../../../../core/utils/distance_format_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/ride_label_helper.dart';
@@ -30,6 +31,7 @@ import '../../../../core/services/driver_scoring_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/widgets/background_location_disclosure_dialog.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
+import '../../../../core/widgets/driver_ride_amount_display.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/widgets/transaction_receipt_widget.dart';
@@ -824,10 +826,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     }
   }
 
-  String _rideModeLabel(String? mode) {
-    return 'Mode seul';
-  }
-
   String _paymentLabel(String? p) {
     if (p == null || p.isEmpty) return '—';
     switch (p.toLowerCase()) {
@@ -994,13 +992,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       stream: _firestore.watchDriverBookings(_driverId!),
       builder: (context, snapshot) {
         final bookings = snapshot.data ?? [];
-        final netRevenue = bookings
-            .where((b) => b.status == 'completed')
-            .fold<double>(0.0, (sum, b) {
-          final gross = b.estimatedPrice ?? 0.0;
-          final commission = b.commissionDeducted ?? 0.0;
-          return sum + (gross - commission);
-        });
+        final netRevenue = DriverBookingEarningsHelper.sumNetEarnings(
+          bookings.where((b) => b.status == 'completed'),
+        );
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -1024,6 +1018,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 ],
               ),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
                     child: Column(
@@ -1037,6 +1032,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             color: Colors.white.withOpacity(0.9),
                           ),
                         ),
+                        const SizedBox(height: 4),
                         Text(
                           '${numberFormat.format(netRevenue.round())} FCFA',
                           style: GoogleFonts.poppins(
@@ -1045,6 +1041,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             color: Colors.white,
                           ),
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           'Après commission Dréba',
                           style: GoogleFonts.poppins(
@@ -1055,7 +1052,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       ],
                     ),
                   ),
-                  Icon(Icons.chevron_right, color: Colors.white.withOpacity(0.9)),
+                  Icon(
+                    Icons.account_balance_wallet,
+                    size: 48,
+                    color: Colors.white.withOpacity(0.9),
+                  ),
                 ],
               ),
             ),
@@ -2266,14 +2267,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     // Calculer les statistiques
     final completed = bookings.where((b) => b.status == 'completed').toList();
     final cancelled = bookings.where((b) => b.status == 'cancelled').toList();
-    final totalEarnings = completed.fold<double>(
-      0.0,
-      (sum, b) {
-        final gross = b.estimatedPrice ?? 0.0;
-        final commission = b.commissionDeducted ?? 0.0;
-        return sum + (gross - commission);
-      },
-    );
+    final totalEarnings =
+        DriverBookingEarningsHelper.sumNetEarnings(completed);
     final avgEarnings =
         completed.isNotEmpty ? totalEarnings / completed.length : 0.0;
 
@@ -2404,13 +2399,21 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               if (completed.isNotEmpty) ...[
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Moyenne: ${avgEarnings.toStringAsFixed(0)} FCFA',
+                                  'Moyenne nette : ${avgEarnings.toStringAsFixed(0)} FCFA',
                                   style: GoogleFonts.poppins(
                                     fontSize: 12,
                                     color: Colors.white.withOpacity(0.8),
                                   ),
                                 ),
                               ],
+                              const SizedBox(height: 2),
+                              Text(
+                                'Après commission Dréba',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11,
+                                  color: Colors.white.withOpacity(0.75),
+                                ),
+                              ),
                             ],
                           ),
                           Icon(
@@ -2629,6 +2632,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final isDark = theme.brightness == Brightness.dark;
     final isCompleted = booking.status == 'completed';
     final isCancelled = booking.status == 'cancelled';
+    final gross = DriverBookingEarningsHelper.grossFare(booking);
+    final net = DriverBookingEarningsHelper.netEarnings(booking);
     final cardColor = theme.cardTheme.color ?? theme.colorScheme.surface;
     final borderColor = isCancelled
         ? (isDark ? AppTheme.darkBorder : AppTheme.grey300)
@@ -2660,8 +2665,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // En-tête : statut + prix
+                // En-tête : statut + montants
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Column(
@@ -2712,25 +2718,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                   ),
                                 ),
                               ],
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.accentGold.withOpacity(0.12),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  _rideModeLabel(booking.rideMode),
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppTheme.accentGold,
-                                  ),
-                                ),
-                              ),
                             ],
                           ),
                           const SizedBox(height: 8),
@@ -2742,93 +2729,72 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               color: Theme.of(context).colorScheme.onSurface,
                             ),
                           ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _formatBookingDate(booking),
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              color: AppTheme.grey600,
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                    if (booking.estimatedPrice != null)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '${booking.estimatedPrice!.toStringAsFixed(0)} FCFA',
-                            style: GoogleFonts.poppins(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
-                              color: isCompleted
-                                  ? AppTheme.accentGold
-                                  : AppTheme.grey500,
-                            ),
-                          ),
-                          if (isCompleted && booking.commissionDeducted != null)
-                            Text(
-                              'Net: ${(booking.estimatedPrice! - booking.commissionDeducted!).toStringAsFixed(0)} F',
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                color: AppTheme.grey600,
-                              ),
-                            ),
-                        ],
+                    if (isCompleted && net != null)
+                      DriverRideAmountDisplay(
+                        netAmount: net,
+                        grossAmount: gross,
+                        muted: false,
+                      )
+                    else if (gross != null)
+                      DriverRideAmountDisplay(
+                        netAmount: null,
+                        grossAmount: gross,
+                        muted: true,
+                        netFontSize: 16,
                       ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                // Adresses
+                const SizedBox(height: 12),
+                // Itinéraire condensé
                 _buildRequestInfoRow(
                   Icons.trip_origin,
                   booking.pickupAddress,
-                  maxLines: 2,
+                  maxLines: 1,
                 ),
                 if (booking.destinationAddress != null) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   _buildRequestInfoRow(
                     Icons.location_on,
                     booking.destinationAddress!,
-                    maxLines: 2,
+                    maxLines: 1,
                   ),
                 ],
-                const SizedBox(height: 12),
-                // Infos supplémentaires
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (booking.clientName != null)
-                      _buildInfoChip(
-                        '👤 ${booking.clientName}',
-                        AppTheme.grey600,
-                      ),
-                    if (booking.paymentMethod != null)
-                      _buildInfoChip(
-                        '💳 ${_paymentLabel(booking.paymentMethod)}',
-                        AppTheme.grey600,
-                      ),
-                    if (booking.estimatedDistance != null)
-                      _buildInfoChip(
-                        '📏 ${booking.estimatedDistance!.toStringAsFixed(1)} km',
-                        AppTheme.grey600,
-                      ),
-                    if (booking.estimatedDuration != null)
-                      _buildInfoChip(
-                        '⏱ ${BookingEstimateHelper.formatDurationLabel(booking.estimatedDuration)}',
-                        AppTheme.grey600,
-                      ),
-                  ],
-                ),
-                // Date
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Icon(Icons.access_time, size: 14, color: AppTheme.grey500),
-                    const SizedBox(width: 6),
-                    Text(
-                      _formatBookingDate(booking),
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        color: AppTheme.grey600,
-                      ),
-                    ),
-                  ],
-                ),
+                if (booking.paymentMethod != null ||
+                    booking.estimatedDistance != null) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (booking.paymentMethod != null)
+                        _buildInfoChip(
+                          '💳 ${_paymentLabel(booking.paymentMethod)}',
+                          AppTheme.grey600,
+                        ),
+                      if (booking.estimatedDistance != null)
+                        _buildInfoChip(
+                          '📏 ${booking.estimatedDistance!.toStringAsFixed(1)} km',
+                          AppTheme.grey600,
+                        ),
+                      if (booking.estimatedDuration != null)
+                        _buildInfoChip(
+                          '⏱ ${BookingEstimateHelper.formatDurationLabel(booking.estimatedDuration)}',
+                          AppTheme.grey600,
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -3751,10 +3717,6 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
     }
   }
 
-  String _rideModeLabel(String? mode) {
-    return 'Mode seul';
-  }
-
   String _paymentLabel(String? p) {
     if (p == null || p.isEmpty) return '—';
     switch (p.toLowerCase()) {
@@ -3810,6 +3772,10 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final isCompleted = booking.status == 'completed';
     final isCancelled = booking.status == 'cancelled';
+    final gross = DriverBookingEarningsHelper.grossFare(booking);
+    final commission = DriverBookingEarningsHelper.commission(booking);
+    final net = DriverBookingEarningsHelper.netEarnings(booking);
+    final eventDate = booking.updatedAt ?? booking.createdAt;
 
     return Container(
       decoration: BoxDecoration(
@@ -3840,6 +3806,7 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                 children: [
                   // En-tête
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
                         child: Column(
@@ -3848,74 +3815,141 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                             Text(
                               RideLabelHelper.rideNameFromBooking(booking),
                               style: GoogleFonts.poppins(
-                                fontSize: 24,
+                                fontSize: 22,
                                 fontWeight: FontWeight.w700,
                                 color: theme.colorScheme.onSurface,
                               ),
                             ),
                             const SizedBox(height: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isCompleted
-                                    ? AppTheme.primaryGreen.withOpacity(0.15)
-                                    : AppTheme.errorRed.withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                isCompleted ? 'Terminée' : 'Annulée',
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isCompleted
+                                        ? AppTheme.primaryGreen.withOpacity(0.15)
+                                        : AppTheme.errorRed.withOpacity(0.15),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    isCompleted ? 'Terminée' : 'Annulée',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: isCompleted
+                                          ? AppTheme.primaryGreen
+                                          : AppTheme.errorRed,
+                                    ),
+                                  ),
+                                ),
+                                if (booking.serviceType != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.grey100,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      _serviceTypeLabel(booking.serviceType),
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppTheme.grey700,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (eventDate != null) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                _formatFullDate(eventDate),
                                 style: GoogleFonts.poppins(
                                   fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: isCompleted
-                                      ? AppTheme.primaryGreen
-                                      : AppTheme.errorRed,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (booking.estimatedPrice != null)
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              '${booking.estimatedPrice!.toStringAsFixed(0)} FCFA',
-                              style: GoogleFonts.poppins(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w700,
-                                color: isCompleted
-                                    ? AppTheme.accentGold
-                                    : AppTheme.grey500,
-                              ),
-                            ),
-                            if (isCompleted &&
-                                booking.commissionDeducted != null) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                'Commission: ${booking.commissionDeducted!.toStringAsFixed(0)} F',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
                                   color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                              Text(
-                                'Net: ${(booking.estimatedPrice! - booking.commissionDeducted!).toStringAsFixed(0)} F',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.primaryGreen,
                                 ),
                               ),
                             ],
                           ],
                         ),
+                      ),
                     ],
                   ),
+                  if (isCompleted && net != null && gross != null) ...[
+                    const SizedBox(height: 20),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            AppTheme.primaryGreen.withOpacity(0.12),
+                            AppTheme.accentGold.withOpacity(0.08),
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppTheme.primaryGreen.withOpacity(0.25),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Votre gain net',
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              color: AppTheme.grey700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${net.round()} FCFA',
+                            style: GoogleFonts.poppins(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primaryGreen,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          _buildEarningsBreakdownRow(
+                            context,
+                            'Montant course (client)',
+                            '${gross.round()} FCFA',
+                          ),
+                          const SizedBox(height: 6),
+                          _buildEarningsBreakdownRow(
+                            context,
+                            'Commission Dréba',
+                            '-${commission.round()} FCFA',
+                            valueColor: AppTheme.errorRed,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else if (gross != null) ...[
+                    const SizedBox(height: 16),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Course : ${gross.round()} FCFA',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   // Adresses
                   _buildDetailSection(
@@ -3939,25 +3973,12 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  // Informations de la course
+                  // Infos essentielles
                   _buildDetailSection(
                     context,
-                    'Informations',
+                    'Détails',
                     Icons.info_outline,
                     [
-                      if (booking.serviceType != null)
-                        _buildDetailRow(
-                          context,
-                          Icons.directions_car,
-                          'Type de service',
-                          _serviceTypeLabel(booking.serviceType),
-                        ),
-                      _buildDetailRow(
-                        context,
-                        Icons.people_alt_outlined,
-                        'Mode de course',
-                        _rideModeLabel(booking.rideMode),
-                      ),
                       if (booking.estimatedDistance != null)
                         _buildDetailRow(
                           context,
@@ -3969,7 +3990,7 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                         _buildDetailRow(
                           context,
                           Icons.timer,
-                          'Durée estimée',
+                          'Durée',
                           BookingEstimateHelper.formatDurationLabel(
                               booking.estimatedDuration),
                         ),
@@ -3977,117 +3998,25 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                         _buildDetailRow(
                           context,
                           Icons.payment,
-                          'Méthode de paiement',
+                          'Paiement',
                           _paymentLabel(booking.paymentMethod),
                         ),
-                      if (booking.paymentTiming != null)
+                      if (booking.clientName != null)
                         _buildDetailRow(
                           context,
-                          Icons.schedule,
-                          'Timing de paiement',
-                          booking.paymentTiming == 'now'
-                              ? 'Maintenant'
-                              : 'Après',
+                          Icons.person,
+                          'Client',
+                          booking.clientName!,
                         ),
                     ],
                   ),
-                  const SizedBox(height: 20),
-                  // Informations client
-                  if (booking.clientName != null || booking.clientPhone != null)
-                    _buildDetailSection(
-                      context,
-                      'Client',
-                      Icons.person_outline,
-                      [
-                        if (booking.clientName != null)
-                          _buildDetailRow(
-                            context,
-                            Icons.person,
-                            'Nom',
-                            booking.clientName!,
-                          ),
-                        if (booking.clientPhone != null)
-                          _buildDetailRow(
-                            context,
-                            Icons.phone,
-                            'Téléphone',
-                            booking.clientPhone!,
-                          ),
-                      ],
-                    ),
-                  if (booking.clientName != null || booking.clientPhone != null)
-                    const SizedBox(height: 20),
-                  // Informations passager (si différent du client)
-                  if (booking.passengerName != null ||
-                      booking.passengerPhone != null)
-                    _buildDetailSection(
-                      context,
-                      'Passager',
-                      Icons.people_outline,
-                      [
-                        if (booking.passengerName != null)
-                          _buildDetailRow(
-                            context,
-                            Icons.person,
-                            'Nom',
-                            booking.passengerName!,
-                          ),
-                        if (booking.passengerPhone != null)
-                          _buildDetailRow(
-                            context,
-                            Icons.phone,
-                            'Téléphone',
-                            booking.passengerPhone!,
-                          ),
-                      ],
-                    ),
-                  if (booking.passengerName != null ||
-                      booking.passengerPhone != null)
-                    const SizedBox(height: 20),
-                  // Dates
-                  _buildDetailSection(
-                    context,
-                    'Dates',
-                    Icons.calendar_today,
-                    [
-                      if (booking.createdAt != null)
-                        _buildDetailRow(
-                          context,
-                          Icons.add_circle_outline,
-                          'Créée le',
-                          _formatFullDate(booking.createdAt),
-                        ),
-                      if (booking.updatedAt != null)
-                        _buildDetailRow(
-                          context,
-                          Icons.update,
-                          'Modifiée le',
-                          _formatFullDate(booking.updatedAt),
-                        ),
-                      if (booking.scheduledDateTime != null)
-                        _buildDetailRow(
-                          context,
-                          Icons.schedule,
-                          'Programmée pour',
-                          _formatFullDate(booking.scheduledDateTime),
-                        ),
-                      if (isCancelled && booking.cancelledAt != null)
-                        _buildDetailRow(
-                          context,
-                          Icons.cancel,
-                          'Annulée le',
-                          _formatFullDate(booking.cancelledAt),
-                        ),
-                    ],
-                  ),
-                  // Raison d'annulation
                   if (isCancelled &&
                       (booking.cancelReason != null ||
                           booking.cancelReasonCustom != null)) ...[
                     const SizedBox(height: 20),
                     _buildDetailSection(
                       context,
-                      'Raison d\'annulation',
+                      'Annulation',
                       Icons.cancel_outlined,
                       [
                         if (booking.cancelReasonCustom != null)
@@ -4104,14 +4033,12 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                             'Raison',
                             booking.cancelReason!,
                           ),
-                        if (booking.cancelledBy != null)
+                        if (booking.cancelledAt != null)
                           _buildDetailRow(
                             context,
-                            Icons.person_off,
-                            'Annulée par',
-                            booking.cancelledBy == 'client'
-                                ? 'Client'
-                                : 'Chauffeur',
+                            Icons.calendar_today,
+                            'Date',
+                            _formatFullDate(booking.cancelledAt),
                           ),
                       ],
                     ),
@@ -4122,6 +4049,34 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildEarningsBreakdownRow(
+    BuildContext context,
+    String label,
+    String value, {
+    Color? valueColor,
+  }) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.poppins(
+            fontSize: 13,
+            color: AppTheme.grey600,
+          ),
+        ),
+        Text(
+          value,
+          style: GoogleFonts.poppins(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: valueColor ?? Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+      ],
     );
   }
 

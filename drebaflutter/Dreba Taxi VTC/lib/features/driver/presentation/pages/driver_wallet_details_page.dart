@@ -15,6 +15,7 @@ import '../../../../core/services/payment_confirmation_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/ride_label_helper.dart';
+import '../../../../core/widgets/driver_ride_amount_display.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 
 /// Page des détails du portefeuille chauffeur : recettes après commission,
@@ -1514,6 +1515,7 @@ class _DriverWalletDetailsPageState extends State<DriverWalletDetailsPage> {
       }
     }
     final earnings = inv.driverEarnings + (inv.tipAmount ?? 0);
+    final gross = inv.finalPrice;
     final paymentSource = _paymentSourceLabel(inv.paymentMethod);
 
     return Card(
@@ -1572,42 +1574,30 @@ class _DriverWalletDetailsPageState extends State<DriverWalletDetailsPage> {
                         color: tertiaryColor,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _rideModeLabel(inv.rideMode),
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.accentGold,
+                    if (inv.tipAmount != null && inv.tipAmount! > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Dont pourboire ${_numberFormat.format(inv.tipAmount!.round())} FCFA',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.accentGold,
+                          ),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    '+${_numberFormat.format(earnings.round())} FCFA',
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.primaryGreen,
-                    ),
+                  DriverRideAmountDisplay(
+                    netAmount: earnings,
+                    grossAmount: gross,
+                    showPlusPrefix: true,
+                    netFontSize: 18,
                   ),
-                  if (inv.tipAmount != null && inv.tipAmount! > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        'Dont pourboire ${_numberFormat.format(inv.tipAmount!.round())} FCFA',
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.accentGold,
-                        ),
-                      ),
-                    ),
-                  // Paiement en attente de confirmation chauffeur (espèces / NITA / AMANA)
                   if (inv.paymentStatus == 'pending' &&
                       (inv.paymentMethod?.toLowerCase() == 'nita' ||
                           inv.paymentMethod?.toLowerCase() == 'amana' ||

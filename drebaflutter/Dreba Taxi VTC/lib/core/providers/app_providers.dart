@@ -61,18 +61,3 @@ final minimizedBookingBubbleProvider =
     NotifierProvider<MinimizedBookingBubbleNotifier, MinimizedBookingData?>(
   MinimizedBookingBubbleNotifier.new,
 );
-
-/// Bulle chauffeur : course active en cours (redirige vers driver-active-ride).
-class DriverActiveRideBubbleNotifier extends Notifier<String?> {
-  @override
-  String? build() => null;
-
-  void set(String? bookingId) {
-    state = bookingId;
-  }
-}
-
-final driverActiveRideBubbleProvider =
-    NotifierProvider<DriverActiveRideBubbleNotifier, String?>(
-  DriverActiveRideBubbleNotifier.new,
-);

@@ -35,6 +35,7 @@ import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/widgets/transaction_receipt_widget.dart';
 import '../../../../core/utils/booking_route_guard.dart';
+import '../widgets/driver_ride_invoices_section.dart';
 import '../widgets/driver_pending_request_map_sheet.dart';
 import '../widgets/driver_withdraw_request_dialog.dart';
 import '../widgets/driver_post_approval_onboarding.dart';
@@ -1050,7 +1051,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             onPressed: () => _showNotifications(context),
           ),
           IconButton(
-            tooltip: 'Paramètres du compte',
+            tooltip: 'Mon profil',
             onPressed: _openAccountSettings,
             icon: CircleAvatar(
               radius: 18,
@@ -3555,6 +3556,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   ),
                 ),
               ),
+            const SizedBox(height: 24),
+            if (_driverId != null)
+              DriverRideInvoicesSection(driverId: _driverId!),
             const SizedBox(height: 24),
           ],
         );

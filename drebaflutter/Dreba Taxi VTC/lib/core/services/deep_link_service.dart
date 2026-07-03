@@ -46,7 +46,7 @@ class DeepLinkService {
             AppRouter.router.go('/welcome');
           }
         } else if (type == 'transaction') {
-          AppRouter.router.go('/driver-wallet-details');
+          AppRouter.router.go('/driver-dashboard?tab=2&financesSegment=1');
         } else {
           AppRouter.router.go('/client-recharge');
         }

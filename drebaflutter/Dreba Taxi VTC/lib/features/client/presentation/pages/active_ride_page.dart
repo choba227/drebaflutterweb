@@ -3144,28 +3144,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     );
   }
 
-  Widget _buildInvoiceRow(String label, String value, {bool isTotal = false}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: GoogleFonts.poppins(
-            fontSize: isTotal ? 16 : 14,
-            fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-        Text(
-          value,
-          style: GoogleFonts.poppins(
-            fontSize: isTotal ? 18 : 14,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.primaryOrange,
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 /// Bouton pill moderne pour actions secondaires (ex. Masquer).

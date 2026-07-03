@@ -43,7 +43,6 @@ import '../../features/client/presentation/pages/client_recharge_page.dart';
 import '../../features/client/presentation/pages/client_wallet_flux_page.dart';
 import '../../features/client/presentation/pages/client_referral_page.dart';
 import '../../features/driver/presentation/pages/driver_settings_page.dart';
-import '../../features/driver/presentation/pages/driver_wallet_details_page.dart';
 import '../../features/driver/presentation/pages/driver_recharge_page.dart';
 import '../../features/driver/presentation/pages/driver_active_ride_page.dart';
 import '../../features/transport/presentation/pages/bus_company_booking_page.dart';
@@ -637,8 +636,8 @@ class AppRouter {
       GoRoute(
         path: '/driver-wallet-details',
         name: 'driver-wallet-details',
-        pageBuilder: (context, state) => AppRouter._pageWithTransition(
-            state, const DriverWalletDetailsPage()),
+        redirect: (context, state) =>
+            '/driver-dashboard?tab=2&financesSegment=1',
       ),
       GoRoute(
         path: '/driver-recharge',

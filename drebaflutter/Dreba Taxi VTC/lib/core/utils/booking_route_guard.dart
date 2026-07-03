@@ -57,7 +57,7 @@ class BookingRouteGuard {
 
   static String? _redirectForDriverRide(Booking booking, String sessionDriverId) {
     if (booking.status == 'completed' || booking.status == 'cancelled') {
-      return '/driver-dashboard?tab=2';
+      return '/driver-dashboard?tab=3';
     }
     if (booking.status != 'accepted' && booking.status != 'in_progress') {
       return '/driver-dashboard?tab=1';

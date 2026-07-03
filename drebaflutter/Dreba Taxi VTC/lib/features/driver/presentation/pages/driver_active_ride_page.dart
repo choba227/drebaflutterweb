@@ -21,6 +21,7 @@ import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
+import '../../../../core/widgets/ride_phase_status_banner.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
@@ -699,24 +700,6 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   bool _isAtPickupPhase(String status) =>
       status == 'arrived' || status == 'driver_arrived';
 
-  String _getPhaseLabel() {
-    final status = _booking?.rideStatus ?? 'driver_approaching';
-    switch (status) {
-      case 'driver_approaching':
-        return 'Aller au point de départ';
-      case 'arrived':
-      case 'driver_arrived':
-        return 'Client pris en charge';
-      case 'departed':
-      case 'en_route':
-        return 'En route vers la destination';
-      case 'arrived_destination':
-        return 'Arrivé à destination';
-      default:
-        return 'Course en cours';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_booking == null) {
@@ -800,14 +783,6 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             tooltip: 'SOS',
             onPressed: _onSOS,
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: RideChatButton(
-              onTap: _openRideChat,
-              unreadCount: _chatUnreadCount,
-              compact: true,
-            ),
-          ),
           IconButton(
             icon: _isCancelling
                 ? SizedBox(
@@ -824,7 +799,10 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           ),
         ],
         title: Text(
-          _getPhaseLabel(),
+          RidePhaseStatusBanner.phaseLabel(
+            _booking?.rideStatus,
+            forDriver: true,
+          ),
           style: GoogleFonts.poppins(
             fontSize: ResponsiveHelper.subtitleFontSize(context) + 2,
             fontWeight: FontWeight.w600,
@@ -837,7 +815,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           const ConnectivityBanner(),
           if (_booking?.clientName != null || _booking?.clientPhone != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
               child: RideContactCard(
                 name: _clientDetails != null
                     ? _clientDetails!.fullName
@@ -847,10 +825,29 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                 subtitle: _booking?.clientPhone?.trim().isNotEmpty == true
                     ? 'Client DREBA'
                     : null,
-                phone: _booking?.clientPhone,
                 avatarUrl: _clientDetails?.profilePhotoUrl,
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+            child: RidePhaseStatusBanner(
+              rideStatus: status,
+              forDriver: true,
+              compact: true,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: RideChatButton(
+                onTap: _openRideChat,
+                unreadCount: _chatUnreadCount,
+                compact: false,
+                label: 'Message au client',
+              ),
+            ),
+          ),
           Expanded(
             child: RepaintBoundary(
               child: ValueListenableBuilder<Position?>(

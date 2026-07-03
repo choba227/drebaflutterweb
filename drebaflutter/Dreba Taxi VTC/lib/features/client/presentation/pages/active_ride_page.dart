@@ -40,6 +40,8 @@ import '../../../../core/services/payment_service.dart';
 import '../../../../core/services/driver_scoring_service.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/ride_contact_card.dart';
+import '../../../../core/widgets/ride_phase_status_banner.dart';
+import '../../../../core/widgets/client_booking_fare_display.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
@@ -445,22 +447,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     } catch (_) {}
   }
 
-  String _rideStatusLabel(String? status) {
-    switch (status ?? '') {
-      case 'driver_approaching':
-        return 'Chauffeur en approche';
-      case 'arrived':
-        return 'Chauffeur arrivé';
-      case 'departed':
-        return 'Départ';
-      case 'en_route':
-        return 'En route';
-      case 'arrived_destination':
-        return 'Arrivé à destination';
-      default:
-        return 'Course en cours';
-    }
-  }
+  String _rideStatusLabel(String? status) =>
+      RidePhaseStatusBanner.phaseLabel(status, forDriver: false);
 
   void _onSOS() async {
     final ok = await showDialog<bool>(
@@ -1948,11 +1936,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                             color: AppTheme.primaryOrange,
                             fontWeight: FontWeight.w500),
                       ),
-                    if (_booking?.estimatedPrice != null)
-                      Text(
-                        '${_booking!.estimatedPrice!.toStringAsFixed(0)} FCFA',
-                        style: GoogleFonts.poppins(
-                            fontSize: 14, color: AppTheme.grey600),
+                    if (_booking != null)
+                      ClientBookingFareDisplay(
+                        booking: _booking!,
+                        mainFontSize: 14,
                       ),
                   ],
                 ),

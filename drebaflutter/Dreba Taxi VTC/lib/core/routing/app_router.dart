@@ -436,12 +436,15 @@ class AppRouter {
         pageBuilder: (context, state) {
           final tab =
               int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
+          final financesSegment = int.tryParse(
+                state.uri.queryParameters['financesSegment'] ?? '',
+              ) ??
+              DriverDashboardPage.financesSegmentFromLegacyTab(tab);
           return AppRouter._pageWithTransition(
             state,
             DriverDashboardPage(
               initialTabIndex: DriverDashboardPage.normalizeTabIndex(tab),
-              initialFinancesSegment:
-                  DriverDashboardPage.financesSegmentFromLegacyTab(tab),
+              initialFinancesSegment: financesSegment.clamp(0, 1),
             ),
           );
         },

@@ -1,0 +1,148 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+import '../theme/app_theme.dart';
+import '../utils/responsive_helper.dart';
+
+/// Bandeau de phase course unifié client / chauffeur.
+class RidePhaseStatusBanner extends StatelessWidget {
+  const RidePhaseStatusBanner({
+    super.key,
+    required this.rideStatus,
+    this.forDriver = false,
+    this.etaMinutes,
+    this.distanceLabel,
+    this.compact = false,
+  });
+
+  final String? rideStatus;
+  final bool forDriver;
+  final int? etaMinutes;
+  final String? distanceLabel;
+  final bool compact;
+
+  static String phaseLabel(String? status, {bool forDriver = false}) {
+    switch (status ?? '') {
+      case 'driver_approaching':
+        return forDriver
+            ? 'Aller au point de départ'
+            : 'Chauffeur en approche';
+      case 'arrived':
+      case 'driver_arrived':
+        return forDriver ? 'Arrivé au pickup' : 'Chauffeur arrivé';
+      case 'departed':
+        return forDriver ? 'Départ enregistré' : 'Départ';
+      case 'en_route':
+        return forDriver
+            ? 'En route vers la destination'
+            : 'En route vers la destination';
+      case 'arrived_destination':
+        return forDriver ? 'Arrivé à destination' : 'Arrivé à destination';
+      default:
+        return 'Course en cours';
+    }
+  }
+
+  static IconData phaseIcon(String? status) {
+    switch (status ?? '') {
+      case 'driver_approaching':
+        return Icons.navigation_rounded;
+      case 'arrived':
+      case 'driver_arrived':
+        return Icons.person_pin_circle_rounded;
+      case 'departed':
+      case 'en_route':
+        return Icons.route_rounded;
+      case 'arrived_destination':
+        return Icons.flag_rounded;
+      default:
+        return Icons.local_taxi_rounded;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final hp = ResponsiveHelper.horizontalPadding(context);
+    final br = ResponsiveHelper.borderRadius(context);
+    final label = phaseLabel(rideStatus, forDriver: forDriver);
+    final icon = phaseIcon(rideStatus);
+    final subtitle = _buildSubtitle();
+
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: compact ? 0 : hp),
+      padding: EdgeInsets.all(compact ? 12 : hp),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDark
+              ? [
+                  AppTheme.accentGold.withOpacity(0.22),
+                  AppTheme.primaryOrange.withOpacity(0.12),
+                ]
+              : [
+                  AppTheme.accentGold.withOpacity(0.14),
+                  AppTheme.accentYellow.withOpacity(0.08),
+                ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(br + (compact ? 4 : 8)),
+        border: Border.all(
+          color: AppTheme.accentGold.withOpacity(isDark ? 0.35 : 0.25),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: EdgeInsets.all(compact ? 10 : 14),
+            decoration: BoxDecoration(
+              color: AppTheme.accentGold.withOpacity(0.18),
+              borderRadius: BorderRadius.circular(br),
+            ),
+            child: Icon(icon, color: AppTheme.accentGold, size: compact ? 22 : 26),
+          ),
+          SizedBox(width: compact ? 12 : 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: GoogleFonts.poppins(
+                    fontSize: compact ? 14 : 16,
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: AppTheme.grey600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _buildSubtitle() {
+    final parts = <String>[];
+    if (etaMinutes != null && etaMinutes! > 0) {
+      parts.add('~$etaMinutes min');
+    }
+    if (distanceLabel != null && distanceLabel!.isNotEmpty) {
+      parts.add(distanceLabel!);
+    }
+    if (parts.isEmpty) return null;
+    return parts.join(' · ');
+  }
+}

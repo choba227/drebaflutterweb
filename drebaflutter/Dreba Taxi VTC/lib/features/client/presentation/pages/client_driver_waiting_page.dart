@@ -27,6 +27,8 @@ import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
+import '../../../../core/widgets/client_booking_fare_display.dart';
+import '../../../../core/widgets/ride_phase_status_banner.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 /// Nouvelle page d'attente chauffeur (pré-pickup) :
 /// - suivi live de la position chauffeur vers le pickup
@@ -798,7 +800,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   Widget _buildDriverWaitingRefonte({
     required Booking booking,
     required bool isDark,
-    required String fare,
     required String ratingText,
   }) {
     final etaLabel = _effectiveEtaMinutes != null
@@ -912,6 +913,13 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
+                      RidePhaseStatusBanner(
+                        rideStatus: booking.rideStatus ?? 'driver_approaching',
+                        forDriver: false,
+                        etaMinutes: _effectiveEtaMinutes,
+                        compact: true,
+                      ),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
@@ -1058,13 +1066,9 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                               color: secondaryColor,
                             ),
                           ),
-                          Text(
-                            '$fare FCFA',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Theme.of(context).colorScheme.onSurface,
-                            ),
+                          ClientBookingFareDisplay(
+                            booking: booking,
+                            mainFontSize: 12,
                           ),
                         ],
                       ),
@@ -1113,7 +1117,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   Widget _buildDriverArrivedRefonte({
     required Booking booking,
     required bool isDark,
-    required String fare,
     required String ratingText,
   }) {
     final sheetBg = isDark ? AppTheme.darkSurface : Colors.white;
@@ -1339,14 +1342,10 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                               )
                             : const Text('Annuler la course'),
                       ),
-                      Text(
-                        '$fare FCFA',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          color: secondaryColor,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      ClientBookingFareDisplay(
+                        booking: booking,
+                        mainFontSize: 12,
+                        align: TextAlign.center,
                       ),
                     ],
                   ),
@@ -1396,7 +1395,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fare = booking.estimatedPrice?.toStringAsFixed(0) ?? '--';
     final ratingText =
         _driverRating != null ? _driverRating!.toStringAsFixed(1) : '--';
 
@@ -1405,17 +1403,20 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
         return _buildDriverArrivedRefonte(
           booking: booking,
           isDark: isDark,
-          fare: fare,
           ratingText: ratingText,
         );
       }
       return _buildDriverWaitingRefonte(
         booking: booking,
         isDark: isDark,
-        fare: fare,
         ratingText: ratingText,
       );
     }
+
+    final fareWidget = ClientBookingFareDisplay(
+      booking: booking,
+      mainFontSize: 16,
+    );
 
     return _wrapRideExitGuard(Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -1755,13 +1756,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 2),
-                                    Text(
-                                      '$fare FCFA',
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
+                                    fareWidget,
                                   ],
                                 ),
                               ),

@@ -204,7 +204,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         color: Theme.of(context).colorScheme.onSurfaceVariant),
                   onTap: () async {
                     if (_isDriver) {
-                      context.go('/driver-dashboard?tab=5');
+                      await context.push('/driver-profile-edit');
                     } else {
                       await context.push('/client-profile-edit');
                       if (mounted) _loadPreferences();

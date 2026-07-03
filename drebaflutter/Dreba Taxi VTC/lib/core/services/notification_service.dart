@@ -407,7 +407,7 @@ class NotificationService {
                 return;
               case 'driver_history':
               case 'history':
-                AppRouter.router.go('/driver-dashboard?tab=2');
+                AppRouter.router.go('/driver-dashboard?tab=3');
                 return;
             }
           }
@@ -464,7 +464,7 @@ class NotificationService {
               (bookingDriverId.isEmpty || bookingDriverId == driverId)) {
             AppRouter.router.go('/driver-active-ride/$bookingId');
           } else if (status == 'completed' || status == 'cancelled') {
-            AppRouter.router.go('/driver-dashboard?tab=2'); // Historique
+            AppRouter.router.go('/driver-dashboard?tab=3'); // Historique
           } else {
             AppRouter.router.go('/driver-dashboard?tab=1');
           }

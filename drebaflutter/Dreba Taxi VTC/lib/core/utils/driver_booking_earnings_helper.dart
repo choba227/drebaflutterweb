@@ -31,6 +31,24 @@ class DriverBookingEarningsHelper {
     return gross - commission(booking);
   }
 
+  /// Net estimé (demande en attente / avant clôture).
+  static double? estimatedNetEarnings(
+    Booking booking, {
+    double? commissionPercent,
+  }) {
+    final gross = grossFare(booking);
+    if (gross == null) return null;
+    if (booking.status == 'completed') {
+      return netEarnings(booking) ?? gross - commission(booking);
+    }
+    final pct = commissionPercent ?? PricingService.commissionPercentCached;
+    final comm = (booking.commissionDeducted != null &&
+            booking.commissionDeducted! > 0)
+        ? booking.commissionDeducted!
+        : PricingService.commissionOnAmountWithPercent(gross, pct);
+    return gross - comm;
+  }
+
   static double sumNetEarnings(Iterable<Booking> completedBookings) {
     return completedBookings.fold<double>(
       0.0,

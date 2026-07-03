@@ -1709,6 +1709,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final distance = _distanceToPickup(first);
         final distanceStr =
             distance != null ? DistanceFormatHelper.formatMeters(distance) : '';
+        final firstGross = DriverBookingEarningsHelper.grossFare(first);
+        final firstNet = DriverBookingEarningsHelper.estimatedNetEarnings(
+          first,
+          commissionPercent: _commissionPercentOnAccept,
+        );
+        final firstCommission = _requiredCommissionForBooking(first);
 
         final isDarkCard = Theme.of(context).brightness == Brightness.dark;
         return Container(
@@ -1815,36 +1821,45 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             maxLines: 2),
                         const SizedBox(height: 12),
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _buildInfoChip(
-                                '${first.estimatedPrice?.toStringAsFixed(0) ?? '—'} FCFA',
-                                AppTheme.accentGold),
-                            if (distanceStr.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              _buildInfoChip(distanceStr, AppTheme.grey600),
-                            ],
-                            if (_serviceTypeLabel(first.serviceType)
-                                .isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              _buildInfoChip(
-                                _serviceTypeLabel(first.serviceType),
-                                Theme.of(context).colorScheme.onSurface,
+                            Expanded(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (distanceStr.isNotEmpty)
+                                    _buildInfoChip(
+                                        distanceStr, AppTheme.grey600),
+                                  if (_serviceTypeLabel(first.serviceType)
+                                      .isNotEmpty)
+                                    _buildInfoChip(
+                                      _serviceTypeLabel(first.serviceType),
+                                      Theme.of(context).colorScheme.onSurface,
+                                    ),
+                                  if (first.paymentMethod != null)
+                                    _buildInfoChip(
+                                      '💳 ${_paymentLabel(first.paymentMethod)}',
+                                      AppTheme.grey600,
+                                    ),
+                                ],
                               ),
-                            ],
+                            ),
+                            if (firstNet != null)
+                              DriverRideAmountDisplay(
+                                netAmount: firstNet,
+                                grossAmount: firstGross,
+                                netFontSize: 20,
+                              ),
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Icon(Icons.account_balance_wallet,
-                                size: 16, color: AppTheme.grey500),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Commission requise: ${_requiredCommissionForBooking(first).toStringAsFixed(0)} FCFA',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 12, color: AppTheme.grey600),
-                            ),
-                          ],
+                        Text(
+                          'Commission prélevée à l\'acceptation : ${firstCommission.toStringAsFixed(0)} FCFA',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            color: AppTheme.grey600,
+                          ),
                         ),
                         const SizedBox(height: 16),
                         Row(
@@ -2212,6 +2227,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   Widget _pendingCard(Booking b) {
     final distance = _distanceToPickup(b);
     final requiredCommission = _requiredCommissionForBooking(b);
+    final gross = DriverBookingEarningsHelper.grossFare(b);
+    final net = DriverBookingEarningsHelper.estimatedNetEarnings(
+      b,
+      commissionPercent: _commissionPercentOnAccept,
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -2229,6 +2249,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
                   padding: const EdgeInsets.all(8),
@@ -2244,7 +2265,16 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (_serviceTypeLabel(b.serviceType).isNotEmpty)
+                      Text(
+                        RideLabelHelper.rideNameFromBooking(b),
+                        style: GoogleFonts.poppins(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                      if (_serviceTypeLabel(b.serviceType).isNotEmpty) ...[
+                        const SizedBox(height: 2),
                         Text(
                           _serviceTypeLabel(b.serviceType),
                           style: GoogleFonts.poppins(
@@ -2253,20 +2283,26 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             color: AppTheme.grey600,
                           ),
                         ),
-                      Text(
-                        '${b.estimatedPrice?.toStringAsFixed(0) ?? '—'} FCFA',
-                        style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.accentGold,
-                        ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
-                if (distance != null)
-                  _buildInfoChip(DistanceFormatHelper.formatMeters(distance),
-                      AppTheme.grey600),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (net != null)
+                      DriverRideAmountDisplay(
+                        netAmount: net,
+                        grossAmount: gross,
+                        netFontSize: 20,
+                      ),
+                    if (distance != null) ...[
+                      const SizedBox(height: 6),
+                      _buildInfoChip(DistanceFormatHelper.formatMeters(distance),
+                          AppTheme.grey600),
+                    ],
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -2291,17 +2327,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ),
             ],
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.account_balance_wallet,
-                    size: 16, color: AppTheme.grey500),
-                const SizedBox(width: 6),
-                Text(
-                  'Commission requise: ${requiredCommission.toStringAsFixed(0)} FCFA',
-                  style: GoogleFonts.poppins(
-                      fontSize: 12, color: AppTheme.grey600),
-                ),
-              ],
+            Text(
+              'Commission à l\'acceptation : ${requiredCommission.toStringAsFixed(0)} FCFA',
+              style: GoogleFonts.poppins(
+                fontSize: 11,
+                color: AppTheme.grey600,
+              ),
             ),
             const SizedBox(height: 14),
             Row(

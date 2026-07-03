@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:app_links/app_links.dart';
+import '../utils/booking_navigation_helper.dart';
 import '../routing/app_router.dart';
 import 'session_service.dart';
 
@@ -60,7 +61,9 @@ class DeepLinkService {
         if (driverId != null) {
           AppRouter.router.go('/driver-active-ride/$id');
         } else if (clientPhone != null) {
-          AppRouter.router.go('/active-ride/$id');
+          final route =
+              await BookingNavigationHelper.clientRouteForBookingId(id);
+          AppRouter.router.go(route);
         } else {
           AppRouter.router.go('/welcome');
         }

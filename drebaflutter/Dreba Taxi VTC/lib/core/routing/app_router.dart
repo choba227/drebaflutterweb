@@ -417,7 +417,9 @@ class AppRouter {
               int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
           return AppRouter._pageWithTransition(
             state,
-            ClientDashboardPage(initialTabIndex: tab.clamp(0, 5)),
+            ClientDashboardPage(
+              initialTabIndex: ClientDashboardPage.normalizeTabIndex(tab),
+            ),
           );
         },
       ),

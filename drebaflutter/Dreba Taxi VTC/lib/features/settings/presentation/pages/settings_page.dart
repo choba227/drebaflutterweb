@@ -30,7 +30,6 @@ class SettingsPage extends ConsumerStatefulWidget {
 }
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
-  final _authService = FirebaseAuthService();
   bool _emailNotifications = true;
   bool _smsNotifications = true;
   bool _pushNotifications = true;
@@ -214,21 +213,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
                 _buildListTile(
                   context,
-                  title: l10n.settingsChangePin,
-                  subtitle: l10n.settingsChangePinSubtitle,
+                  title: l10n.settingsChangePassword,
+                  subtitle: l10n.settingsChangePasswordSubtitle,
                   trailing: Icon(Icons.chevron_right,
                         color: Theme.of(context).colorScheme.onSurfaceVariant),
                   onTap: () => _showChangePasswordDialog(context),
                 ),
-                if (_authService.isEmailUser)
-                  _buildListTile(
-                    context,
-                    title: l10n.settingsChangePassword,
-                    subtitle: l10n.settingsChangePasswordSubtitle,
-                    trailing: Icon(Icons.chevron_right,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant),
-                    onTap: () => _showChangeFirebasePasswordDialog(context),
-                  ),
               ],
             ),
 
@@ -689,135 +679,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  Future<void> _showChangeFirebasePasswordDialog(BuildContext context) async {
-    final l10n = safeAppLocalizations(context);
-    final currentController = TextEditingController();
-    final newController = TextEditingController();
-    final confirmController = TextEditingController();
-    bool obscureCurrent = true;
-    bool obscureNew = true;
-    bool obscureConfirm = true;
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: Text(
-            l10n.changePasswordTitle,
-            style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l10n.changePasswordHint,
-                  style: GoogleFonts.poppins(fontSize: 14, color: AppTheme.grey600),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: currentController,
-                  obscureText: obscureCurrent,
-                  decoration: InputDecoration(
-                    labelText: l10n.currentPassword,
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      icon: Icon(obscureCurrent ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                      onPressed: () => setState(() => obscureCurrent = !obscureCurrent),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: newController,
-                  obscureText: obscureNew,
-                  decoration: InputDecoration(
-                    labelText: l10n.newPassword,
-                    prefixIcon: const Icon(Icons.lock),
-                    suffixIcon: IconButton(
-                      icon: Icon(obscureNew ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                      onPressed: () => setState(() => obscureNew = !obscureNew),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: confirmController,
-                  obscureText: obscureConfirm,
-                  decoration: InputDecoration(
-                    labelText: l10n.confirmPassword,
-                    prefixIcon: const Icon(Icons.lock),
-                    suffixIcon: IconButton(
-                      icon: Icon(obscureConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                      onPressed: () => setState(() => obscureConfirm = !obscureConfirm),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                currentController.dispose();
-                newController.dispose();
-                confirmController.dispose();
-                Navigator.pop(ctx);
-              },
-              child: Text(l10n.cancel),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final current = currentController.text;
-                final newPass = newController.text;
-                final confirm = confirmController.text;
-                if (newPass.length < 6) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(l10n.passwordMinLength)),
-                  );
-                  return;
-                }
-                if (newPass != confirm) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(l10n.passwordMismatch)),
-                  );
-                  return;
-                }
-                try {
-                  await _authService.changeFirebasePassword(
-                    currentPassword: current,
-                    newPassword: newPass,
-                  );
-                  currentController.dispose();
-                  newController.dispose();
-                  confirmController.dispose();
-                  Navigator.pop(ctx);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(l10n.passwordChangeSuccess),
-                        backgroundColor: AppTheme.primaryGreen,
-                      ),
-                    );
-                  }
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(e.toString().replaceFirst('Exception: ', '')),
-                        backgroundColor: AppTheme.errorRed,
-                      ),
-                    );
-                  }
-                }
-              },
-              child: Text(l10n.change),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _showChangePasswordDialog(BuildContext context) async {
     final l10n = safeAppLocalizations(context);
     final oldPinController = TextEditingController();
@@ -832,7 +693,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
           title: Text(
-            l10n.settingsChangePin,
+            l10n.settingsChangePassword,
             style: GoogleFonts.poppins(
               fontWeight: FontWeight.w700,
             ),
@@ -941,13 +802,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   );
                   return;
                 }
-
                 try {
                   final auth = FirebaseAuthService();
                   final identity = AccountIdentityService();
                   final bio = BiometricAuthService();
                   final oldHash = auth.hashPin(oldPin);
                   final newHash = auth.hashPin(newPin);
+
+                  if (auth.isEmailUser && newPin.length < 6) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(l10n.passwordMinLength),
+                        backgroundColor: AppTheme.errorRed,
+                      ),
+                    );
+                    return;
+                  }
 
                   if (_isDriver) {
                     final driverPhone = await SessionService.getDriverPhoneE164();
@@ -988,6 +858,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       'pinHash': newHash,
                       'updatedAt': FieldValue.serverTimestamp(),
                     });
+                    if (auth.isEmailUser) {
+                      await auth.changeFirebasePassword(
+                        currentPassword: oldPin,
+                        newPassword: newPin,
+                      );
+                    }
                     await bio.refreshDriverPasswordIfStored(
                       phone: auth.normalizePhone(driverPhone),
                       password: newPin,
@@ -1035,6 +911,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       'pinHash': newHash,
                       'updatedAt': FieldValue.serverTimestamp(),
                     });
+                    if (auth.isEmailUser) {
+                      await auth.changeFirebasePassword(
+                        currentPassword: oldPin,
+                        newPassword: newPin,
+                      );
+                    }
                     await bio.refreshClientPasswordIfStored(
                       phone: auth.normalizePhone(clientPhone),
                       password: newPin,
@@ -1048,7 +930,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text(l10n.pinChangeSuccess),
+                      content: Text(l10n.passwordChangeSuccess),
                       backgroundColor: AppTheme.accentGold,
                     ),
                   );

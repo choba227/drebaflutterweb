@@ -14,6 +14,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/utils/profile_completion_helper.dart';
+import '../../../../core/utils/profile_phone_link_helper.dart';
 import '../../../auth/presentation/widgets/profile_password_setup_card.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -350,25 +351,6 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
     setState(() => _isSaving = true);
 
     try {
-      String? newProfilePhotoUrl = _profilePhotoUrl;
-      String? newVehiclePhotoUrl = _vehiclePhotoUrl;
-
-      // Upload des photos si de nouvelles images ont été sélectionnées
-      if (_profileImage != null) {
-        newProfilePhotoUrl = await _storageService.uploadDriverProfilePhoto(
-          _driverId!,
-          _profileImage!,
-        );
-      }
-
-      if (_vehicleImage != null) {
-        newVehiclePhotoUrl = await _storageService.uploadDriverVehiclePhoto(
-          _driverId!,
-          _vehicleImage!,
-        );
-      }
-
-      // Mettre à jour Firestore (serviceType toujours valide)
       final serviceType = _selectedServiceType ?? 'simple';
       final updateData = <String, dynamic>{
         'firstName': firstName,
@@ -382,7 +364,50 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
       }
 
       if (phone != _driverId) {
-        updateData['phone'] = phone;
+        final existingDriver = await _firestoreService.getDriver(phone);
+        if (existingDriver != null && existingDriver.driverId != _driverId) {
+          final linkOutcome =
+              await ProfilePhoneLinkHelper.resolveDriverPhoneConflict(
+            context: context,
+            currentDriverId: _driverId!,
+            existingDriver: existingDriver,
+            phone8: phone,
+            onLinked: (linkedDriverId) async {
+              _driverId = linkedDriverId;
+              final refreshed = await _firestoreService.getDriver(linkedDriverId);
+              if (refreshed != null) {
+                _hasPassword =
+                    ProfileCompletionHelper.hasDriverPassword(refreshed);
+              }
+            },
+          );
+          if (linkOutcome == ProfilePhoneLinkOutcome.linked) {
+            updateData['phone'] = phone;
+          } else if (linkOutcome != ProfilePhoneLinkOutcome.notNeeded) {
+            return;
+          } else {
+            throw Exception('Ce numéro de téléphone est déjà utilisé');
+          }
+        } else {
+          updateData['phone'] = phone;
+        }
+      }
+
+      String? newProfilePhotoUrl = _profilePhotoUrl;
+      String? newVehiclePhotoUrl = _vehiclePhotoUrl;
+
+      if (_profileImage != null) {
+        newProfilePhotoUrl = await _storageService.uploadDriverProfilePhoto(
+          _driverId!,
+          _profileImage!,
+        );
+      }
+
+      if (_vehicleImage != null) {
+        newVehiclePhotoUrl = await _storageService.uploadDriverVehiclePhoto(
+          _driverId!,
+          _vehicleImage!,
+        );
       }
 
       if (license.isNotEmpty) {
@@ -444,7 +469,27 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
         updateData['pin'] = null;
       }
 
-      await _firestoreService.updateDriver(_driverId!, updateData);
+      final firebaseUser = FirebaseAuth.instance.currentUser;
+      final uid = firebaseUser?.uid;
+      var migrated = false;
+      if (uid != null && phone.length == 8 && phone != _driverId) {
+        final isOAuthPlaceholder = _driverId == uid;
+        if (isOAuthPlaceholder) {
+          final phoneTaken = await _firestoreService.getDriver(phone);
+          if (phoneTaken == null) {
+            _driverId = await _authService.finalizeOAuthDriverWithPhone(
+              currentDriverId: _driverId!,
+              phone8: phone,
+              profileFields: updateData,
+            );
+            migrated = true;
+          }
+        }
+      }
+
+      if (!migrated) {
+        await _firestoreService.updateDriver(_driverId!, updateData);
+      }
 
       // Mettre à jour la session
       await SessionService.setDriverSession(

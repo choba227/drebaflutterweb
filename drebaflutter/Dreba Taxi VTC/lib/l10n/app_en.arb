@@ -35,7 +35,7 @@
   "settingsEditProfileSubtitle": "Manage your personal information",
   "settingsChangePassword": "Change password",
   "settingsChangePin": "Change local password",
-  "settingsChangePasswordSubtitle": "Update your password (email account)",
+  "settingsChangePasswordSubtitle": "Update your Dreba password (phone, Google and email)",
   "settingsChangePinSubtitle": "Update your password (phone sign-in)",
   "settingsSectionSecurity": "Security",
   "settingsMfaTitle": "Two-factor authentication (SMS)",

@@ -936,7 +936,10 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         distanceToDest != null && distanceToDest <= _kNearDestinationMeters;
     final showArrivedAtDest =
         (status == 'en_route' || status == 'departed') && nearDestination;
-    final showTerminer = status == 'arrived_destination';
+    final bookingStatus = _booking?.status ?? '';
+    final showTerminer = status == 'arrived_destination' &&
+        bookingStatus != 'completed' &&
+        bookingStatus != 'completing';
 
     final surfaceColor = Theme.of(context).colorScheme.surface;
     return ConstrainedBox(

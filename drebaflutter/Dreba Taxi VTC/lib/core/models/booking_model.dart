@@ -34,7 +34,9 @@ class Booking {
   final Map<String, dynamic>? priceQuoteSnapshot;
   /// Prix final enregistré à la clôture de course (prioritaire pour parrainage / compta).
   final double? finalPrice;
+  /// Kilomètres (convention flux réservation).
   final double? estimatedDistance;
+  /// Minutes (convention flux réservation).
   final int? estimatedDuration;
   /// Multiplicateur offre/demande (> 1 = majoration appliquée au prix verrouillé).
   final double? surgeMultiplier;

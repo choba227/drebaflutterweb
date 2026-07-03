@@ -12,6 +12,42 @@ import '../config/google_maps_config.dart';
 import 'location_service.dart';
 
 class AddressSearchService {
+  /// Résout la meilleure correspondance Google pour une adresse tapée (sans sélection explicite).
+  static Future<AddressSuggestion?> resolveBestMatch(String query) async {
+    final clean = query.trim();
+    if (clean.length < 2) return null;
+    if (clean.toLowerCase() == 'ma position') return null;
+
+    final results = await searchAddresses(clean);
+    if (results.isEmpty) return null;
+
+    final normalizedQuery = _normalizeForSearch(clean);
+    AddressSuggestion? best;
+    var bestScore = -1;
+
+    for (final suggestion in results) {
+      final address = _normalizeForSearch(suggestion.address);
+      final street = _normalizeForSearch(suggestion.street);
+      var score = 0;
+      if (street == normalizedQuery || address == normalizedQuery) {
+        score = 200;
+      } else if (street.startsWith(normalizedQuery) ||
+          address.startsWith(normalizedQuery)) {
+        score = 150;
+      } else if (address.contains(normalizedQuery)) {
+        score = 100;
+      } else {
+        score = 50;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = suggestion;
+      }
+    }
+
+    return best ?? results.first;
+  }
+
   /// Recherche d'adresses hybride : Google Geocoding (prioritaire) + Nominatim + géocodage local
   static Future<List<AddressSuggestion>> searchAddresses(String query) async {
     if (query.trim().isEmpty || query.trim().length < 2) {

@@ -142,9 +142,30 @@ class RideCompletionService {
     final invoiceRef = firestore.collection(_invoicesCollection).doc();
     try {
       await firestore.runTransaction((tx) async {
+        final snap = await tx.get(bookingRef);
+        if (!snap.exists) {
+          transactionAbort = 'Réservation introuvable';
+          return;
+        }
+        final currentStatus = (snap.data()?['status'] ?? '').toString();
+        if (currentStatus == 'completed') {
+          transactionAbort = 'Course déjà terminée';
+          return;
+        }
+        if (currentStatus == 'completing') {
+          transactionAbort =
+              'Clôture déjà en cours. Patientez quelques secondes.';
+          return;
+        }
+        if (currentStatus != 'accepted' && currentStatus != 'in_progress') {
+          transactionAbort =
+              'Cette course ne peut pas être clôturée (statut: $currentStatus).';
+          return;
+        }
+
         tx.set(invoiceRef, _invoiceToMap(invoice));
 
-        tx.update(firestore.collection('bookings').doc(bookingId), {
+        tx.update(bookingRef, {
           'status': 'completed',
           'completedAt': FieldValue.serverTimestamp(),
           'rideStatus': 'arrived_destination',
@@ -169,7 +190,19 @@ class RideCompletionService {
           });
         }
       });
+    } catch (e) {
+      debugPrint('RideCompletionService transaction: $e');
+      return RideCompletionResult(
+        success: false,
+        error: 'Impossible de finaliser la course. Réessayez.',
+      );
+    }
 
+    if (transactionAbort != null) {
+      return RideCompletionResult(success: false, error: transactionAbort);
+    }
+
+    try {
       final paymentMethodNorm = effectivePaymentMethod;
       final driverId = booking.driverId;
       final driverEarningsNet = priceResult.driverEarnings + tip;

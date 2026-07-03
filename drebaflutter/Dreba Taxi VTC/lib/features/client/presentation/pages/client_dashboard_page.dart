@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/utils/booking_navigation_helper.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
@@ -20,7 +21,6 @@ import '../../../../core/services/client_scoring_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
-import 'favorites_page.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/routing/route_observer.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -37,6 +37,26 @@ class ClientDashboardPage extends StatefulWidget {
   const ClientDashboardPage({super.key, this.initialTabIndex = 0});
 
   final int initialTabIndex;
+
+  /// Compatibilité liens/notifications avec l'ancienne barre à 6 onglets.
+  static int normalizeTabIndex(int legacyTab) {
+    switch (legacyTab) {
+      case 0:
+        return 0; // Accueil
+      case 1:
+        return 0; // Favoris → accueil
+      case 2:
+        return 1; // Portefeuille
+      case 3:
+        return 2; // Historique
+      case 4:
+        return 2; // Objets perdus → historique
+      case 5:
+        return 3; // Profil
+      default:
+        return legacyTab.clamp(0, 3);
+    }
+  }
 
   @override
   State<ClientDashboardPage> createState() => _ClientDashboardPageState();
@@ -74,8 +94,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   @override
   void initState() {
     super.initState();
-    final index = widget.initialTabIndex.clamp(0, 5);
-    _tabController = TabController(length: 6, vsync: this, initialIndex: index);
+    final index = ClientDashboardPage.normalizeTabIndex(widget.initialTabIndex);
+    _tabController = TabController(length: 4, vsync: this, initialIndex: index);
     // Écouter les changements d'onglet pour forcer le rebuild de l'IndexedStack
     _tabController.addListener(() {
       if (mounted) {
@@ -155,9 +175,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
   bool _isOnRideFlowRoute() {
     final path = GoRouter.of(context).routerDelegate.state.uri.path;
-    return path.contains('/active-ride') ||
-        path.contains('/driver-selection') ||
-        path.contains('/reservation');
+    return BookingNavigationHelper.isClientRideFlowPath(path);
   }
 
   void _handleActiveBookingNavigation(List<Booking> bookings) {
@@ -205,7 +223,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       if (!mounted) return;
       if (_isOnRideFlowRoute()) return;
       if (status == 'accepted' || status == 'in_progress') {
-        context.push('/active-ride/$id');
+        final route = BookingNavigationHelper.clientRouteForBooking(booking);
+        if (route != null) context.push(route);
       } else {
         context.push('/driver-selection/$id');
       }
@@ -442,18 +461,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 child: ReservationUberFlowPage(
                   embeddedInDashboard: true,
                   onNotificationsPressed: () => _showNotifications(context),
+                  onFavoritesPressed: () => context.push('/favorites'),
                 ),
               ),
-              const RepaintBoundary(child: FavoritesPage(embeddedInTab: true)),
-              if (_tabController.index == 2) _buildWalletTab() else const SizedBox.shrink(),
+              if (_tabController.index == 1) _buildWalletTab() else const SizedBox.shrink(),
               _buildBookingsTab(bookings),
-              RepaintBoundary(
-                child: LostItemsPage(
-                  clientPhone: _clientPhoneE164,
-                  completedBookings:
-                      bookings.where((b) => b.status == 'completed').toList(),
-                ),
-              ),
               _buildSettingsTab(),
             ],
           ),
@@ -593,21 +605,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       Expanded(
                         child: _buildNavItem(
                           context,
-                          icon: Icons.favorite_outline,
-                          activeIcon: Icons.favorite,
-                          label: 'Favoris',
-                          isActive: currentIndex == 1,
-                          onTap: () => _onTabTap(1),
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildNavItem(
-                          context,
                           icon: Icons.account_balance_wallet_outlined,
                           activeIcon: Icons.account_balance_wallet,
                           label: 'Portefeuille',
-                          isActive: currentIndex == 2,
-                          onTap: () => _onTabTap(2),
+                          isActive: currentIndex == 1,
+                          onTap: () => _onTabTap(1),
                         ),
                       ),
                       Expanded(
@@ -616,18 +618,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           icon: Icons.receipt_long_outlined,
                           activeIcon: Icons.receipt_long,
                           label: 'Historique',
-                          isActive: currentIndex == 3,
-                          onTap: () => _onTabTap(3),
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildNavItem(
-                          context,
-                          icon: Icons.inventory_2_outlined,
-                          activeIcon: Icons.inventory_2,
-                          label: 'Objets',
-                          isActive: currentIndex == 4,
-                          onTap: () => _onTabTap(4),
+                          isActive: currentIndex == 2,
+                          onTap: () => _onTabTap(2),
                         ),
                       ),
                       Expanded(
@@ -636,8 +628,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           icon: Icons.person_outline,
                           activeIcon: Icons.person,
                           label: 'Profil',
-                          isActive: currentIndex == 5,
-                          onTap: () => _onTabTap(5),
+                          isActive: currentIndex == 3,
+                          onTap: () => _onTabTap(3),
                         ),
                       ),
                     ],
@@ -1350,7 +1342,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           Navigator.pop(ctx);
                           if (b.status == 'accepted' ||
                               b.status == 'in_progress') {
-                            context.push('/active-ride/${b.bookingId}');
+                            final route =
+                                BookingNavigationHelper.clientRouteForBooking(b);
+                            if (route != null) context.push(route);
                           } else if (b.status == 'pending') {
                             context.push('/driver-selection/${b.bookingId}');
                           } else {
@@ -1451,6 +1445,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       builder: (ctx) {
         final theme = Theme.of(ctx);
         final onSurface = theme.colorScheme.onSurface;
+        final isDark = theme.brightness == Brightness.dark;
         return Container(
           decoration: BoxDecoration(
             color: theme.colorScheme.surface,
@@ -1477,6 +1472,28 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   },
                 ),
                 ListTile(
+                  leading: Icon(Icons.favorite, color: AppTheme.primaryGreen),
+                  title: Text(
+                    'Mes favoris',
+                    style: GoogleFonts.poppins(
+                      color: onSurface,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Lieux enregistrés et suggestions intelligentes',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: isDark ? AppTheme.darkTextSecondary : AppTheme.grey600,
+                    ),
+                  ),
+                  onTap: () {
+                    HapticFeedbackHelper.selection();
+                    Navigator.pop(ctx);
+                    context.push('/favorites');
+                  },
+                ),
+                ListTile(
                   leading: Icon(Icons.grid_view_outlined, color: onSurface),
                   title: Text(
                     'Services',
@@ -1489,21 +1506,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     HapticFeedbackHelper.selection();
                     Navigator.pop(ctx);
                     context.push('/services');
-                  },
-                ),
-                ListTile(
-                  leading: Icon(Icons.star_outline_rounded, color: onSurface),
-                  title: Text(
-                    'Mes favoris',
-                    style: GoogleFonts.poppins(
-                      color: onSurface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () {
-                    HapticFeedbackHelper.selection();
-                    Navigator.pop(ctx);
-                    context.push('/favorites');
                   },
                 ),
                 ListTile(
@@ -1646,7 +1648,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                                 if (booking != null) {
                                   if (booking.status == 'accepted' ||
                                       booking.status == 'in_progress') {
-                                    context.push('/active-ride/$bookingId');
+                                    final route = BookingNavigationHelper
+                                        .clientRouteForBooking(booking);
+                                    if (route != null) context.push(route);
                                   } else {
                                     _onTabTap(0);
                                   }
@@ -1869,11 +1873,16 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   ),
                   if (activeBooking.bookingId != null) ...[
                     ElevatedButton.icon(
-                      onPressed: () => isPending
-                          ? context.push(
-                              '/driver-selection/${activeBooking.bookingId}')
-                          : context
-                              .push('/active-ride/${activeBooking.bookingId}'),
+                      onPressed: () {
+                        if (isPending) {
+                          context.push(
+                              '/driver-selection/${activeBooking.bookingId}');
+                          return;
+                        }
+                        final route = BookingNavigationHelper
+                            .clientRouteForBooking(activeBooking);
+                        if (route != null) context.push(route);
+                      },
                       icon: Icon(
                         isPending ? Icons.hourglass_empty : Icons.map,
                         size: ResponsiveHelper.iconSize(context,
@@ -1997,14 +2006,28 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   const SizedBox(height: 16),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'Historique',
-                    style: GoogleFonts.poppins(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: Theme.of(context).colorScheme.onSurface,
-                      letterSpacing: -0.5,
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Historique',
+                          style: GoogleFonts.poppins(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            color: Theme.of(context).colorScheme.onSurface,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => LostItemsPage.showReportSheet(context),
+                        icon: const Icon(Icons.inventory_2_outlined, size: 20),
+                        label: const Text('Objet perdu'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppTheme.primaryOrange,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 _buildBookingFilters(),

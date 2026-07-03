@@ -28,6 +28,8 @@ import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
+import '../../../../core/services/frequent_places_service.dart';
+import '../../../client/presentation/widgets/frequent_place_suggestion_banner.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
 /// Flux de réservation style Uber :
@@ -44,6 +46,9 @@ class ReservationUberFlowPage extends StatefulWidget {
   /// Appelé au clic sur la cloche (notifications) dans l'AppBar quand embedded.
   final VoidCallback? onNotificationsPressed;
 
+  /// Appelé au clic sur favoris dans l'AppBar quand embedded.
+  final VoidCallback? onFavoritesPressed;
+
   /// Appelé au clic sur déconnexion dans l'AppBar quand embedded.
   final VoidCallback? onLogoutPressed;
 
@@ -54,6 +59,7 @@ class ReservationUberFlowPage extends StatefulWidget {
     this.embeddedInDashboard = false,
     this.initialPickup,
     this.onNotificationsPressed,
+    this.onFavoritesPressed,
     this.onLogoutPressed,
   });
 
@@ -109,6 +115,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   /// True quand le départ vient du GPS (Ma position). Permet le raffinement automatique.
   bool _pickupFromMyPosition = false;
+  /// Coordonnées figées après sélection dans la recherche (évite écrasement carte).
+  bool _pickupCoordsLocked = false;
+  bool _destinationCoordsLocked = false;
   double? _lastPickupAccuracy;
   Timer? _pickupRefinementTimer;
   static const int _maxPickupRefinements = 4;
@@ -272,6 +281,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _clientName = name ?? '';
         if (_pickupLocation == null) {
           _pickupFromMyPosition = true;
+          _pickupCoordsLocked = false;
           _pickupLocation = pickup;
           if (_pickupAddress.isEmpty) {
             _pickupAddress = 'Ma position';
@@ -453,7 +463,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             _destinationAddress = address;
             _destinationController.text = address;
           }
-          _destinationLocation = _centerDestination;
+          if (!_destinationCoordsLocked) {
+            _destinationLocation = _centerDestination;
+          }
           _isLoadingAddress = false;
         });
         _scheduleRoutePolyline();
@@ -474,7 +486,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             _destinationAddress = 'Adresse non trouvée';
             _destinationController.text = _destinationAddress;
           }
-          _destinationLocation = _centerDestination;
+          if (!_destinationCoordsLocked) {
+            _destinationLocation = _centerDestination;
+          }
           _isLoadingAddress = false;
         });
         _scheduleRoutePolyline();
@@ -566,6 +580,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _geocodeDebounce?.cancel();
     setState(() {
       _centerDestination = _sanitizeCenter(position);
+      _destinationCoordsLocked = false;
       _destinationLocation = _centerDestination;
       _destinationSuggestions = [];
       _showDestinationSuggestions = false;
@@ -590,9 +605,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   void _onCameraIdle() {
     if (_lastCameraTarget == null) return;
     if (!MapBounds.containsPosition(_lastCameraTarget!)) return;
+    if (_destinationCoordsLocked || _pickupFocusNode.hasFocus) return;
     _geocodeDebounce?.cancel();
     _geocodeDebounce = Timer(const Duration(milliseconds: 120), () async {
       if (!mounted || _lastCameraTarget == null) return;
+      if (_destinationCoordsLocked || _pickupFocusNode.hasFocus) return;
       final target = _lastCameraTarget!;
       setState(() {
         _centerDestination = target;
@@ -732,6 +749,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _destinationAddress = s.address;
       _destinationController.text = s.address;
       _destinationLocation = LatLng(s.latitude, s.longitude);
+      _destinationCoordsLocked = true;
       _centerDestination = _sanitizeCenter(_destinationLocation!);
       _destinationSuggestions = [];
       _showDestinationSuggestions = false;
@@ -751,17 +769,19 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     FocusScope.of(context).unfocus();
     setState(() => _isLoadingAddress = true);
     try {
-      final pos = await LocationService.getCoordinatesFromAddress(
-          '$txt, Niamey, Niger');
-      if (pos != null &&
+      final match = await AddressSearchService.resolveBestMatch(txt);
+      if (match != null &&
           mounted &&
-          MapBounds.containsPosition(LatLng(pos.latitude, pos.longitude))) {
-        final point = LatLng(pos.latitude, pos.longitude);
+          MapBounds.containsPosition(
+              LatLng(match.latitude, match.longitude))) {
+        final point = LatLng(match.latitude, match.longitude);
         HapticFeedbackHelper.light();
         setState(() {
           _destinationLocation = point;
+          _destinationCoordsLocked = true;
           _centerDestination = _sanitizeCenter(point);
-          _destinationAddress = txt;
+          _destinationAddress = match.address;
+          _destinationController.text = match.address;
           _destinationSuggestions = [];
           _showDestinationSuggestions = false;
           _isLoadingAddress = false;
@@ -785,6 +805,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _pickupAddress = s.address;
       _pickupController.text = s.address;
       _pickupLocation = LatLng(s.latitude, s.longitude);
+      _pickupCoordsLocked = true;
       _pickupSuggestions = [];
       _showPickupSuggestions = false;
     });
@@ -922,6 +943,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       setState(() {
         _isMyLocationLayerEnabled = true;
         _pickupFromMyPosition = true;
+        _pickupCoordsLocked = false;
         _pickupLocation = latLng;
         _pickupAddress = addr;
         _pickupController.text = addr;
@@ -944,7 +966,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Future<void> _goToStep2() async {
-    await _resolveTypedAddressesBeforeStep2();
+    await _syncAddressCoordinatesForPricing();
     if (!mounted) return;
 
     if (_pickupLocation == null) {
@@ -988,78 +1010,83 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
-  /// Résout automatiquement les adresses tapées avant de passer à l'étape 2.
-  /// Cela évite les blocages quand l'utilisateur a saisi un texte sans valider
-  /// explicitement une suggestion.
-  Future<void> _resolveTypedAddressesBeforeStep2() async {
+  /// Synchronise départ/destination avec la recherche Google avant estimation.
+  /// Résout aussi quand le texte a changé sans re-sélectionner une suggestion.
+  Future<void> _syncAddressCoordinatesForPricing() async {
     final pickupText = _pickupController.text.trim();
     final destinationText = _destinationController.text.trim();
-    final shouldResolvePickup =
-        _pickupLocation == null && pickupText.length >= 2;
-    final shouldResolveDestination =
-        _destinationLocation == null && destinationText.length >= 2;
 
-    if (!shouldResolvePickup && !shouldResolveDestination) return;
+    final pickupNeedsResolve = pickupText.length >= 2 &&
+        (pickupText.toLowerCase() != 'ma position') &&
+        (_pickupLocation == null ||
+            pickupText != _pickupAddress.trim() ||
+            !_pickupCoordsLocked);
+
+    final destinationNeedsResolve = destinationText.length >= 2 &&
+        (_destinationLocation == null ||
+            destinationText != _destinationAddress.trim() ||
+            !_destinationCoordsLocked);
+
+    if (!pickupNeedsResolve && !destinationNeedsResolve) return;
     if (_isLoadingAddress) return;
     if (!mounted) return;
 
     setState(() => _isLoadingAddress = true);
-    LatLng? resolvedPickup;
-    LatLng? resolvedDestination;
+    AddressSuggestion? resolvedPickup;
+    AddressSuggestion? resolvedDestination;
 
     try {
-      if (shouldResolvePickup) {
-        final pos = await LocationService.getCoordinatesFromAddress(
-          '$pickupText, Niamey, Niger',
-        );
-        if (pos != null) {
-          final point = LatLng(pos.latitude, pos.longitude);
-          if (MapBounds.containsPosition(point)) {
-            resolvedPickup = point;
-          }
-        }
+      if (pickupNeedsResolve) {
+        resolvedPickup = await AddressSearchService.resolveBestMatch(pickupText);
       }
-
-      if (shouldResolveDestination) {
-        final pos = await LocationService.getCoordinatesFromAddress(
-          '$destinationText, Niamey, Niger',
-        );
-        if (pos != null) {
-          final point = LatLng(pos.latitude, pos.longitude);
-          if (MapBounds.containsPosition(point)) {
-            resolvedDestination = point;
-          }
-        }
+      if (destinationNeedsResolve) {
+        resolvedDestination =
+            await AddressSearchService.resolveBestMatch(destinationText);
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          if (resolvedPickup != null) {
-            _pickupFromMyPosition = false;
-            _pickupLocation = resolvedPickup;
-            _pickupAddress = pickupText;
-            _pickupController.text = pickupText;
-            _showPickupSuggestions = false;
-          }
-
-          if (resolvedDestination != null) {
-            _destinationLocation = resolvedDestination;
-            _destinationAddress = destinationText;
-            _destinationController.text = destinationText;
-            _centerDestination = _sanitizeCenter(resolvedDestination);
-            _destinationSuggestions = [];
-            _showDestinationSuggestions = false;
-          }
-
-          _isLoadingAddress = false;
-        });
-
-        if (resolvedDestination != null) {
-          _moveMapTo(_centerDestination);
+      if (!mounted) return;
+      setState(() {
+        if (resolvedPickup != null &&
+            MapBounds.containsPosition(LatLng(
+              resolvedPickup.latitude,
+              resolvedPickup.longitude,
+            ))) {
+          _pickupFromMyPosition = false;
+          _pickupLocation =
+              LatLng(resolvedPickup.latitude, resolvedPickup.longitude);
+          _pickupAddress = resolvedPickup.address;
+          _pickupController.text = resolvedPickup.address;
+          _pickupCoordsLocked = true;
+          _showPickupSuggestions = false;
         }
-        if (resolvedPickup != null || resolvedDestination != null) {
-          _scheduleRoutePolyline();
+
+        if (resolvedDestination != null &&
+            MapBounds.containsPosition(LatLng(
+              resolvedDestination.latitude,
+              resolvedDestination.longitude,
+            ))) {
+          _destinationLocation = LatLng(
+            resolvedDestination.latitude,
+            resolvedDestination.longitude,
+          );
+          _destinationAddress = resolvedDestination.address;
+          _destinationController.text = resolvedDestination.address;
+          _destinationCoordsLocked = true;
+          _centerDestination = _sanitizeCenter(_destinationLocation!);
+          _destinationSuggestions = [];
+          _showDestinationSuggestions = false;
         }
+
+        _isLoadingAddress = false;
+      });
+
+      if (resolvedDestination != null) {
+        _moveMapTo(_centerDestination);
+      }
+      if (resolvedPickup != null || resolvedDestination != null) {
+        _priceQuoteLocked = false;
+        _quotedRouteKey = null;
+        _scheduleRoutePolyline();
       }
     }
   }
@@ -1096,6 +1123,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Future<void> _calculateRouteAndPrice({bool forceRecalculatePrice = false}) async {
+    await _syncAddressCoordinatesForPricing();
+    if (!mounted) return;
     if (_pickupLocation == null || _destinationLocation == null) return;
 
     final quoteKey = _currentQuoteKey();
@@ -1325,6 +1354,28 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
     if (!mounted) return;
     setState(() => _isSubmitting = false);
+
+    final pickupAddr = _pickupController.text.trim().isEmpty
+        ? _pickupAddress
+        : _pickupController.text.trim();
+    final destAddr = _destinationController.text.trim().isEmpty
+        ? _destinationAddress
+        : _destinationController.text.trim();
+    if (_pickupLocation != null) {
+      unawaited(FrequentPlacesService.recordVisit(
+        address: pickupAddr,
+        latitude: _pickupLocation!.latitude,
+        longitude: _pickupLocation!.longitude,
+      ));
+    }
+    if (_destinationLocation != null) {
+      unawaited(FrequentPlacesService.recordVisit(
+        address: destAddr,
+        latitude: _destinationLocation!.latitude,
+        longitude: _destinationLocation!.longitude,
+      ));
+    }
+
     // Passer le draft à BookingPublicationPage (batch matching intelligent)
     context.push('/driver-selection', extra: draftBooking);
   }
@@ -1379,6 +1430,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ),
         actions: [
           if (_step == 1) ...[
+            if (widget.onFavoritesPressed != null)
+              IconButton(
+                icon: Icon(Icons.favorite_border, color: appBarFg),
+                tooltip: 'Mes favoris',
+                onPressed: () {
+                  HapticFeedbackHelper.light();
+                  widget.onFavoritesPressed!();
+                },
+              ),
             const ThemeShortcutButton(),
             IconButton(
               icon: Icon(Icons.notifications_outlined, color: appBarFg),
@@ -1491,6 +1551,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             ],
           ),
         ),
+        if (widget.embeddedInDashboard)
+          const Positioned(
+            top: 8,
+            left: 0,
+            right: 0,
+            child: FrequentPlaceSuggestionBanner(),
+          ),
         // Pin destination style Uber : tête noire (light) / blanche (dark), pointe au centre
         Align(
           alignment: Alignment.center,
@@ -1743,7 +1810,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                           controller: _pickupController,
                           focusNode: _pickupFocusNode,
                           onTap: _onPickupFieldTap,
-                          onChanged: (v) => _searchPickup(v),
+                          onChanged: (v) {
+                            if (v.trim() != _pickupAddress.trim()) {
+                              setState(() => _pickupCoordsLocked = false);
+                            }
+                            _searchPickup(v);
+                          },
                           decoration: InputDecoration(
                             hintText: 'Point de départ',
                             isDense: true,
@@ -1825,7 +1897,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                           textInputAction: TextInputAction.done,
                           onTap: _onDestinationFieldTap,
                           onChanged: (v) {
-                            if (v != _destinationAddress) _searchDestination(v);
+                            if (v.trim() != _destinationAddress.trim()) {
+                              setState(() => _destinationCoordsLocked = false);
+                              _searchDestination(v);
+                            }
                           },
                           onSubmitted: (_) {
                             FocusScope.of(context).unfocus();

@@ -32,6 +32,8 @@ class ModernMapWidget extends StatefulWidget {
   /// Active les animations décoratives (cercles “pulse”).
   /// Désactivé par défaut pour éviter les rebuilds fréquents sur `GoogleMap`.
   final bool animatePulse;
+  /// Zone de recherche visible (rayon en mètres autour du pickup).
+  final double? searchRadiusMeters;
   final List<Polyline>? polylines;
   /// Points de la route pour afficher une médiane animée (pickup → arrêts → destination).
   final List<LatLng>? routePointsForAnimation;
@@ -53,6 +55,7 @@ class ModernMapWidget extends StatefulWidget {
     this.scrollGesturesEnabled = true,
     this.zoomGesturesEnabled = true,
     this.animatePulse = false,
+    this.searchRadiusMeters,
     this.polylines,
     this.routePointsForAnimation,
     this.customMarkers,
@@ -435,6 +438,19 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
 
     if (widget.pickupLocation != null) {
       addPulse('pickup', widget.pickupLocation!, AppTheme.accentGold);
+      final searchM = widget.searchRadiusMeters;
+      if (searchM != null && searchM > 0) {
+        circles.add(
+          Circle(
+            circleId: const CircleId('search_zone'),
+            center: widget.pickupLocation!,
+            radius: searchM,
+            strokeWidth: 2,
+            strokeColor: AppTheme.accentGold.withValues(alpha: 0.55),
+            fillColor: AppTheme.accentGold.withValues(alpha: 0.07),
+          ),
+        );
+      }
     }
     if (widget.destinationLocation != null) {
       addPulse('destination', widget.destinationLocation!, AppTheme.primaryOrange);

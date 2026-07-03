@@ -17,6 +17,7 @@ import '../../../../core/services/account_identity_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/utils/profile_completion_helper.dart';
+import '../../../../core/utils/profile_phone_link_helper.dart';
 import '../../../auth/presentation/widgets/profile_password_setup_card.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -283,17 +284,6 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     setState(() => _isSaving = true);
 
     try {
-      String? newProfilePhotoUrl = _profilePhotoUrl;
-
-      // Upload de la photo si une nouvelle image a été sélectionnée
-      if (_profileImage != null) {
-        newProfilePhotoUrl = await _storageService.uploadClientProfilePhoto(
-          _clientId!,
-          _profileImage!,
-        );
-      }
-
-      // Mettre à jour Firestore (set+merge évite "document not found")
       final updateData = <String, dynamic>{
         'clientId': _clientId!,
         'phone': phone,
@@ -308,12 +298,43 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
       }
 
       if (phone != _clientId) {
-        // Vérifier que le nouveau numéro n'est pas déjà utilisé
         final existingClient = await _firestoreService.getClient(phone);
         if (existingClient != null && existingClient.clientId != _clientId) {
-          throw Exception('Ce numéro de téléphone est déjà utilisé');
+          final linkOutcome =
+              await ProfilePhoneLinkHelper.resolveClientPhoneConflict(
+            context: context,
+            currentClientId: _clientId!,
+            existingClient: existingClient,
+            phone8: phone,
+            onLinked: (linkedClientId) async {
+              _clientId = linkedClientId;
+              final refreshed = await _firestoreService.getClient(linkedClientId);
+              if (refreshed != null) {
+                _hasPassword =
+                    ProfileCompletionHelper.hasClientPassword(refreshed);
+              }
+            },
+          );
+          if (linkOutcome == ProfilePhoneLinkOutcome.linked) {
+            updateData['clientId'] = _clientId!;
+            updateData['phone'] = phone;
+          } else if (linkOutcome != ProfilePhoneLinkOutcome.notNeeded) {
+            return;
+          } else {
+            throw Exception('Ce numéro de téléphone est déjà utilisé');
+          }
+        } else {
+          updateData['phone'] = phone;
         }
-        updateData['phone'] = phone;
+      }
+
+      String? newProfilePhotoUrl = _profilePhotoUrl;
+
+      if (_profileImage != null) {
+        newProfilePhotoUrl = await _storageService.uploadClientProfilePhoto(
+          _clientId!,
+          _profileImage!,
+        );
       }
 
       if (newProfilePhotoUrl != null) {
@@ -345,13 +366,39 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
         updateData['pin'] = FieldValue.delete();
       }
 
-      await _firestoreService.updateClient(_clientId!, updateData);
+      final firebaseUser = FirebaseAuth.instance.currentUser;
+      final uid = firebaseUser?.uid;
+      var migratedToPhone = false;
+      if (uid != null &&
+          phone.length == 8 &&
+          phone != '00000000' &&
+          _clientId != phone) {
+        final currentDoc = await _firestoreService.getClient(_clientId!);
+        final isOAuthPlaceholder = _clientId == uid ||
+            currentDoc == null ||
+            currentDoc.phone == '00000000';
+        if (isOAuthPlaceholder) {
+          final phoneTaken = await _firestoreService.getClient(phone);
+          if (phoneTaken == null) {
+            _clientId = await _authService.finalizeOAuthClientWithPhone(
+              placeholderClientId: _clientId!,
+              phone8: phone,
+              profileFields: updateData,
+            );
+            migratedToPhone = true;
+          }
+        }
+      }
 
-      // Mettre à jour la session (préserver clientId pour lookup cohérent, notamment Google/email)
+      if (!migratedToPhone) {
+        await _firestoreService.updateClient(_clientId!, updateData);
+      }
+
+      // Mettre à jour la session — clientId = numéro quand valide (connexion téléphone + OAuth)
       await SessionService.setClientSession(
-        phoneE164: phone.length == 8 && phone != '00000000' ? '+227$phone' : null,
+        phoneE164: '+227$phone',
         name: '$firstName $lastName'.trim(),
-        clientId: _clientId,
+        clientId: phone,
       );
       notifySessionChanged();
 

@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import 'firestore_service.dart';
 import 'session_service.dart';
 import 'sound_service.dart';
+import '../utils/booking_navigation_helper.dart';
 import '../routing/app_router.dart';
 
 const String _kNotificationChannelId =
@@ -382,7 +383,9 @@ class NotificationService {
             return;
           }
           if (isClient) {
-            AppRouter.router.go('/active-ride/$bookingId');
+            final route =
+                await BookingNavigationHelper.clientRouteForBookingId(bookingId);
+            AppRouter.router.go(route);
             return;
           }
         }
@@ -412,13 +415,18 @@ class NotificationService {
             switch (s) {
               case 'client_matching':
               case 'matching':
-              case 'client_waiting':
                 AppRouter.router.go('/driver-selection/$bookingId');
+                return;
+              case 'client_waiting':
+              case 'waiting_driver':
+                AppRouter.router.go(
+                    '${BookingNavigationHelper.waitingDriverPrefix}/$bookingId');
                 return;
               case 'client_active_ride':
               case 'client_trip':
               case 'active_ride':
-                AppRouter.router.go('/active-ride/$bookingId');
+                AppRouter.router.go(
+                    '${BookingNavigationHelper.activeRidePrefix}/$bookingId');
                 return;
               case 'client_bookings':
               case 'bookings':
@@ -473,14 +481,19 @@ class NotificationService {
           if (status == 'pending') {
             AppRouter.router.go('/driver-selection/$bookingId');
           } else if (status == 'accepted' || status == 'in_progress') {
-            AppRouter.router.go('/active-ride/$bookingId');
+            final route =
+                await BookingNavigationHelper.clientRouteForBookingId(bookingId);
+            AppRouter.router.go(route);
           } else if (status == 'completed' || status == 'cancelled') {
             // Retour vers l'historique/réservations du client.
             AppRouter.router.go('/client-dashboard?tab=3');
           } else {
             // Fallback si statut inconnu : on suit le "type" de notification.
             if (type == 'booking_update') {
-              AppRouter.router.go('/active-ride/$bookingId');
+              final route =
+                  await BookingNavigationHelper.clientRouteForBookingId(
+                      bookingId);
+              AppRouter.router.go(route);
             } else {
               AppRouter.router.go('/driver-selection/$bookingId');
             }

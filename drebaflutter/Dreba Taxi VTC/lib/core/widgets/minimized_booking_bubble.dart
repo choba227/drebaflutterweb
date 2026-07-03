@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../utils/booking_navigation_helper.dart';
 import '../providers/app_providers.dart';
 import '../theme/app_theme.dart';
 import '../utils/responsive_helper.dart';
@@ -43,7 +44,12 @@ class MinimizedBookingBubble extends ConsumerWidget {
           onTap: () {
             ref.read(minimizedBookingBubbleProvider.notifier).set(null);
             if (isActiveRide) {
-              context.push('/active-ride/${data.bookingId}');
+              final route =
+                  BookingNavigationHelper.isInActiveRidePhaseFromStatus(
+                          data.rideStatus)
+                      ? '${BookingNavigationHelper.activeRidePrefix}/${data.bookingId}'
+                      : '${BookingNavigationHelper.waitingDriverPrefix}/${data.bookingId}';
+              context.push(route);
             } else {
               context.push('/driver-selection/${data.bookingId}');
             }

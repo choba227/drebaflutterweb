@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 
+import 'session_service.dart';
+
 /// Type de lieu favori pour affichage et icônes
 enum PlaceType { home, work, school, other }
 
@@ -58,13 +60,32 @@ class SavedPlace {
 }
 
 class SavedPlacesService {
-  static const String _key = 'dreba_saved_places';
+  static const String _legacyKey = 'dreba_saved_places';
+
+  static Future<String> _storageKey() async {
+    final clientId = await SessionService.getClientId();
+    if (clientId != null && clientId.trim().isNotEmpty) {
+      return '${_legacyKey}_${clientId.trim()}';
+    }
+    final phone = await SessionService.getClientPhoneE164();
+    if (phone != null && phone.trim().isNotEmpty) {
+      final digits = phone.replaceAll(RegExp(r'\D'), '');
+      if (digits.length >= 8) {
+        return '${_legacyKey}_${digits.substring(digits.length - 8)}';
+      }
+    }
+    return _legacyKey;
+  }
 
   /// Récupère tous les lieux enregistrés
   static Future<List<SavedPlace>> getSavedPlaces() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final jsonString = prefs.getString(_key);
+      final key = await _storageKey();
+      var jsonString = prefs.getString(key);
+      if ((jsonString == null || jsonString.isEmpty) && key != _legacyKey) {
+        jsonString = prefs.getString(_legacyKey);
+      }
       if (jsonString == null || jsonString.isEmpty) {
         return [];
       }
@@ -105,8 +126,9 @@ class SavedPlacesService {
       final limitedPlaces = places.take(20).toList();
 
       final prefs = await SharedPreferences.getInstance();
+      final key = await _storageKey();
       final jsonList = limitedPlaces.map((place) => place.toJson()).toList();
-      return await prefs.setString(_key, json.encode(jsonList));
+      return await prefs.setString(key, json.encode(jsonList));
     } catch (e) {
       debugPrint('Erreur sauvegarde lieu: $e');
       return false;
@@ -136,8 +158,9 @@ class SavedPlacesService {
       );
 
       final prefs = await SharedPreferences.getInstance();
+      final key = await _storageKey();
       final jsonList = places.map((place) => place.toJson()).toList();
-      return await prefs.setString(_key, json.encode(jsonList));
+      return await prefs.setString(key, json.encode(jsonList));
     } catch (e) {
       debugPrint('Erreur mise à jour lieu: $e');
       return false;
@@ -151,8 +174,9 @@ class SavedPlacesService {
       places.removeWhere((place) => place.id == id);
 
       final prefs = await SharedPreferences.getInstance();
+      final key = await _storageKey();
       final jsonList = places.map((place) => place.toJson()).toList();
-      return await prefs.setString(_key, json.encode(jsonList));
+      return await prefs.setString(key, json.encode(jsonList));
     } catch (e) {
       debugPrint('Erreur suppression lieu: $e');
       return false;

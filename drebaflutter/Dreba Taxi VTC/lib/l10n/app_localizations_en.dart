@@ -116,7 +116,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsChangePasswordSubtitle =>
-      'Update your password (email account)';
+      'Update your Dreba password (phone, Google and email)';
 
   @override
   String get settingsChangePinSubtitle => 'Update your password (phone sign-in)';

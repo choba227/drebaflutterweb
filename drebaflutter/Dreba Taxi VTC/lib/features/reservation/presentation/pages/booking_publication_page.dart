@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' as math;
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -25,6 +25,7 @@ import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
+import '../widgets/booking_search_experience.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 
 /// Page élégante pour la publication de la demande avec batch matching intelligent.
@@ -90,8 +91,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   Timer? _timer;
   List<LatLng>? _routePoints;
   String? _routeCacheKey;
-  // Conserver pour compat future avec le surge, mais ignoré pour l'instant.
-  // ignore: unused_field
+  bool _showFoundOverlay = false;
   double? _surgeMultiplier;
 
   @override
@@ -141,8 +141,14 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         _matchingSubscription?.cancel();
         _timer?.cancel();
         HapticFeedbackHelper.success();
-        final route = BookingNavigationHelper.clientRouteForBooking(booking);
-        if (route != null) context.go(route);
+        if (!_showFoundOverlay && mounted) {
+          setState(() => _showFoundOverlay = true);
+        }
+        Future.delayed(const Duration(milliseconds: 1400), () {
+          if (!mounted) return;
+          final route = BookingNavigationHelper.clientRouteForBooking(booking);
+          if (route != null) context.go(route);
+        });
       }
     });
   }
@@ -299,7 +305,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         _isPublished = true;
         _isPublishing = false;
         _isSearching = true;
-        _statusMessage = 'Recherche de chauffeur en cours...';
+        _statusMessage = 'Recherche de chauffeurs à proximité…';
       });
 
       HapticFeedbackHelper.medium();
@@ -511,7 +517,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
     final bookingId = _bookingId;
     if (bookingId == null) return;
-    Future.delayed(const Duration(milliseconds: 400), () {
+    if (mounted) setState(() => _showFoundOverlay = true);
+    Future.delayed(const Duration(milliseconds: 1400), () {
       if (!mounted) return;
       context.go('${BookingNavigationHelper.waitingDriverPrefix}/$bookingId');
     });
@@ -706,7 +713,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                 tooltip: 'Fermer',
               ),
         title: Text(
-          'Publication de la demande',
+          bookingSearchTitle(
+            isPublishing: _isPublishing,
+            showFound: _showFoundOverlay,
+            state: _currentState,
+          ),
           style: GoogleFonts.inter(
             fontSize: ResponsiveHelper.subtitleFontSize(context) + 2,
             fontWeight: FontWeight.w700,
@@ -800,20 +811,21 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final hp = ResponsiveHelper.horizontalPadding(context);
     final sp = ResponsiveHelper.spacing(context);
     final bottomInset = MediaQuery.of(context).padding.bottom;
-    final rawAnimProgress = _progressAnimation.value.clamp(0.0, 1.0);
-    // Progression “temps réel” lente jusqu’à 45% basée sur le timer global,
-    // puis on ne descend jamais en-dessous de la valeur animée par statut.
-    final baseTimeProgress =
-        (_elapsedSeconds / _searchTimeLimitSeconds).clamp(0.0, 1.0) * 0.45;
-    final progress = math.max(baseTimeProgress, rawAnimProgress);
-    final progressPercent = (progress * 100).round();
-    final tripPrice = booking?.estimatedPrice?.toStringAsFixed(0) ?? '0';
+    final searchRadiusM = ((state?.currentRadius ?? 5.0) * 1000).clamp(800.0, 15000.0);
+    final tripPrice = (booking?.lockedPrice ??
+            booking?.quotedPrice ??
+            booking?.estimatedPrice)
+        ?.toStringAsFixed(0) ??
+        '0';
+    final surge = _surgeMultiplier ?? booking?.surgeMultiplier;
     final pickupAddress = booking?.pickupAddress ?? 'Départ non défini';
     final destinationAddress =
         booking?.destinationAddress ?? 'Destination non définie';
-    final attemptsLabel = 'Tentative ${state?.attempt ?? 1}/3';
     final driversFound = state?.driversFound ?? 0;
     final driversNotified = state?.driversNotified ?? 0;
+    final requestSent = _isPublished || _isSearching;
+    final notified = driversNotified > 0;
+    final waitingResponse = notified && state?.status != BatchMatchingStatus.accepted;
 
     return Stack(
       fit: StackFit.expand,
@@ -829,8 +841,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             showMyLocationButton: false,
             showZoomControls: false,
             animatePulse: true,
+            searchRadiusMeters: searchRadiusM,
           ),
         ),
+        if (_isPublishing) const BookingPublishingOverlay(),
+        if (_showFoundOverlay) const BookingDriverFoundOverlay(),
         Align(
           alignment: Alignment.bottomCenter,
           child: ConstrainedBox(
@@ -868,113 +883,95 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                       ),
                     ),
                     SizedBox(height: sp * 1.2),
-                    Text(
-                      _statusTitle(state),
-                      style: GoogleFonts.inter(
-                        fontSize: 23,
-                        fontWeight: FontWeight.w800,
-                        color: textPrimary,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    SizedBox(height: sp * 0.9),
-                    Text(
-                      _statusSubtitle(state),
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: textSecondary,
-                        height: 1.35,
-                      ),
-                    ),
-                    SizedBox(height: sp * 0.9),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Mise en relation',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: textSecondary,
-                          ),
+                        BookingSearchRadar(
+                          size: 64,
+                          active: !_showFoundOverlay && !_isPublishing,
                         ),
-                        Text(
-                          '$progressPercent%',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: SizedBox(
-                        height: 9,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            LinearProgressIndicator(
-                              value: progress,
-                              minHeight: 9,
-                              backgroundColor: subtleBg,
-                              valueColor: const AlwaysStoppedAnimation<Color>(
-                                AppTheme.accentGold,
-                              ),
-                            ),
-                            if (state == null ||
-                                state.status == BatchMatchingStatus.searching ||
-                                state.status == BatchMatchingStatus.timeout ||
-                                state.status == BatchMatchingStatus.expanding)
-                              Container(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      Colors.white.withOpacity(0.0),
-                                      Colors.white.withOpacity(
-                                          isDark ? 0.18 : 0.12),
-                                      Colors.white.withOpacity(0.0),
-                                    ],
-                                    begin: Alignment.centerLeft,
-                                    end: Alignment.centerRight,
+                        SizedBox(width: sp),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 320),
+                                child: Text(
+                                  bookingSearchTitle(
+                                    isPublishing: _isPublishing,
+                                    showFound: _showFoundOverlay,
+                                    state: state,
+                                  ),
+                                  key: ValueKey(
+                                    '${state?.status}_$_showFoundOverlay',
+                                  ),
+                                  style: GoogleFonts.inter(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    color: textPrimary,
+                                    letterSpacing: -0.3,
                                   ),
                                 ),
-                              )
-                                  .animate(
-                                      onPlay: (controller) =>
-                                          controller.repeat())
-                                  .shimmer(
-                                    duration: 1400.ms,
-                                    color: AppTheme.accentGold.withOpacity(
-                                      isDark ? 0.25 : 0.18,
-                                    ),
+                              ),
+                              SizedBox(height: sp * 0.5),
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 320),
+                                child: Text(
+                                  bookingSearchSubtitle(
+                                    isPublishing: _isPublishing,
+                                    state: state,
+                                    elapsedSeconds: _elapsedSeconds,
+                                    fallbackMessage: _statusMessage,
                                   ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: sp * 1.2),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _buildInfoChip(
-                            label: attemptsLabel, color: textSecondary),
-                        if (driversFound > 0)
-                          _buildInfoChip(
-                            label: '$driversFound chauffeurs identifiés',
-                            color: AppTheme.primaryGreen,
+                                  key: ValueKey(_statusMessage + '$_elapsedSeconds'),
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: textSecondary,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        if (driversNotified > 0)
-                          _buildInfoChip(
-                            label: '$driversNotified contactés',
-                            color: AppTheme.primaryOrange,
+                        ),
+                        if (_isSearching && !_isPublishing)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: subtleBg,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              bookingSearchElapsedLabel(_elapsedSeconds),
+                              style: GoogleFonts.inter(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: textPrimary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                           ),
                       ],
                     ),
+                    SizedBox(height: sp * 1.2),
+                    BookingSearchTimeline(
+                      requestSent: requestSent,
+                      driversNotified: notified,
+                      waitingResponse: waitingResponse,
+                      isDark: isDark,
+                      driversFound: driversFound > 0 ? driversFound : null,
+                    ),
+                    if (state?.topMatch != null) ...[
+                      SizedBox(height: sp),
+                      _buildTopMatchPreview(state!.topMatch!, isDark),
+                    ],
                     SizedBox(height: sp * 1.1),
                     Container(
                       padding: const EdgeInsets.all(14),
@@ -1010,6 +1007,30 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                               ),
                             ],
                           ),
+                          if (surge != null && surge > 1.0) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryOrange.withValues(
+                                  alpha: 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                'Forte demande : tarif majoré x${surge.toStringAsFixed(2)}',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryOrange,
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 14),
                           Row(
                             children: [
@@ -1136,60 +1157,75 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     );
   }
 
-  String _statusTitle(BatchMatchingState? state) {
-    final status = state?.status;
-    if (status == BatchMatchingStatus.expanding) {
-      return 'On élargit la recherche';
-    }
-    if (status == BatchMatchingStatus.timeout) {
-      return 'Relance en cours';
-    }
-    if (status == BatchMatchingStatus.accepted) {
-      return 'Chauffeur trouvé';
-    }
-    if (status == BatchMatchingStatus.failed) {
-      return 'Recherche en attente';
-    }
-    return 'Recherche de votre chauffeur...';
-  }
+  Widget _buildTopMatchPreview(DriverMatch match, bool isDark) {
+    final driver = match.driver;
+    final name = (driver.fullName).trim().isNotEmpty
+        ? driver.fullName.trim()
+        : 'Chauffeur Dréba';
+    final distanceKm = match.distanceKm;
+    final cardBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
+    final border = isDark ? AppTheme.darkBorder : Colors.grey.shade200;
 
-  String _statusSubtitle(BatchMatchingState? state) {
-    if (_statusMessage.isNotEmpty) {
-      return _statusMessage;
-    }
-    final status = state?.status;
-    if (status == BatchMatchingStatus.expanding) {
-      return 'Aucun chauffeur n’a répondu dans la zone actuelle. Extension du rayon automatiquement.';
-    }
-    if (status == BatchMatchingStatus.timeout) {
-      return 'Une tentative a expiré sans réponse. Nouvelle tentative calibrée en cours.';
-    }
-    if (status == BatchMatchingStatus.accepted) {
-      return 'Un chauffeur compatible a accepté votre course.';
-    }
-    if (status == BatchMatchingStatus.failed) {
-      return 'On continue à sonder les chauffeurs proches. Vous pouvez aussi appeler Dreba.';
-    }
-    return 'Matching intelligent en cours avec priorité proximité, disponibilité et qualité de service.';
-  }
-
-  Widget _buildInfoChip({required String label, required Color color}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withOpacity(0.3)),
+        color: cardBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
       ),
-      child: Text(
-        label,
-        style: GoogleFonts.inter(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppTheme.primaryGreen.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.local_taxi_rounded,
+              color: AppTheme.primaryGreen,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Meilleur profil à proximité',
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primaryGreen,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  'À ${distanceKm.toStringAsFixed(1)} km — en attente de réponse',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: isDark
+                        ? AppTheme.darkTextSecondary
+                        : Colors.grey.shade600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ScoreBadge(score: match.matchScore, showPercentage: true),
+        ],
       ),
-    );
+    ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.08, end: 0);
   }
 
   // ignore: unused_element

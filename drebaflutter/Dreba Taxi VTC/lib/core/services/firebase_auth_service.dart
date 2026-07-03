@@ -642,7 +642,30 @@ class FirebaseAuthService {
             .get();
         if (clientByUid.docs.isNotEmpty) {
           client = Client.fromFirestore(clientByUid.docs.first);
-        } else if (email != null && email.isNotEmpty) {
+        } else {
+          final clientByDocId =
+              await _firestore.collection('clients').doc(uid).get();
+          if (clientByDocId.exists) {
+            client = Client.fromFirestore(clientByDocId);
+          }
+        }
+        if (client == null) {
+          final phoneNumber = user.phoneNumber;
+          if (phoneNumber != null && phoneNumber.trim().isNotEmpty) {
+            final phone8 = normalizePhone(phoneNumber);
+            if (phone8.length == 8) {
+              final byPhone = await _identity.findClientDoc(phone: phone8);
+              if (byPhone != null) {
+                client = Client.fromFirestore(byPhone);
+                await _identity.linkFirebaseUidToClientDoc(
+                  ref: byPhone.reference,
+                  firebaseUid: uid,
+                );
+              }
+            }
+          }
+        }
+        if (client == null && email != null && email.isNotEmpty) {
           final clientByEmail = await _firestore
               .collection('clients')
               .where('email', isEqualTo: email)
@@ -668,7 +691,34 @@ class FirebaseAuthService {
         if (driverByUid.docs.isNotEmpty) {
           final d = Driver.fromFirestore(driverByUid.docs.first);
           if (!d.isBlocked) driver = d;
-        } else if (email != null && email.isNotEmpty) {
+        } else {
+          final driverByDocId =
+              await _firestore.collection('drivers').doc(uid).get();
+          if (driverByDocId.exists) {
+            final d = Driver.fromFirestore(driverByDocId);
+            if (!d.isBlocked) driver = d;
+          }
+        }
+        if (driver == null) {
+          final phoneNumber = user.phoneNumber;
+          if (phoneNumber != null && phoneNumber.trim().isNotEmpty) {
+            final phone8 = normalizePhone(phoneNumber);
+            if (phone8.length == 8) {
+              final byPhone = await _identity.findDriverDoc(phone: phone8);
+              if (byPhone != null) {
+                final d = Driver.fromFirestore(byPhone);
+                if (!d.isBlocked) {
+                  driver = d;
+                  await _identity.linkFirebaseUidToDriverDoc(
+                    ref: byPhone.reference,
+                    firebaseUid: uid,
+                  );
+                }
+              }
+            }
+          }
+        }
+        if (driver == null && email != null && email.isNotEmpty) {
           final driverByEmail = await _firestore
               .collection('drivers')
               .where('email', isEqualTo: email)
@@ -1072,6 +1122,131 @@ class FirebaseAuthService {
     );
     await _identity.cleanupAbandonedPlaceholderClientsForUid(user.uid);
     return Client.fromFirestore(await doc.reference.get());
+  }
+
+  /// Finalise un profil OAuth : migre clients/{uid} → clients/{phone} pour permettre
+  /// connexion par numéro, Google et email sur le même compte.
+  Future<String> finalizeOAuthClientWithPhone({
+    required String placeholderClientId,
+    required String phone8,
+    required Map<String, dynamic> profileFields,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) throw Exception('Aucun utilisateur connecté.');
+    final normalized = normalizePhone(phone8);
+    if (normalized.length != 8 || normalized == '00000000') {
+      throw Exception('Numéro invalide.');
+    }
+
+    final existing = await _identity.findClientDoc(phone: normalized);
+    if (existing != null &&
+        existing.id != placeholderClientId &&
+        existing.id != normalized) {
+      throw Exception('Ce numéro de téléphone est déjà utilisé');
+    }
+
+    final placeholderRef =
+        _firestore.collection('clients').doc(placeholderClientId);
+    final placeholderSnap = await placeholderRef.get();
+    final baseData = placeholderSnap.exists
+        ? Map<String, dynamic>.from(placeholderSnap.data()!)
+        : <String, dynamic>{};
+
+    final userEmail = user.email?.trim();
+    final merged = <String, dynamic>{
+      ...baseData,
+      ...profileFields,
+      'clientId': normalized,
+      'phone': normalized,
+      'firebaseUid': user.uid,
+      'accountStatus': 'active',
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (userEmail != null && userEmail.isNotEmpty) {
+      merged['email'] = userEmail;
+      merged['emailLower'] = userEmail.toLowerCase();
+    }
+
+    final phoneRef = _firestore.collection('clients').doc(normalized);
+    await phoneRef.set(merged, SetOptions(merge: true));
+
+    if (placeholderClientId != normalized) {
+      await _identity.cleanupAbandonedPlaceholderClientsForUid(user.uid);
+    }
+
+    return normalized;
+  }
+
+  /// Finalise un profil chauffeur OAuth : lie le téléphone et conserve firebaseUid/email.
+  Future<String> finalizeOAuthDriverWithPhone({
+    required String currentDriverId,
+    required String phone8,
+    required Map<String, dynamic> profileFields,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) throw Exception('Aucun utilisateur connecté.');
+    final normalized = normalizePhone(phone8);
+    if (normalized.length != 8) throw Exception('Numéro invalide.');
+
+    DocumentSnapshot<Map<String, dynamic>>? target =
+        await _identity.findDriverDoc(phone: normalized);
+    target ??= await _identity.findDriverDoc(
+      driverId: currentDriverId,
+      firebaseUid: user.uid,
+    );
+    target ??= await _identity.findDriverDoc(driverId: currentDriverId);
+
+    if (target == null) {
+      throw Exception('Compte chauffeur introuvable.');
+    }
+
+    final userEmail = user.email?.trim();
+    final merged = <String, dynamic>{
+      ...profileFields,
+      'phone': normalized,
+      'firebaseUid': user.uid,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (userEmail != null && userEmail.isNotEmpty) {
+      merged['email'] = userEmail.toLowerCase();
+    }
+
+    await target.reference.set(merged, SetOptions(merge: true));
+
+    if (currentDriverId == user.uid && currentDriverId != target.id) {
+      final placeholder =
+          await _firestore.collection('drivers').doc(user.uid).get();
+      if (placeholder.exists) {
+        await placeholder.reference.delete();
+      }
+    }
+
+    return target.id;
+  }
+
+  /// Met à jour le mot de passe Dreba (Firestore) et Firebase email si applicable.
+  Future<void> changeUnifiedAccountPassword({
+    required String currentPassword,
+    required String newPassword,
+    required DocumentReference<Map<String, dynamic>> accountRef,
+  }) async {
+    final newHash = hashPin(newPassword);
+    await accountRef.update({
+      'pinHash': newHash,
+      'pin': FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    if (isEmailUser) {
+      if (newPassword.length < 6) {
+        throw Exception(
+          'Pour un compte email, le mot de passe doit contenir au moins 6 caractères.',
+        );
+      }
+      await changeFirebasePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
+    }
   }
 
   /// Lie l'utilisateur Firebase courant à un compte chauffeur (téléphone + mot de passe).

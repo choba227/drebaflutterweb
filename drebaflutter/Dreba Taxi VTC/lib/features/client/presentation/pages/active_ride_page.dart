@@ -2512,7 +2512,12 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 ),
               ),
             FilledButton(
-              onPressed: (_isCompleting || _isOffline) ? null : _completeRide,
+              onPressed: (_isCompleting ||
+                      _isOffline ||
+                      _booking?.status == 'completed' ||
+                      _booking?.status == 'completing')
+                  ? null
+                  : _completeRide,
               style: FilledButton.styleFrom(
                 backgroundColor: AppTheme.primaryOrange,
                 foregroundColor: Colors.white,

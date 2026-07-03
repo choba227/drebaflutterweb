@@ -31,8 +31,13 @@ final sessionStateProvider = FutureProvider<SessionState>((ref) async {
 class MinimizedBookingData {
   final String bookingId;
   final String? status;
+  final String? rideStatus;
 
-  const MinimizedBookingData({required this.bookingId, this.status});
+  const MinimizedBookingData({
+    required this.bookingId,
+    this.status,
+    this.rideStatus,
+  });
 }
 
 /// Bulle de minimisation : affichée quand le client quitte la page publication/suivi.
@@ -41,9 +46,13 @@ class MinimizedBookingBubbleNotifier extends Notifier<MinimizedBookingData?> {
   @override
   MinimizedBookingData? build() => null;
 
-  void set(String? bookingId, [String? status]) {
+  void set(String? bookingId, [String? status, String? rideStatus]) {
     state = bookingId != null
-        ? MinimizedBookingData(bookingId: bookingId, status: status)
+        ? MinimizedBookingData(
+            bookingId: bookingId,
+            status: status,
+            rideStatus: rideStatus,
+          )
         : null;
   }
 }

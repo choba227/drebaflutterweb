@@ -20,7 +20,7 @@ import '../../../../core/services/wallet_service.dart';
 import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/driver_settings_service.dart';
 import '../../../../core/services/notification_service.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/booking_estimate_helper.dart';
 import '../../../../core/utils/distance_format_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/ride_label_helper.dart';
@@ -2808,7 +2808,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       ),
                     if (booking.estimatedDuration != null)
                       _buildInfoChip(
-                        '⏱ ${(booking.estimatedDuration! / 60).toStringAsFixed(0)} min',
+                        '⏱ ${BookingEstimateHelper.formatDurationLabel(booking.estimatedDuration)}',
                         AppTheme.grey600,
                       ),
                   ],
@@ -3969,7 +3969,8 @@ class _HistoryBookingDetailsSheet extends StatelessWidget {
                           context,
                           Icons.timer,
                           'Durée estimée',
-                          '${(booking.estimatedDuration! / 60).toStringAsFixed(0)} minutes',
+                          BookingEstimateHelper.formatDurationLabel(
+                              booking.estimatedDuration),
                         ),
                       if (booking.paymentMethod != null)
                         _buildDetailRow(

@@ -1,4 +1,5 @@
 import '../models/booking_model.dart';
+import '../services/firestore_service.dart';
 
 /// Routes client pour le parcours réservation / course.
 class BookingNavigationHelper {
@@ -10,7 +11,11 @@ class BookingNavigationHelper {
 
   /// Course réellement démarrée (client à bord ou proche destination).
   static bool isInActiveRidePhase(Booking booking) {
-    final rs = (booking.rideStatus ?? '').trim();
+    return isInActiveRidePhaseFromStatus(booking.rideStatus);
+  }
+
+  static bool isInActiveRidePhaseFromStatus(String? rideStatus) {
+    final rs = (rideStatus ?? '').trim();
     return rs == 'en_route' ||
         rs == 'departed' ||
         rs == 'arrived_destination';
@@ -39,5 +44,20 @@ class BookingNavigationHelper {
         path.contains(activeRidePrefix) ||
         path.contains(driverSelectionPrefix) ||
         path.contains('/reservation');
+  }
+
+  /// Résout la route client à partir de l'ID (lecture Firestore si besoin).
+  static Future<String> clientRouteForBookingId(String bookingId) async {
+    if (bookingId.trim().isEmpty) {
+      return driverSelectionPrefix;
+    }
+    try {
+      final booking = await FirestoreService().getBooking(bookingId);
+      if (booking != null) {
+        return clientRouteForBooking(booking) ??
+            '$waitingDriverPrefix/$bookingId';
+      }
+    } catch (_) {}
+    return '$waitingDriverPrefix/$bookingId';
   }
 }

@@ -1742,51 +1742,50 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         ),
                       ),
                     ],
-                  ),
+                ),
               ),
             ],
           ),
         ),
         AnimatedSize(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: Container(
-              width: double.infinity,
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height *
-                    (_formCollapsed ? 0.32 : 0.55),
-              ),
-              decoration: BoxDecoration(
-                color: sheetBg,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(20)),
-                boxShadow: isDark
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.08),
-                          blurRadius: 16,
-                          offset: const Offset(0, -4),
-                        ),
-                      ],
-              ),
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 280),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                child: _formCollapsed
-                    ? KeyedSubtree(
-                        key: const ValueKey('collapsed'),
-                        child: _buildCollapsedForm(),
-                      )
-                    : KeyedSubtree(
-                        key: const ValueKey('expanded'),
-                        child: SingleChildScrollView(
-                          child: _buildExpandedForm(),
-                        ),
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Container(
+            width: double.infinity,
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height *
+                  (_formCollapsed ? 0.32 : 0.55),
+            ),
+            decoration: BoxDecoration(
+              color: sheetBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(20)),
+              boxShadow: isDark
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.08),
+                        blurRadius: 16,
+                        offset: const Offset(0, -4),
                       ),
-              ),
+                    ],
+            ),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 280),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: _formCollapsed
+                  ? KeyedSubtree(
+                      key: const ValueKey('collapsed'),
+                      child: _buildCollapsedForm(),
+                    )
+                  : KeyedSubtree(
+                      key: const ValueKey('expanded'),
+                      child: SingleChildScrollView(
+                        child: _buildExpandedForm(),
+                      ),
+                    ),
             ),
           ),
         ),

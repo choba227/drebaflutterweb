@@ -3361,9 +3361,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
             blurRadius: 10,
             offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
+          ),
+        ],
+      ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
         child: Stack(

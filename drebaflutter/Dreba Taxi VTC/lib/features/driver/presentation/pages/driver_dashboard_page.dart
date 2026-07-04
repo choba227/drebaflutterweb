@@ -3315,121 +3315,251 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     required bool isNegative,
     required bool compact,
   }) {
-    return Container(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentStart =
+        isNegative ? AppTheme.errorRed : AppTheme.accentGold;
+    final accentEnd =
+        isNegative ? AppTheme.errorRed.withValues(alpha: 0.65) : AppTheme.primaryOrange;
+    final surfaceTop =
+        isDark ? AppTheme.darkSurfaceContainer : Colors.white;
+    final surfaceBottom = isNegative
+        ? null
+        : (isDark
+            ? AppTheme.darkSurfaceContainer.withValues(alpha: 0.92)
+            : const Color(0xFFFFFBF5));
+
+    final card = Container(
       decoration: BoxDecoration(
-        color: isNegative
-            ? null
-            : (Theme.of(context).brightness == Brightness.dark
-                ? AppTheme.darkSurfaceContainer
-                : Colors.white),
+        borderRadius: BorderRadius.circular(20),
         gradient: isNegative
             ? LinearGradient(
                 colors: [
-                  AppTheme.errorRed.withOpacity(0.2),
-                  AppTheme.errorRed.withOpacity(0.08),
+                  AppTheme.errorRed.withValues(alpha: 0.18),
+                  AppTheme.errorRed.withValues(alpha: 0.06),
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               )
-            : null,
-        borderRadius: BorderRadius.circular(20),
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [surfaceTop, surfaceBottom ?? surfaceTop],
+              ),
         border: Border.all(
           color: isNegative
-              ? AppTheme.errorRed.withOpacity(0.35)
-              : AppTheme.primaryBlack.withValues(alpha: 0.12),
+              ? AppTheme.errorRed.withValues(alpha: 0.4)
+              : accentStart.withValues(alpha: isDark ? 0.28 : 0.22),
           width: 1.5,
         ),
-        boxShadow: isNegative
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+        boxShadow: [
+          BoxShadow(
+            color: accentStart.withValues(alpha: isNegative ? 0.18 : 0.14),
+            blurRadius: 22,
+            offset: const Offset(0, 8),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            Positioned(
+              right: -28,
+              top: -28,
+              child: Container(
+                width: 112,
+                height: 112,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      accentStart.withValues(alpha: 0.2),
+                      accentStart.withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              top: 18,
+              bottom: 18,
+              child: Container(
+                width: 4,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(4),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [accentStart, accentEnd],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(
-                    'Solde opérationnel',
-                  style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: isNegative
-                          ? AppTheme.errorRed
-                          : AppTheme.primaryBlack,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    accentStart.withValues(alpha: 0.22),
+                                    accentEnd.withValues(alpha: 0.12),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.account_balance_wallet_rounded,
+                                size: 16,
+                                color: isNegative
+                                    ? AppTheme.errorRed
+                                    : AppTheme.primaryBlack,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Solde opérationnel',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: isNegative
+                                    ? AppTheme.errorRed
+                                    : AppTheme.primaryBlack,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (isLoading)
+                          Container(
+                            height: compact ? 26 : 32,
+                            width: 140,
+                            decoration: BoxDecoration(
+                              color: (isDark
+                                      ? Colors.white
+                                      : AppTheme.primaryBlack)
+                                  .withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          )
+                              .animate(onPlay: (c) => c.repeat())
+                              .shimmer(
+                                duration: 1200.ms,
+                                color: accentStart.withValues(alpha: 0.25),
+                              )
+                        else
+                          Text(
+                            '${balance.toStringAsFixed(0)} FCFA',
+                            style: GoogleFonts.poppins(
+                              fontSize: compact ? 22 : 28,
+                              fontWeight: FontWeight.w800,
+                              color: isNegative
+                                  ? AppTheme.errorRed
+                                  : AppTheme.primaryBlack,
+                              letterSpacing: -0.5,
+                            ),
+                          )
+                              .animate(key: ValueKey(balance.round()))
+                              .fadeIn(duration: 320.ms, curve: Curves.easeOut)
+                              .slideY(
+                                begin: 0.08,
+                                end: 0,
+                                duration: 320.ms,
+                                curve: Curves.easeOut,
+                              ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Crédit pour accepter des courses (recharges + gains)',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            height: 1.3,
+                            color:
+                                isNegative ? AppTheme.errorRed : AppTheme.grey700,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    isLoading
-                        ? 'Chargement...'
-                        : '${balance.toStringAsFixed(0)} FCFA',
-                    style: GoogleFonts.poppins(
-                      fontSize: compact ? 22 : 28,
-                      fontWeight: FontWeight.w800,
-                      color: isNegative ? AppTheme.errorRed : AppTheme.primaryBlack,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Crédit pour accepter des courses (recharges + gains)',
-                    style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      color: isNegative ? AppTheme.errorRed : AppTheme.grey700,
-                    ),
+                  Column(
+                    children: [
+                      Material(
+                        color: isNegative
+                            ? AppTheme.errorRed
+                            : AppTheme.primaryBlack,
+                        elevation: 4,
+                        shadowColor: (isNegative
+                                ? AppTheme.errorRed
+                                : AppTheme.primaryBlack)
+                            .withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          onTap: () {
+                            HapticFeedbackHelper.light();
+                            context.push('/driver-recharge');
+                          },
+                          borderRadius: BorderRadius.circular(14),
+                          child: const Padding(
+                            padding: EdgeInsets.all(11),
+                            child: Icon(
+                              Icons.add_rounded,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                        ),
+                      )
+                          .animate(onPlay: (c) => c.repeat(reverse: true))
+                          .scale(
+                            begin: const Offset(1, 1),
+                            end: const Offset(1.06, 1.06),
+                            duration: 1400.ms,
+                            curve: Curves.easeInOut,
+                          ),
+                      TextButton(
+                        onPressed: () => context.push('/driver-recharge'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Recharger',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.accentGold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ),
-            Column(
-              children: [
-                Material(
-                  color: isNegative ? AppTheme.errorRed : AppTheme.primaryBlack,
-                  borderRadius: BorderRadius.circular(12),
-                  child: InkWell(
-                    onTap: () => context.push('/driver-recharge'),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Icon(
-                        Icons.add_rounded,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => context.push('/driver-recharge'),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(
-                    'Recharger',
-                    style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.accentGold,
-                    ),
-                  ),
-                ),
-              ],
             ),
           ],
         ),
       ),
     );
+
+    return card
+        .animate()
+        .fadeIn(duration: 400.ms, curve: Curves.easeOutCubic)
+        .slideY(begin: 0.04, end: 0, duration: 400.ms, curve: Curves.easeOutCubic);
   }
 
   static final _numberFormatFlux = NumberFormat('#,###', 'fr');

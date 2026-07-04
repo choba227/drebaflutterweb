@@ -19,7 +19,8 @@ class AppNavigationHelper {
   static GoRouter _routerOf(BuildContext context) => GoRouter.of(context);
 
   static void exitToClientDashboard(BuildContext context, {int tab = 0}) {
-    _routerOf(context).go('/client-dashboard?tab=$tab');
+    final reset = DateTime.now().millisecondsSinceEpoch;
+    _routerOf(context).go('/client-dashboard?tab=$tab&reset=$reset');
   }
 
   static void exitToDriverDashboard(BuildContext context, {int tab = 0}) {
@@ -58,7 +59,8 @@ class AppNavigationHelper {
   // — Compatibilité appels existants avec GoRouter explicite —
 
   static void exitToClientDashboardFrom(GoRouter router, {int tab = 0}) {
-    router.go('/client-dashboard?tab=$tab');
+    final reset = DateTime.now().millisecondsSinceEpoch;
+    router.go('/client-dashboard?tab=$tab&reset=$reset');
   }
 
   static void exitToDriverDashboardFrom(GoRouter router, {int tab = 0}) {

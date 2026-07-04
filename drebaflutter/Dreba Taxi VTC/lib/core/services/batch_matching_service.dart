@@ -178,6 +178,23 @@ class BatchMatchingService {
               driverIdsToNotify.contains(m.driverId) &&
               m.driverId != failedAutoAcceptDriverId)
           .toList();
+
+      if (topDrivers.isNotEmpty) {
+        final previewTop = filteredDrivers.isEmpty
+            ? topDrivers.take(5).toList()
+            : filteredDrivers.take(5).toList();
+        yield BatchMatchingState(
+          status: BatchMatchingStatus.searching,
+          message: 'Contact des chauffeurs à proximité…',
+          currentRadius: currentRadius,
+          attempt: attempt,
+          driversFound: topDrivers.length,
+          driversNotified: 0,
+          topMatch: previewTop.isNotEmpty ? previewTop.first : null,
+          topMatches: previewTop.isEmpty ? null : previewTop,
+        );
+      }
+
       final notifiedCount = await _matchingService.sendBatchMatching(
         bookingId: bookingId,
         topDrivers: filteredDrivers,

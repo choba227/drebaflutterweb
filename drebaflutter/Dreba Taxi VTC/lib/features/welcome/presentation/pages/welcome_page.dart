@@ -34,12 +34,12 @@ class _WelcomePageState extends State<WelcomePage>
       vsync: this,
       duration: const Duration(milliseconds: 3000),
     )..repeat();
-    _hintTimer = Timer(const Duration(seconds: 3), () {
+    _hintTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _showTouchHint = true);
     });
     if (kIsWeb) {
-      // Filet de sécurité web : avance auto si le tap ne répond pas.
-      _webAutoAdvanceTimer = Timer(const Duration(seconds: 6), () {
+      // Filet de sécurité web : laisser le logo visible avant avance auto.
+      _webAutoAdvanceTimer = Timer(const Duration(seconds: 9), () {
         if (mounted && !_isNavigating) _goToNext(context);
       });
     }

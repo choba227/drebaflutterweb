@@ -453,10 +453,13 @@ class AppRouter {
         pageBuilder: (context, state) {
           final tab =
               int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
+          final resetKey =
+              int.tryParse(state.uri.queryParameters['reset'] ?? '0') ?? 0;
           return AppRouter._pageWithTransition(
             state,
             ClientDashboardPage(
               initialTabIndex: ClientDashboardPage.normalizeTabIndex(tab),
+              reservationFlowKey: resetKey,
             ),
           );
         },

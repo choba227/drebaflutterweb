@@ -558,7 +558,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         endLng: _destinationLocation!.longitude,
       );
       if (!mounted) return;
-      final points = RouteService.latLngPolyline(result);
+      final points = RouteService.displayPolyline(result);
       if (points == null) {
         if (mounted) {
           setState(() {
@@ -613,9 +613,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   LatLng? _lastCameraTarget;
+  double? _lastCameraZoom;
 
   void _onCameraMove(CameraPosition position) {
     _lastCameraTarget = position.target;
+    _lastCameraZoom = position.zoom;
     final keepExpanded = _isAddressFieldFocused ||
         _showPickupSuggestions ||
         _showDestinationSuggestions;
@@ -836,17 +838,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _scheduleRoutePolyline();
   }
 
-  /// Marqueurs carte étape 1 : pin A départ (+ pin centre = destination).
-  Set<Marker> _buildStep1Markers() {
-    final pickup = _pickupLocation;
-    if (pickup == null) return const {};
-    return {
-      MapUberStyleHelper.pickupMarker(
-        id: const MarkerId('pickup'),
-        position: pickup,
-      ),
-    };
-  }
+  /// Marqueurs carte étape 1 : position via myLocation (point bleu), pas de pin A.
+  Set<Marker> _buildStep1Markers() => const {};
 
   Future<void> _moveMapTo(LatLng target) async {
     try {
@@ -862,7 +855,43 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   @override
   void didPopNext() {
     if (!mounted) return;
+    if (widget.embeddedInDashboard && _step > 1) {
+      _resetReservationFlow();
+    }
     _restoreMapCamera();
+  }
+
+  /// Réinitialise le flux après annulation ou retour au dashboard.
+  void _resetReservationFlow() {
+    _geocodeDebounce?.cancel();
+    _routeDebounce?.cancel();
+    _formReappearTimer?.cancel();
+    _stopPickupRefinement();
+    _destinationController.clear();
+    _pickupController.text =
+        _pickupFromMyPosition ? 'Ma position' : _pickupAddress;
+    setState(() {
+      _step = 1;
+      _isSubmitting = false;
+      _formCollapsed = false;
+      _destinationAddress = '';
+      _destinationLocation = null;
+      _destinationCoordsLocked = false;
+      _destinationSuggestions = [];
+      _showDestinationSuggestions = false;
+      _pickupSuggestions = [];
+      _showPickupSuggestions = false;
+      _estimatedPrice = null;
+      _priceQuoteLocked = false;
+      _quotedRouteKey = null;
+      _routePolylines = {};
+      _cachedRoutePickup = null;
+      _cachedRouteDest = null;
+      if (_pickupLocation != null) {
+        _centerDestination = _sanitizeCenter(_pickupLocation!);
+      }
+    });
+    _moveMapTo(_centerDestination);
   }
 
   /// Recentre la carte au retour d'une autre page (recharge, annulation, etc.)
@@ -1185,7 +1214,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (result != null) {
       distanceMeters = (result['distance'] as num?)?.toDouble() ?? 0.0;
       durationSec = (result['duration'] as num?)?.toDouble() ?? 0.0;
-      final routePoints = RouteService.latLngPolyline(result);
+      final routePoints = RouteService.displayPolyline(result);
       if (routePoints != null && mounted) {
         setState(() {
           _routePolylines = {
@@ -1510,7 +1539,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             key: const ValueKey('reservation_map_step1'),
             initialCameraPosition: CameraPosition(
               target: _centerDestination,
-              zoom: 13.0, // Zoom initial réduit pour voir plus de zone
+              zoom: 13.0,
             ),
             markers: _buildStep1Markers(),
             polylines: _routePolylines,
@@ -1521,8 +1550,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             zoomControlsEnabled: false,
             zoomGesturesEnabled: true,
             scrollGesturesEnabled: true,
-            tiltGesturesEnabled: true,
-            rotateGesturesEnabled: true,
+            tiltGesturesEnabled: false,
+            rotateGesturesEnabled: false,
             mapType: MapType.normal,
             mapToolbarEnabled: false,
             style: isDark
@@ -1539,7 +1568,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         Positioned(
           right: 12,
           bottom: MediaQuery.of(context).size.height * 0.35,
-          child: Column(
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) {},
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Material(
@@ -1550,7 +1582,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   onTap: () async {
                     HapticFeedbackHelper.light();
                     final ctrl = await _mapCompleter.future;
-                    ctrl.animateCamera(CameraUpdate.zoomIn());
+                    final target = _lastCameraTarget ?? _centerDestination;
+                    final nextZoom =
+                        ((_lastCameraZoom ?? 13.0) + 1).clamp(10.0, 19.0);
+                    ctrl.animateCamera(
+                      CameraUpdate.newCameraPosition(
+                        CameraPosition(target: target, zoom: nextZoom),
+                      ),
+                    );
                   },
                   borderRadius: BorderRadius.circular(8),
                   child: SizedBox(
@@ -1570,7 +1609,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   onTap: () async {
                     HapticFeedbackHelper.light();
                     final ctrl = await _mapCompleter.future;
-                    ctrl.animateCamera(CameraUpdate.zoomOut());
+                    final target = _lastCameraTarget ?? _centerDestination;
+                    final nextZoom =
+                        ((_lastCameraZoom ?? 13.0) - 1).clamp(10.0, 19.0);
+                    ctrl.animateCamera(
+                      CameraUpdate.newCameraPosition(
+                        CameraPosition(target: target, zoom: nextZoom),
+                      ),
+                    );
                   },
                   borderRadius: BorderRadius.circular(8),
                   child: SizedBox(
@@ -1583,6 +1629,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 ),
               ),
             ],
+          ),
           ),
         ),
         if (widget.embeddedInDashboard)
@@ -1632,7 +1679,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           left: 0,
           right: 0,
           bottom: 0,
-          child: Material(
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) {},
+            child: Material(
             color: Colors.transparent,
             child: ConstrainedBox(
               constraints: BoxConstraints(
@@ -1672,6 +1722,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 ),
               ),
             ),
+          ),
           ),
         ),
       ],

@@ -84,9 +84,15 @@ class RouteService {
         },
       );
       final response = await http.get(uri).timeout(_timeout);
-      if (response.statusCode != 200) return null;
+      if (response.statusCode != 200) {
+        debugPrint('Directions proxy HTTP ${response.statusCode}');
+        return null;
+      }
       final data = json.decode(response.body) as Map<String, dynamic>;
-      return _parseDirectionsResponse(data);
+      final parsed = _parseDirectionsResponse(data);
+      if (parsed != null) return parsed;
+      debugPrint('Directions proxy status: ${data['status']}');
+      return null;
     } catch (e) {
       debugPrint('Directions proxy web: $e');
       return null;
@@ -167,9 +173,27 @@ class RouteService {
     return {
       'distance': distance,
       'duration': duration,
-      'coordinates': <List<double>>[],
+      'coordinates': [
+        [startLat, startLng],
+        [endLat, endLng],
+      ],
       'estimated': true,
     };
+  }
+
+  /// Polyline affichable (Google ou ligne droite estimée).
+  static List<LatLng>? displayPolyline(Map<String, dynamic>? result) {
+    final road = latLngPolyline(result);
+    if (road != null && road.length >= 2) return road;
+    if (result == null) return null;
+    final coords = result['coordinates'];
+    if (coords is! List || coords.length < 2) return null;
+    final points = <LatLng>[];
+    for (final c in coords) {
+      if (c is! List || c.length < 2) continue;
+      points.add(LatLng((c[0] as num).toDouble(), (c[1] as num).toDouble()));
+    }
+    return points.length >= 2 ? points : null;
   }
 
   static List<List<double>> _decodePolyline(String? encoded) {

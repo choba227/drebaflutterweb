@@ -573,6 +573,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     if (_isCancelling) return;
     setState(() => _isCancelling = true);
     try {
+      _matchingSubscription?.cancel();
+      _bookingStatusSubscription?.cancel();
+      _timer?.cancel();
       if (_bookingId != null) {
         await _firestoreService.cancelBooking(
           _bookingId!,
@@ -582,8 +585,17 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       }
     } catch (e) {
       debugPrint('cancelBooking: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Annulation impossible: $e'),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+      }
     } finally {
       if (mounted) {
+        setState(() => _isCancelling = false);
         AppNavigationHelper.exitToClientDashboard(context);
       }
     }
@@ -670,7 +682,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     );
     if (!mounted) return;
     setState(() {
-      _routePoints = RouteService.latLngPolyline(route);
+      _routePoints = RouteService.displayPolyline(route);
     });
   }
 
@@ -828,8 +840,10 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final driversFound = state?.driversFound ?? 0;
     final driversNotified = state?.driversNotified ?? 0;
     final requestSent = _isPublished || _isSearching;
-    final notified = driversNotified > 0;
-    final waitingResponse = notified && state?.status != BatchMatchingStatus.accepted;
+    final driversContacted =
+        driversNotified > 0 || (driversFound > 0 && requestSent);
+    final waitingResponse =
+        driversContacted && state?.status != BatchMatchingStatus.accepted;
 
     return Stack(
       fit: StackFit.expand,
@@ -841,9 +855,22 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             clientLocation: clientLocation,
             customMarkers: _buildRealMatchMarkers(state),
             routePointsForAnimation: routePoints,
+            polylines: routePoints != null && routePoints.length >= 2
+                ? [
+                    Polyline(
+                      polylineId: const PolylineId('publication_route'),
+                      points: routePoints,
+                      width: 4,
+                      color: AppTheme.primaryOrange,
+                      geodesic: true,
+                    ),
+                  ]
+                : null,
             show3DEffect: false,
             showMyLocationButton: false,
             showZoomControls: false,
+            scrollGesturesEnabled: false,
+            zoomGesturesEnabled: false,
             animatePulse: true,
             searchRadiusMeters: searchRadiusM,
           ),
@@ -967,7 +994,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                     SizedBox(height: sp * 1.2),
                     BookingSearchTimeline(
                       requestSent: requestSent,
-                      driversNotified: notified,
+                      driversNotified: driversContacted,
                       waitingResponse: waitingResponse,
                       isDark: isDark,
                       driversFound: driversFound > 0 ? driversFound : null,

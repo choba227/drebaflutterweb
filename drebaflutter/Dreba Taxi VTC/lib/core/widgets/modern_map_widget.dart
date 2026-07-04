@@ -38,6 +38,8 @@ class ModernMapWidget extends StatefulWidget {
   /// Points de la route pour afficher une médiane animée (pickup → arrêts → destination).
   final List<LatLng>? routePointsForAnimation;
   final List<Marker>? customMarkers;
+  /// Masque le pin A départ (ex. accueil : position via myLocation bleu).
+  final bool showPickupMarker;
 
   const ModernMapWidget({
     super.key,
@@ -59,6 +61,7 @@ class ModernMapWidget extends StatefulWidget {
     this.polylines,
     this.routePointsForAnimation,
     this.customMarkers,
+    this.showPickupMarker = true,
   });
 
   @override
@@ -71,6 +74,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   Timer? _pulseTimer;
   double _pulseProgress = 0.0; // 0..1
   double _currentZoom = 13.0;
+  LatLng? _cameraTarget;
   bool _mapReady = false;
   bool _mapLoadTimedOut = false;
   Timer? _webMapTimeout;
@@ -190,7 +194,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
     }
 
     // Pins style Uber : A (départ), B (arrivée), 1 2 3 (arrêts)
-    if (widget.pickupLocation != null) {
+    if (widget.showPickupMarker && widget.pickupLocation != null) {
       markers.add(
         MapUberStyleHelper.pickupMarker(
           id: const MarkerId('pickup'),
@@ -225,8 +229,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       return Set<Polyline>.of(widget.polylines!);
     }
     final routePoints = widget.routePointsForAnimation;
-    // Au moins 3 points = itinéraire Google (évite la ligne droite départ→arrivée).
-    if (routePoints == null || routePoints.length < 3) {
+    if (routePoints == null || routePoints.length < 2) {
       return const <Polyline>{};
     }
     return {
@@ -273,7 +276,10 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       },
       onTap: widget.onMapTap != null ? _onMapTap : null,
       onLongPress: widget.onMapLongPress != null ? _onMapLongPress : null,
-      onCameraMove: (pos) => _currentZoom = pos.zoom,
+      onCameraMove: (pos) {
+        _currentZoom = pos.zoom;
+        _cameraTarget = pos.target;
+      },
       myLocationEnabled: widget.showMyLocationButton,
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,
@@ -281,11 +287,14 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       scrollGesturesEnabled: widget.scrollGesturesEnabled,
       tiltGesturesEnabled: true,
       rotateGesturesEnabled: true,
-      gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
-        Factory<PanGestureRecognizer>(() => PanGestureRecognizer()),
-        Factory<ScaleGestureRecognizer>(() => ScaleGestureRecognizer()),
-        Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-      },
+      gestureRecognizers: widget.scrollGesturesEnabled ||
+              widget.zoomGesturesEnabled
+          ? <Factory<OneSequenceGestureRecognizer>>{
+              Factory<PanGestureRecognizer>(() => PanGestureRecognizer()),
+              Factory<ScaleGestureRecognizer>(() => ScaleGestureRecognizer()),
+              Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
+            }
+          : const <Factory<OneSequenceGestureRecognizer>>{},
       markers: markers,
       polylines: polylines,
       circles: circles,
@@ -373,7 +382,10 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
             Positioned(
               right: 12,
               bottom: 140,
-              child: Column(
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (_) {},
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   if (widget.showMyLocationButton && widget.clientLocation != null)
@@ -453,6 +465,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
                 ],
               ),
             ),
+            ),
         ],
       ),
     );
@@ -529,13 +542,33 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   Future<void> _zoomIn() async {
     final controller = await _getController();
     if (controller == null) return;
-    await controller.animateCamera(CameraUpdate.zoomIn());
+    final target = _cameraTarget ??
+        widget.pickupLocation ??
+        (widget.initialLat != null && widget.initialLng != null
+            ? LatLng(widget.initialLat!, widget.initialLng!)
+            : const LatLng(13.5127, 2.1124));
+    final nextZoom = (_currentZoom + 1).clamp(10.0, 19.0);
+    await controller.animateCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(target: target, zoom: nextZoom),
+      ),
+    );
   }
 
   Future<void> _zoomOut() async {
     final controller = await _getController();
     if (controller == null) return;
-    await controller.animateCamera(CameraUpdate.zoomOut());
+    final target = _cameraTarget ??
+        widget.pickupLocation ??
+        (widget.initialLat != null && widget.initialLng != null
+            ? LatLng(widget.initialLat!, widget.initialLng!)
+            : const LatLng(13.5127, 2.1124));
+    final nextZoom = (_currentZoom - 1).clamp(10.0, 19.0);
+    await controller.animateCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(target: target, zoom: nextZoom),
+      ),
+    );
   }
 
   @override

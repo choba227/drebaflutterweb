@@ -3393,9 +3393,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             Column(
               children: [
                 Material(
-                  color: isNegative
-                      ? AppTheme.errorRed
-                      : AppTheme.primaryOrange.withValues(alpha: 0.12),
+                  color: isNegative ? AppTheme.errorRed : AppTheme.primaryBlack,
                   borderRadius: BorderRadius.circular(12),
                   child: InkWell(
                     onTap: () => context.push('/driver-recharge'),
@@ -3404,21 +3402,21 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       padding: const EdgeInsets.all(10),
                       child: Icon(
                         Icons.add_rounded,
-                        color: isNegative ? Colors.white : AppTheme.primaryOrange,
+                        color: Colors.white,
                         size: 24,
                       ),
                     ),
                   ),
                 ),
                 TextButton(
-                  onPressed: () => _openFinancesTab(segment: 1),
+                  onPressed: () => context.push('/driver-recharge'),
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   child: Text(
-                    'Mouvements',
+                    'Recharger',
                     style: GoogleFonts.poppins(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,

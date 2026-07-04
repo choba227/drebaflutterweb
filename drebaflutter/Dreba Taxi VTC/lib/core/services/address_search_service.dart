@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geocoding/geocoding.dart';
@@ -12,6 +12,25 @@ import '../config/google_maps_config.dart';
 import 'location_service.dart';
 
 class AddressSearchService {
+  static Uri _webProxyUri(String path, Map<String, String> query) {
+    final base = Uri.base;
+    return base.replace(path: path, queryParameters: query);
+  }
+
+  static Future<Map<String, dynamic>?> _getJsonFromProxy(
+    String path,
+    Map<String, String> query,
+  ) async {
+    try {
+      final uri = _webProxyUri(path, query);
+      final response = await http.get(uri).timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) return null;
+      return json.decode(response.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('Proxy $path: $e');
+      return null;
+    }
+  }
   /// Résout la meilleure correspondance Google pour une adresse tapée (sans sélection explicite).
   static Future<AddressSuggestion?> resolveBestMatch(String query) async {
     final clean = query.trim();
@@ -368,23 +387,34 @@ class AddressSearchService {
   static Future<List<AddressSuggestion>> _searchGooglePlacesAutocomplete(
     String query,
   ) async {
-    final uri = Uri.https(
-      GoogleMapsConfig.directionsHost,
-      _placesAutocompletePath,
-      {
+    Map<String, dynamic>? data;
+    if (kIsWeb) {
+      data = await _getJsonFromProxy('/api/places-autocomplete', {
         'input': query,
-        'key': GoogleMapsConfig.apiKey,
         'language': 'fr',
         'components': 'country:ne',
-        'location': '13.5137,2.1098', // Niamey
+        'location': '13.5137,2.1098',
         'radius': '35000',
-      },
-    );
+      });
+    } else {
+      final uri = Uri.https(
+        GoogleMapsConfig.directionsHost,
+        _placesAutocompletePath,
+        {
+          'input': query,
+          'key': GoogleMapsConfig.apiKey,
+          'language': 'fr',
+          'components': 'country:ne',
+          'location': '13.5137,2.1098',
+          'radius': '35000',
+        },
+      );
+      final response = await http.get(uri).timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) return [];
+      data = json.decode(response.body) as Map<String, dynamic>;
+    }
+    if (data == null) return [];
 
-    final response = await http.get(uri).timeout(const Duration(seconds: 5));
-    if (response.statusCode != 200) return [];
-
-    final data = json.decode(response.body) as Map<String, dynamic>;
     final status = data['status']?.toString() ?? '';
     if (status != 'OK' && status != 'ZERO_RESULTS') {
       return [];
@@ -429,21 +459,30 @@ class AddressSearchService {
   static Future<(double, double)?> _resolveGooglePlaceCoordinates(
     String placeId,
   ) async {
-    final uri = Uri.https(
-      GoogleMapsConfig.directionsHost,
-      GoogleMapsConfig.geocodePath,
-      {
-        'place_id': placeId,
-        'key': GoogleMapsConfig.apiKey,
-        'language': 'fr',
-        'region': 'ne',
-      },
-    );
-
     try {
-      final response = await http.get(uri).timeout(const Duration(seconds: 5));
-      if (response.statusCode != 200) return null;
-      final data = json.decode(response.body) as Map<String, dynamic>;
+      Map<String, dynamic>? data;
+      if (kIsWeb) {
+        data = await _getJsonFromProxy('/api/geocode', {
+          'place_id': placeId,
+          'language': 'fr',
+          'region': 'ne',
+        });
+      } else {
+        final uri = Uri.https(
+          GoogleMapsConfig.directionsHost,
+          GoogleMapsConfig.geocodePath,
+          {
+            'place_id': placeId,
+            'key': GoogleMapsConfig.apiKey,
+            'language': 'fr',
+            'region': 'ne',
+          },
+        );
+        final response = await http.get(uri).timeout(const Duration(seconds: 5));
+        if (response.statusCode != 200) return null;
+        data = json.decode(response.body) as Map<String, dynamic>;
+      }
+      if (data == null) return null;
       if (data['status'] != 'OK') return null;
       final results = (data['results'] as List?) ?? [];
       if (results.isEmpty) return null;
@@ -617,22 +656,31 @@ class AddressSearchService {
   /// Recherche via Google Geocoding API (prioritaire)
   static Future<List<AddressSuggestion>> _searchGoogleGeocode(
       String query) async {
-    final uri = Uri.https(
-      GoogleMapsConfig.directionsHost,
-      GoogleMapsConfig.geocodePath,
-      {
+    Map<String, dynamic>? data;
+    if (kIsWeb) {
+      data = await _getJsonFromProxy('/api/geocode', {
         'address': query,
-        'key': GoogleMapsConfig.apiKey,
         'language': 'fr',
         'region': 'ne',
         'components': 'country:ne',
-      },
-    );
-
-    final response = await http.get(uri).timeout(const Duration(seconds: 5));
-    if (response.statusCode != 200) return [];
-
-    final data = json.decode(response.body) as Map<String, dynamic>;
+      });
+    } else {
+      final uri = Uri.https(
+        GoogleMapsConfig.directionsHost,
+        GoogleMapsConfig.geocodePath,
+        {
+          'address': query,
+          'key': GoogleMapsConfig.apiKey,
+          'language': 'fr',
+          'region': 'ne',
+          'components': 'country:ne',
+        },
+      );
+      final response = await http.get(uri).timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) return [];
+      data = json.decode(response.body) as Map<String, dynamic>;
+    }
+    if (data == null) return [];
     if (data['status'] != 'OK') return [];
 
     final results = (data['results'] as List?) ?? [];

@@ -36,9 +36,15 @@ import '../../../reservation/presentation/pages/reservation_uber_flow_page.dart'
 import 'lost_items_page.dart';
 
 class ClientDashboardPage extends StatefulWidget {
-  const ClientDashboardPage({super.key, this.initialTabIndex = 0});
+  const ClientDashboardPage({
+    super.key,
+    this.initialTabIndex = 0,
+    this.reservationFlowKey = 0,
+  });
 
   final int initialTabIndex;
+  /// Nonce URL pour réinitialiser le flux réservation après annulation.
+  final int reservationFlowKey;
 
   /// Compatibilité liens/notifications avec l'ancienne barre à 6 onglets.
   static int normalizeTabIndex(int legacyTab) {
@@ -92,11 +98,15 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   String? _trackedActiveBookingStatus;
   String? _trackedActiveRideStatus;
 
+  /// Incrémenté au retour d'un parcours course pour réinitialiser l'accueil réservation.
+  late int _reservationFlowResetKey;
+
   ModalRoute<void>? _currentRoute;
 
   @override
   void initState() {
     super.initState();
+    _reservationFlowResetKey = widget.reservationFlowKey;
     final index = ClientDashboardPage.normalizeTabIndex(widget.initialTabIndex);
     _tabController = TabController(length: 4, vsync: this, initialIndex: index);
     // Écouter les changements d'onglet pour forcer le rebuild de l'IndexedStack
@@ -120,6 +130,15 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   @override
+  void didUpdateWidget(ClientDashboardPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reservationFlowKey != oldWidget.reservationFlowKey &&
+        widget.reservationFlowKey != 0) {
+      _reservationFlowResetKey = widget.reservationFlowKey;
+    }
+  }
+
+  @override
   void dispose() {
     if (_currentRoute != null) routeObserver.unsubscribe(this);
     _clientSubscription?.cancel();
@@ -133,7 +152,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     // Retour sur l'accueil : libérer focus et rafraîchir la session (profil modifié, etc.)
     if (!mounted) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    _initialLoad(); // Rafraîchir nom, téléphone après modification du profil
+    _initialLoad();
+    setState(() => _reservationFlowResetKey++);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) FocusManager.instance.primaryFocus?.unfocus();
     });
@@ -519,6 +539,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
             children: [
               RepaintBoundary(
                 child: ReservationUberFlowPage(
+                  key: ValueKey('reservation_flow_$_reservationFlowResetKey'),
                   embeddedInDashboard: true,
                   onNotificationsPressed: () => _showNotifications(context),
                   onFavoritesPressed: () => context.push('/favorites'),

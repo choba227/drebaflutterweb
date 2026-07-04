@@ -21,6 +21,12 @@ class Transaction {
   final double? balanceBefore;
   /// Solde portefeuille après l'opération.
   final double? balanceAfter;
+  /// Gains retirables avant l'opération (chauffeur).
+  final double? withdrawableBefore;
+  /// Gains retirables après l'opération (chauffeur).
+  final double? withdrawableAfter;
+  /// Identifiant course liée.
+  final String? bookingId;
 
   Transaction({
     this.transactionId,
@@ -40,6 +46,9 @@ class Transaction {
     this.createdAt,
     this.balanceBefore,
     this.balanceAfter,
+    this.withdrawableBefore,
+    this.withdrawableAfter,
+    this.bookingId,
   });
 
   factory Transaction.fromFirestore(DocumentSnapshot doc) {
@@ -66,6 +75,17 @@ class Transaction {
       createdAt: created is Timestamp ? created.toDate() : null,
       balanceBefore: (data['balanceBefore'] is num) ? (data['balanceBefore'] as num).toDouble() : null,
       balanceAfter: (data['balanceAfter'] is num) ? (data['balanceAfter'] as num).toDouble() : null,
+      withdrawableBefore: (data['withdrawableBefore'] is num)
+          ? (data['withdrawableBefore'] as num).toDouble()
+          : (data['withdrawableEarningsBefore'] is num)
+              ? (data['withdrawableEarningsBefore'] as num).toDouble()
+              : null,
+      withdrawableAfter: (data['withdrawableAfter'] is num)
+          ? (data['withdrawableAfter'] as num).toDouble()
+          : (data['withdrawableEarningsAfter'] is num)
+              ? (data['withdrawableEarningsAfter'] as num).toDouble()
+              : null,
+      bookingId: data['bookingId']?.toString(),
     );
   }
 
@@ -88,6 +108,9 @@ class Transaction {
       'createdAt': FieldValue.serverTimestamp(),
       if (balanceBefore != null) 'balanceBefore': balanceBefore,
       if (balanceAfter != null) 'balanceAfter': balanceAfter,
+      if (withdrawableBefore != null) 'withdrawableBefore': withdrawableBefore,
+      if (withdrawableAfter != null) 'withdrawableAfter': withdrawableAfter,
+      if (bookingId != null) 'bookingId': bookingId,
     };
   }
 }

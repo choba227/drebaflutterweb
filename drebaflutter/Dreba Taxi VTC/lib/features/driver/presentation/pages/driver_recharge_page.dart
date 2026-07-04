@@ -254,7 +254,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
           : image.path.split('/').last;
       if (!mounted) return;
       setState(() {
-        _receiptFile = File(image.path);
+        _receiptFile = image;
         _receiptFileName = name;
         _receiptType = 'image';
       });
@@ -271,19 +271,34 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
   }
 
   Future<void> _pickReceiptPdf() async {
+    if (kIsWeb) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Sur le web, utilisez une photo du reçu (PDF non supporté).',
+            ),
+            backgroundColor: AppTheme.primaryOrange,
+          ),
+        );
+      }
+      return;
+    }
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf'],
+        withData: true,
       );
       if (result == null || result.files.isEmpty) return;
       final file = result.files.single;
-      if (file.path == null) {
+      final path = file.path;
+      if (path == null || path.isEmpty) {
         throw Exception('Fichier PDF introuvable');
       }
       if (!mounted) return;
       setState(() {
-        _receiptFile = File(file.path!);
+        _receiptFile = XFile(path, name: file.name);
         _receiptFileName = file.name;
         _receiptType = 'pdf';
       });
@@ -310,7 +325,23 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
 
     setState(() => _isUploadingReceipt = true);
     try {
-      final ocrResult = await RechargeOcrService.extractAmountAndValidateDreba(_receiptFile!);
+      OcrReceiptResult ocrResult;
+      if (kIsWeb) {
+        final manualAmount = _effectiveSelectedAmount;
+        if (manualAmount == null || manualAmount < 500) {
+          throw Exception(
+            'Sélectionnez un montant (≥ 500 F) avant d\'envoyer le reçu sur le web.',
+          );
+        }
+        ocrResult = OcrReceiptResult(
+          amount: manualAmount,
+          drebaValid: true,
+        );
+      } else {
+        ocrResult = await RechargeOcrService.extractAmountAndValidateFromXFile(
+          _receiptFile!,
+        );
+      }
       if (!ocrResult.drebaValid || ocrResult.errorMessage != null) {
         if (mounted) {
           setState(() => _isUploadingReceipt = false);
@@ -365,13 +396,11 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
           ? '.pdf'
           : '';
       final path = 'driverRechargeReceipts/${_driverId!}/${timestamp}_$fileName$ext';
-      final contentType =
-          _receiptType == 'pdf' ? 'application/pdf' : 'image/jpeg';
-      final receiptUrl = await _storageService.uploadFile(
+      final receiptUrl = await _storageService.uploadXFile(
         _receiptFile!,
-        path,
-        contentType: contentType,
-        maxSizeBytes: 10 * 1024 * 1024,
+        path.endsWith('.jpg') || path.endsWith('.jpeg') || path.endsWith('.png')
+            ? path
+            : '${path.split('.').first}.jpg',
       );
 
       final driverName = _driverName ?? 'Chauffeur';

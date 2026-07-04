@@ -562,16 +562,30 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   }
 
   void _cancel() {
+    if (_isCancelling) return;
     HapticFeedbackHelper.light();
-    if (_bookingId != null) {
-      _firestoreService.cancelBooking(
-        _bookingId!,
-        cancelReason: 'client_cancelled',
-        cancelledBy: 'client',
-      );
-    }
-    if (mounted) {
-      AppNavigationHelper.exitToClientDashboard(GoRouter.of(context));
+    _performCancel();
+  }
+
+  bool _isCancelling = false;
+
+  Future<void> _performCancel() async {
+    if (_isCancelling) return;
+    setState(() => _isCancelling = true);
+    try {
+      if (_bookingId != null) {
+        await _firestoreService.cancelBooking(
+          _bookingId!,
+          cancelReason: 'client_cancelled',
+          cancelledBy: 'client',
+        );
+      }
+    } catch (e) {
+      debugPrint('cancelBooking: $e');
+    } finally {
+      if (mounted) {
+        AppNavigationHelper.exitToClientDashboard(GoRouter.of(context));
+      }
     }
   }
 
@@ -583,6 +597,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     if (_bookingId == null) {
       final quit = await showDialog<bool>(
         context: context,
+        barrierDismissible: false,
         builder: (ctx) => AlertDialog(
           title: const Text('Annuler la préparation ?'),
           content: const Text(
@@ -608,6 +623,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
     final cancel = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: const Text('Course en cours'),
         content: const Text(
@@ -631,7 +647,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     );
 
     if (cancel == true && mounted) {
-      _cancel();
+      await _performCancel();
     }
   }
 

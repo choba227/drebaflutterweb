@@ -426,9 +426,72 @@ class WalletService {
     return (data?['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
   }
 
+  static final Set<String> _withdrawableRepairAttempted = {};
+
+  /// Corrige les gains retirables sous-comptés (courses wallet créditées en balance seule).
+  static Future<void> repairWithdrawableEarningsIfUndershot(
+    String driverId,
+  ) async {
+    if (_withdrawableRepairAttempted.contains(driverId)) return;
+    _withdrawableRepairAttempted.add(driverId);
+    try {
+      final ref = FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(driverId);
+      final doc = await ref.get();
+      if (!doc.exists) return;
+      final stored = _withdrawableFromData(doc.data());
+
+      final txSnap = await FirebaseFirestore.instance
+          .collection(_transactionsCollection)
+          .where('driverId', isEqualTo: driverId)
+          .where('status', isEqualTo: 'completed')
+          .limit(500)
+          .get();
+
+      double computed = 0;
+      for (final d in txSnap.docs) {
+        final data = d.data();
+        final type = data['type']?.toString() ?? '';
+        final amount = (data['amount'] as num?)?.toDouble() ?? 0;
+        if (type == 'ride_credit') {
+          final pm = (data['paymentMethod'] ?? '').toString().toLowerCase();
+          final eligible =
+              data['withdrawalEligible'] == true || pm == 'wallet';
+          if (eligible) computed += amount;
+        } else if (type == 'withdrawal') {
+          computed -= amount;
+        } else if (type == 'commission') {
+          computed -=
+              (data['withdrawableUsed'] as num?)?.toDouble() ?? 0;
+        } else if (type == 'withdrawal_refund' ||
+            type == 'withdrawal_cancel') {
+          computed += amount;
+        }
+      }
+      if (computed < 0) computed = 0;
+
+      if (computed > stored + 0.5) {
+        await ref.set(
+          {
+            'withdrawableEarnings': computed,
+            'withdrawableRepairedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+        debugPrint(
+          'WalletService: withdrawable réparé $stored → $computed ($driverId)',
+        );
+      }
+    } catch (e) {
+      debugPrint('WalletService repairWithdrawable: $e');
+    }
+  }
+
   /// Snapshot solde opérationnel + gains retirables (séparés).
   static Future<DriverWalletFunds> getDriverWalletFunds(String driverId) async {
     try {
+      await repairWithdrawableEarningsIfUndershot(driverId);
       final doc = await FirebaseFirestore.instance
           .collection(_driverCreditsCollection)
           .doc(driverId)

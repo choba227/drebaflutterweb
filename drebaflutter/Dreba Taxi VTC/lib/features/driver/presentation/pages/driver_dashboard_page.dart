@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -881,7 +882,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       debugPrint('acceptBooking error: $e\n$st');
       final errorText = e is FirebaseException
           ? (e.message ?? e.code)
-          : e.toString().replaceAll('Exception: ', '');
+          : e.toString().contains('converted future')
+              ? 'Connexion ou permissions Firebase indisponibles. Rechargez la page ou vérifiez votre session.'
+              : e.toString().replaceAll('Exception: ', '');
       final lowerError = errorText.toLowerCase();
       final insufficientCommissionError =
           lowerError.contains('solde crédit insuffisant') ||
@@ -3059,6 +3062,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final isLoading = fundsSnap.connectionState == ConnectionState.waiting &&
             !fundsSnap.hasData;
         final isNegative = funds.balance < 0;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
 
         return ListView(
           padding: ResponsiveHelper.containerPadding(context),
@@ -3310,25 +3314,39 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     required bool isNegative,
     required bool compact,
   }) {
-    final accent =
-        isNegative ? AppTheme.errorRed : AppTheme.primaryGreen;
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isNegative
-              ? [
+        color: isNegative
+            ? null
+            : (Theme.of(context).brightness == Brightness.dark
+                ? AppTheme.darkSurfaceContainer
+                : Colors.white),
+        gradient: isNegative
+            ? LinearGradient(
+                colors: [
                   AppTheme.errorRed.withOpacity(0.2),
                   AppTheme.errorRed.withOpacity(0.08),
-                ]
-              : [
-                  AppTheme.primaryGreen.withOpacity(0.15),
-                  AppTheme.accentGold.withOpacity(0.1),
                 ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : null,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: accent.withOpacity(0.35), width: 1.5),
+        border: Border.all(
+          color: isNegative
+              ? AppTheme.errorRed.withOpacity(0.35)
+              : AppTheme.primaryBlack.withValues(alpha: 0.12),
+          width: 1.5,
+        ),
+        boxShadow: isNegative
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -3344,7 +3362,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   style: GoogleFonts.poppins(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.grey700,
+                      color: isNegative
+                          ? AppTheme.errorRed
+                          : AppTheme.primaryBlack,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -3354,16 +3374,16 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         : '${balance.toStringAsFixed(0)} FCFA',
                     style: GoogleFonts.poppins(
                       fontSize: compact ? 22 : 28,
-                      fontWeight: FontWeight.w700,
-                      color: isNegative ? AppTheme.errorRed : accent,
+                      fontWeight: FontWeight.w800,
+                      color: isNegative ? AppTheme.errorRed : AppTheme.primaryBlack,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Recharges, commissions, crédits courses',
+                    'Crédit pour accepter des courses (recharges + gains)',
                     style: GoogleFonts.poppins(
                       fontSize: 11,
-                      color: AppTheme.grey600,
+                      color: isNegative ? AppTheme.errorRed : AppTheme.grey700,
                     ),
                   ),
                 ],
@@ -3372,14 +3392,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             Column(
               children: [
                 Material(
-                  color: AppTheme.accentGold,
+                  color: isNegative
+                      ? AppTheme.errorRed
+                      : AppTheme.primaryOrange.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
                   child: InkWell(
                     onTap: () => context.push('/driver-recharge'),
                     borderRadius: BorderRadius.circular(12),
-                    child: const Padding(
-                      padding: EdgeInsets.all(10),
-                      child: Icon(Icons.add_rounded, color: Colors.white, size: 24),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Icon(
+                        Icons.add_rounded,
+                        color: isNegative ? Colors.white : AppTheme.primaryOrange,
+                        size: 24,
+                      ),
                     ),
                   ),
                 ),
@@ -4643,16 +4669,20 @@ class _FluxSection extends StatelessWidget {
                         context,
                         data: TransactionReceiptData(
                           receiptTitle: _receiptTitleForType(t.type),
+                          operationType: _labelForType(t.type),
                           amount: displayAmount,
                           dateTime:
                               t.timestamp ?? t.createdAt ?? DateTime.now(),
                           statusLabel: statusLabel,
                           paymentMethod: t.paymentMethod,
                           reference: t.transactionId,
+                          bookingId: t.bookingId,
                           beneficiaryName: null,
                           isDebit: isDeduction,
                           balanceBefore: t.balanceBefore,
                           balanceAfter: t.balanceAfter,
+                          withdrawableBefore: t.withdrawableBefore,
+                          withdrawableAfter: t.withdrawableAfter,
                         ),
                       );
                     },

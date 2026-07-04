@@ -6,7 +6,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:share_plus/share_plus.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/share_export_helper.dart';
@@ -18,16 +17,22 @@ class TransactionReceiptData {
     required this.amount,
     required this.dateTime,
     required this.statusLabel,
+    this.operationType,
     this.paymentMethod,
     this.reference,
     this.beneficiaryName,
+    this.bookingId,
     this.isDebit = false,
     this.balanceBefore,
     this.balanceAfter,
+    this.withdrawableBefore,
+    this.withdrawableAfter,
   });
 
   /// Titre affiché sous le logo (ex. "Reçu de retrait", "Reçu de pénalité").
   final String receiptTitle;
+  /// Libellé métier (ex. "Crédit course", "Commission").
+  final String? operationType;
   /// Montant (négatif pour déductions).
   final double amount;
   final DateTime dateTime;
@@ -35,6 +40,7 @@ class TransactionReceiptData {
   final String? paymentMethod;
   /// Référence (ex. n° transaction, n° course).
   final String? reference;
+  final String? bookingId;
   final String? beneficiaryName;
   /// Si true, montant affiché en rouge (sortie d'argent).
   final bool isDebit;
@@ -42,6 +48,8 @@ class TransactionReceiptData {
   final double? balanceBefore;
   /// Solde après l'opération (affiché en bas des détails si présent avec [balanceBefore]).
   final double? balanceAfter;
+  final double? withdrawableBefore;
+  final double? withdrawableAfter;
 }
 
 /// Reçu d'opération élégant avec logo DREBA, export image et PDF.
@@ -129,18 +137,26 @@ class TransactionReceiptWidget extends StatelessWidget {
             const SizedBox(height: 16),
             const Divider(height: 1),
             const SizedBox(height: 12),
+            if (data.operationType != null && data.operationType!.isNotEmpty)
+              _row('Opération', data.operationType!, textPrimary, textSecondary),
             _row('Date', DateFormat('dd/MM/yyyy à HH:mm', 'fr').format(data.dateTime), textPrimary, textSecondary),
             _row('Statut', data.statusLabel, textPrimary, textSecondary),
             if (data.paymentMethod != null && data.paymentMethod!.isNotEmpty)
               _row('Moyen', data.paymentMethod!, textPrimary, textSecondary),
+            if (data.bookingId != null && data.bookingId!.isNotEmpty)
+              _row('Course', data.bookingId!, textPrimary, textSecondary),
             if (data.reference != null && data.reference!.isNotEmpty)
               _row('Référence', data.reference!, textPrimary, textSecondary),
             if (data.beneficiaryName != null && data.beneficiaryName!.isNotEmpty)
               _row('Bénéficiaire', data.beneficiaryName!, textPrimary, textSecondary),
             if (data.balanceBefore != null && data.balanceAfter != null) ...[
               const SizedBox(height: 8),
-              _row('Solde avant', '${_numberFormat.format(data.balanceBefore!.round())} FCFA', textPrimary, textSecondary),
-              _row('Solde après', '${_numberFormat.format(data.balanceAfter!.round())} FCFA', textPrimary, _amountColor, bold: true),
+              _row('Solde op. avant', '${_numberFormat.format(data.balanceBefore!.round())} FCFA', textPrimary, textSecondary),
+              _row('Solde op. après', '${_numberFormat.format(data.balanceAfter!.round())} FCFA', textPrimary, _amountColor, bold: true),
+            ],
+            if (data.withdrawableBefore != null && data.withdrawableAfter != null) ...[
+              _row('Gains retirables avant', '${_numberFormat.format(data.withdrawableBefore!.round())} FCFA', textPrimary, textSecondary),
+              _row('Gains retirables après', '${_numberFormat.format(data.withdrawableAfter!.round())} FCFA', textPrimary, _amountColor, bold: true),
             ],
           ],
         ),
@@ -195,60 +211,84 @@ class TransactionReceiptWidget extends StatelessWidget {
     final sign = data.amount < 0 ? '' : '+';
     final displayAmount = data.amount.abs();
 
+    final rows = <List<String>>[
+      if (data.operationType != null && data.operationType!.isNotEmpty)
+        ['Opération', data.operationType!],
+      ['Date', DateFormat('dd/MM/yyyy à HH:mm', 'fr').format(data.dateTime)],
+      ['Statut', data.statusLabel],
+      if (data.paymentMethod != null && data.paymentMethod!.isNotEmpty)
+        ['Moyen', data.paymentMethod!],
+      if (data.bookingId != null && data.bookingId!.isNotEmpty)
+        ['Course', data.bookingId!],
+      if (data.reference != null && data.reference!.isNotEmpty)
+        ['Référence', data.reference!],
+      if (data.beneficiaryName != null && data.beneficiaryName!.isNotEmpty)
+        ['Bénéficiaire', data.beneficiaryName!],
+      if (data.balanceBefore != null && data.balanceAfter != null) ...[
+        ['Solde op. avant', '${numberFormat.format(data.balanceBefore!.round())} FCFA'],
+        ['Solde op. après', '${numberFormat.format(data.balanceAfter!.round())} FCFA'],
+      ],
+      if (data.withdrawableBefore != null && data.withdrawableAfter != null) ...[
+        [
+          'Gains retirables avant',
+          '${numberFormat.format(data.withdrawableBefore!.round())} FCFA',
+        ],
+        [
+          'Gains retirables après',
+          '${numberFormat.format(data.withdrawableAfter!.round())} FCFA',
+        ],
+      ],
+    ];
+
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a5,
-        margin: const pw.EdgeInsets.all(24),
-        build: (pw.Context ctx) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.center,
-            mainAxisSize: pw.MainAxisSize.min,
-            children: [
-              pw.Text(
-                'DREBA',
-                style: pw.TextStyle(
-                  fontSize: 22,
-                  fontWeight: pw.FontWeight.bold,
-                  color: PdfColor(
-                    AppTheme.accentGold.red / 255,
-                    AppTheme.accentGold.green / 255,
-                    AppTheme.accentGold.blue / 255,
-                  ),
+        margin: const pw.EdgeInsets.all(28),
+        build: (pw.Context ctx) => [
+          pw.Center(
+            child: pw.Text(
+              'DREBA TAXI VTC',
+              style: pw.TextStyle(
+                fontSize: 20,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor(
+                  AppTheme.accentGold.red / 255,
+                  AppTheme.accentGold.green / 255,
+                  AppTheme.accentGold.blue / 255,
                 ),
               ),
-              pw.SizedBox(height: 4),
-              pw.Text(
-                data.receiptTitle,
-                style: const pw.TextStyle(fontSize: 12),
+            ),
+          ),
+          pw.SizedBox(height: 6),
+          pw.Center(
+            child: pw.Text(
+              data.receiptTitle,
+              style: const pw.TextStyle(fontSize: 12),
+            ),
+          ),
+          pw.SizedBox(height: 18),
+          pw.Center(
+            child: pw.Text(
+              '$sign${numberFormat.format(displayAmount.round())} FCFA',
+              style: pw.TextStyle(
+                fontSize: 26,
+                fontWeight: pw.FontWeight.bold,
+                color: primary,
               ),
-              pw.SizedBox(height: 16),
-              pw.Text(
-                '$sign${numberFormat.format(displayAmount.round())} FCFA',
-                style: pw.TextStyle(
-                  fontSize: 24,
-                  fontWeight: pw.FontWeight.bold,
-                  color: primary,
-                ),
-              ),
-              pw.SizedBox(height: 16),
-              pw.Divider(),
-              pw.SizedBox(height: 8),
-              _pdfRow(ctx, 'Date', DateFormat('dd/MM/yyyy à HH:mm', 'fr').format(data.dateTime)),
-              _pdfRow(ctx, 'Statut', data.statusLabel),
-              if (data.paymentMethod != null && data.paymentMethod!.isNotEmpty)
-                _pdfRow(ctx, 'Moyen', data.paymentMethod!),
-              if (data.reference != null && data.reference!.isNotEmpty)
-                _pdfRow(ctx, 'Référence', data.reference!),
-              if (data.beneficiaryName != null && data.beneficiaryName!.isNotEmpty)
-                _pdfRow(ctx, 'Bénéficiaire', data.beneficiaryName!),
-              if (data.balanceBefore != null && data.balanceAfter != null) ...[
-                pw.SizedBox(height: 8),
-                _pdfRow(ctx, 'Solde avant', '${numberFormat.format(data.balanceBefore!.round())} FCFA'),
-                _pdfRow(ctx, 'Solde après', '${numberFormat.format(data.balanceAfter!.round())} FCFA'),
-              ],
-            ],
-          );
-        },
+            ),
+          ),
+          pw.SizedBox(height: 18),
+          pw.Divider(),
+          pw.SizedBox(height: 10),
+          for (final row in rows) _pdfRow(ctx, row[0], row[1]),
+          pw.SizedBox(height: 24),
+          pw.Center(
+            child: pw.Text(
+              'Merci de votre confiance — Dréba VTC',
+              style: const pw.TextStyle(fontSize: 9),
+            ),
+          ),
+        ],
       ),
     );
 

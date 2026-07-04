@@ -9,6 +9,7 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/transaction_receipt_widget.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
@@ -454,6 +455,28 @@ class _ClientWalletFluxPageState extends State<ClientWalletFluxPage> {
               _detailRow('Course', t.bookingId!, theme.colorScheme.onSurfaceVariant),
             if (t.description.isNotEmpty && t.description != _labelForDescription(t.description))
               _detailRow('Détail', t.description, theme.colorScheme.onSurfaceVariant),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                TransactionReceiptWidget.showReceiptDialog(
+                  context,
+                  data: TransactionReceiptData(
+                    receiptTitle: 'Reçu Dréba',
+                    operationType: _labelForDescription(t.description),
+                    amount: t.amount,
+                    dateTime: t.timestamp ?? DateTime.now(),
+                    statusLabel: 'Terminé',
+                    paymentMethod: t.isDebit ? 'Portefeuille' : 'Recharge',
+                    reference: t.id,
+                    bookingId: t.bookingId,
+                    isDebit: t.isDebit,
+                  ),
+                );
+              },
+              icon: const Icon(Icons.receipt_long, size: 20),
+              label: const Text('Télécharger le reçu'),
+            ),
           ],
         ),
       ),

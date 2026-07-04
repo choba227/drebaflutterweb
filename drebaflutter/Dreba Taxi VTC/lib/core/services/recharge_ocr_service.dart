@@ -1,7 +1,8 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf_to_image_converter/pdf_to_image_converter.dart';
 
@@ -251,6 +252,26 @@ class RechargeOcrService {
     }
 
     return bestAmount;
+  }
+
+  /// Lecture OCR depuis [XFile] (mobile). Sur web, utiliser un montant saisi manuellement.
+  static Future<OcrReceiptResult> extractAmountAndValidateFromXFile(
+    XFile file,
+  ) async {
+    if (kIsWeb) {
+      return const OcrReceiptResult(
+        drebaValid: false,
+        errorMessage: 'OCR indisponible sur le web.',
+      );
+    }
+    final path = file.path;
+    if (path == null || path.isEmpty) {
+      return const OcrReceiptResult(
+        drebaValid: false,
+        errorMessage: 'Fichier illisible.',
+      );
+    }
+    return extractAmountAndValidateDreba(File(path));
   }
 
   static void dispose() {

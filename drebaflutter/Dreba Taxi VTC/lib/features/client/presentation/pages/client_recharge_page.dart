@@ -536,8 +536,8 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
   /// Retourne le montant à créditer si OCR valide (Dréba présent + montant détecté).
   Future<double?> _shouldAutoApproveReceipt(double amountFromOcr) async {
     if (_receiptFile == null) return null;
-    final size = await _receiptFile!.length();
-    if (size < 5 * 1024) return null;
+    final bytes = await _receiptFile!.readAsBytes();
+    if (bytes.length < 5 * 1024) return null;
     if (!['nita', 'amana'].contains(_receiptMethod)) return null;
     if (amountFromOcr >= 500 && amountFromOcr <= 500000) return amountFromOcr;
     return null;

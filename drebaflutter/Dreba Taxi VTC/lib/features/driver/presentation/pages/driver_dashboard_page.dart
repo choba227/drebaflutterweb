@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -104,6 +106,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
   bool _isOnline = false;
   StreamSubscription? _locationSub;
+  Timer? _webLocationTimer;
   DateTime? _lastLocationPushAt;
   late TabController _tabController;
   LatLng? _currentPosition;
@@ -217,6 +220,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   @override
   void dispose() {
     _locationSub?.cancel();
+    _webLocationTimer?.cancel();
     _historySubscription?.cancel();
     _activeBookingGuardSub?.cancel();
     _tabController.dispose();
@@ -656,6 +660,26 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
       // Démarrer le listener de position
       await _locationSub?.cancel();
+      _webLocationTimer?.cancel();
+      if (kIsWeb) {
+        _webLocationTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
+          if (!_isOnline || driverId != _driverId || !mounted) return;
+          try {
+            final p = await LocationService.getCurrentPosition();
+            if (p == null || !mounted) return;
+            setState(() => _currentPosition = LatLng(p.latitude, p.longitude));
+            await _firestore.updateDriverLocation(
+              driverId,
+              p.latitude,
+              p.longitude,
+              heading: p.heading,
+            );
+            _lastLocationPushAt = DateTime.now();
+          } catch (e) {
+            debugPrint('Web location update: $e');
+          }
+        });
+      } else {
       _locationSub = LocationService.getPositionStream().listen((p) async {
         // Vérifier que le mode en ligne est toujours actif et que le driverId n'a pas changé
         if (!_isOnline || driverId != _driverId || !mounted) {
@@ -692,6 +716,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         // En cas d'erreur du stream, ne pas désactiver le mode en ligne automatiquement
         // L'utilisateur peut toujours le faire manuellement
       });
+      }
     } catch (e) {
       debugPrint('Erreur mode en ligne: $e');
       if (mounted) {
@@ -797,6 +822,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
     // Annuler le listener de position d'abord
     await _locationSub?.cancel();
+    _webLocationTimer?.cancel();
     _locationSub = null;
 
     // Mettre à jour Firestore avant de mettre à jour l'état local
@@ -851,8 +877,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       if (mounted) {
         context.go('/driver-active-ride/${b.bookingId}');
       }
-    } catch (e) {
-      final errorText = e.toString().replaceAll('Exception: ', '');
+    } catch (e, st) {
+      debugPrint('acceptBooking error: $e\n$st');
+      final errorText = e is FirebaseException
+          ? (e.message ?? e.code)
+          : e.toString().replaceAll('Exception: ', '');
       final lowerError = errorText.toLowerCase();
       final insufficientCommissionError =
           lowerError.contains('solde crédit insuffisant') ||
@@ -3046,20 +3075,37 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: isNegative
-                      ? [
+                gradient: isNegative
+                    ? LinearGradient(
+                        colors: [
                           AppTheme.errorRed,
                           AppTheme.errorRed.withOpacity(0.85),
-                        ]
-                      : [
-                          AppTheme.accentGold,
-                          AppTheme.accentGold.withOpacity(0.85),
                         ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      )
+                    : null,
+                color: isNegative
+                    ? null
+                    : (isDark ? AppTheme.darkSurfaceContainer : Colors.white),
+                border: isNegative
+                    ? null
+                    : Border.all(
+                        color: isDark
+                            ? AppTheme.darkBorder
+                            : AppTheme.primaryBlack.withValues(alpha: 0.12),
+                        width: 1.5,
+                      ),
                 borderRadius: BorderRadius.circular(20),
+                boxShadow: isNegative || isDark
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.06),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -3072,7 +3118,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           'Solde opérationnel',
                           style: GoogleFonts.poppins(
                             fontSize: 13,
-                            color: Colors.white.withOpacity(0.9),
+                            fontWeight: FontWeight.w600,
+                            color: isNegative
+                                ? Colors.white.withOpacity(0.9)
+                                : (isDark
+                                    ? AppTheme.darkTextSecondary
+                                    : AppTheme.primaryBlack),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -3082,30 +3133,46 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               : '${numberFormat.format(funds.balance.round())} FCFA',
                           style: GoogleFonts.poppins(
                             fontSize: 28,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            color: isNegative
+                                ? Colors.white
+                                : (isDark
+                                    ? Colors.white
+                                    : AppTheme.primaryBlack),
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Recharges, commissions, crédits courses',
+                          'Crédit pour accepter des courses (recharges + gains)',
                           style: GoogleFonts.poppins(
                             fontSize: 11,
-                            color: Colors.white.withOpacity(0.85),
+                            color: isNegative
+                                ? Colors.white.withOpacity(0.85)
+                                : (isDark
+                                    ? AppTheme.darkTextSecondary
+                                    : AppTheme.grey700),
                           ),
                         ),
                       ],
                     ),
                   ),
                   Material(
-                    color: Colors.white.withOpacity(0.2),
+                    color: isNegative
+                        ? Colors.white.withOpacity(0.2)
+                        : AppTheme.primaryOrange.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
                       onTap: () => context.push('/driver-recharge'),
                       borderRadius: BorderRadius.circular(14),
-                      child: const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Icon(Icons.add_rounded, color: Colors.white, size: 28),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Icon(
+                          Icons.add_rounded,
+                          color: isNegative
+                              ? Colors.white
+                              : AppTheme.primaryOrange,
+                          size: 28,
+                        ),
                       ),
                     ),
                   ),

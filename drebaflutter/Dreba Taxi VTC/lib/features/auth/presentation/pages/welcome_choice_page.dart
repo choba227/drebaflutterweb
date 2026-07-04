@@ -107,7 +107,7 @@ class WelcomeChoicePage extends StatelessWidget {
                           width: double.infinity,
                           height: 54,
                           child: ElevatedButton(
-                            onPressed: () => context.go('/client-login'),
+                            onPressed: () => context.push('/client-login'),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: theme.colorScheme.primary,
                               foregroundColor: theme.colorScheme.onPrimary,
@@ -136,7 +136,7 @@ class WelcomeChoicePage extends StatelessWidget {
                           width: double.infinity,
                           height: 54,
                           child: OutlinedButton(
-                            onPressed: () => context.go('/driver-login'),
+                            onPressed: () => context.push('/driver-login'),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: theme.colorScheme.primary,
                               side: BorderSide(

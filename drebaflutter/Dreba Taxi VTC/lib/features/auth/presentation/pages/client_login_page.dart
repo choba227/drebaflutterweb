@@ -10,6 +10,7 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/services/settings_preferences_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/auth_error_helper.dart';
 import '../../../../core/utils/auth_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
@@ -395,9 +396,9 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                             ),
                             onPressed: _isLoading
                                 ? null
-                                : () => context.canPop()
-                                    ? context.pop()
-                                    : context.go('/welcome-choice'),
+                                : () => AppNavigationHelper.backFromAuthScreen(
+                                      GoRouter.of(context),
+                                    ),
                             tooltip: 'Retour',
                           ),
                         ),

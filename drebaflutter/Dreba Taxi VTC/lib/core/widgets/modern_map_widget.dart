@@ -157,6 +157,9 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   }
 
   Future<void> _onMapTap(LatLng point) async {
+    // Carte lecture seule (salle d'attente, aperçu) : pas de snackbar Niamey.
+    if (widget.onMapTap == null) return;
+
     if (!MapBounds.containsPosition(point)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -170,9 +173,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       return;
     }
 
-    if (widget.onMapTap != null) {
-      widget.onMapTap!(point);
-    }
+    widget.onMapTap!(point);
   }
 
   Future<void> _onMapLongPress(LatLng point) async {
@@ -270,8 +271,8 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
           _centerMap();
         }
       },
-      onTap: _onMapTap,
-      onLongPress: _onMapLongPress,
+      onTap: widget.onMapTap != null ? _onMapTap : null,
+      onLongPress: widget.onMapLongPress != null ? _onMapLongPress : null,
       onCameraMove: (pos) => _currentZoom = pos.zoom,
       myLocationEnabled: widget.showMyLocationButton,
       myLocationButtonEnabled: false,

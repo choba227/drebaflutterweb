@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
@@ -324,6 +326,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         }
       });
       if (wasPickupNull) _startPickupRefinement(pos.accuracy);
+      await MapUberStyleHelper.preload();
+      if (mounted) {
+        setState(() {});
+        _scheduleRoutePolyline();
+      }
     } else {
       if (mounted) {
         setState(() {
@@ -575,14 +582,17 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           Polyline(
             polylineId: const PolylineId('pickup-destination'),
             points: points,
-            width: _isWeakConnection ? 4 : 5,
+            width: _isWeakConnection ? 5 : 6,
             color: AppTheme.primaryOrange,
             geodesic: true,
+            zIndex: 2,
+            visible: true,
           ),
         };
         _cachedRoutePickup = _pickupLocation;
         _cachedRouteDest = _destinationLocation;
       });
+      await _fitMapToPickupAndDestination();
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -838,8 +848,73 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _scheduleRoutePolyline();
   }
 
-  /// Marqueurs carte étape 1 : position via myLocation (point bleu), pas de pin A.
-  Set<Marker> _buildStep1Markers() => const {};
+  /// Marqueur bleu au point de départ (position actuelle ou pickup choisi).
+  Set<Marker> _buildStep1Markers() {
+    final pickup = _pickupLocation;
+    if (pickup == null) return const {};
+    return {
+      MapUberStyleHelper.clientLocationMarker(
+        id: const MarkerId('client_pickup'),
+        position: pickup,
+      ),
+    };
+  }
+
+  /// Halo bleu autour de la position client (effet « pin vivant »).
+  Set<Circle> _buildStep1LocationCircles() {
+    final pickup = _pickupLocation;
+    if (pickup == null) return const {};
+    const blue = Color(0xFF2196F3);
+    return {
+      Circle(
+        circleId: const CircleId('client_pulse_outer'),
+        center: pickup,
+        radius: 42,
+        fillColor: blue.withValues(alpha: 0.12),
+        strokeColor: blue.withValues(alpha: 0.28),
+        strokeWidth: 1,
+      ),
+      Circle(
+        circleId: const CircleId('client_pulse_inner'),
+        center: pickup,
+        radius: 18,
+        fillColor: blue.withValues(alpha: 0.22),
+        strokeColor: blue.withValues(alpha: 0.55),
+        strokeWidth: 2,
+      ),
+    };
+  }
+
+  Future<void> _fitMapToPickupAndDestination() async {
+    final pickup = _pickupLocation;
+    final dest = _destinationLocation;
+    if (pickup == null || dest == null) return;
+    if (_samePoint(pickup, dest)) return;
+    try {
+      final ctrl = await _mapCompleter.future;
+      final southLat = pickup.latitude < dest.latitude
+          ? pickup.latitude
+          : dest.latitude;
+      final northLat = pickup.latitude > dest.latitude
+          ? pickup.latitude
+          : dest.latitude;
+      final westLng = pickup.longitude < dest.longitude
+          ? pickup.longitude
+          : dest.longitude;
+      final eastLng = pickup.longitude > dest.longitude
+          ? pickup.longitude
+          : dest.longitude;
+      await ctrl.animateCamera(
+        CameraUpdate.newLatLngBounds(
+          LatLngBounds(
+            southwest: LatLng(southLat, westLng),
+            northeast: LatLng(northLat, eastLng),
+          ),
+          72,
+        ),
+      );
+    } catch (_) {}
+  }
 
   Future<void> _moveMapTo(LatLng target) async {
     try {
@@ -1530,199 +1605,194 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final isDark = theme.brightness == Brightness.dark;
     final sheetBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
+    final screenH = MediaQuery.sizeOf(context).height;
+    final maxSheetH = screenH * (_formCollapsed ? 0.24 : 0.50);
 
-    return Stack(
-      fit: StackFit.expand,
+    Widget zoomControls = Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        ClipRect(
-          child: GoogleMap(
-            key: const ValueKey('reservation_map_step1'),
-            initialCameraPosition: CameraPosition(
-              target: _centerDestination,
-              zoom: 13.0,
-            ),
-            markers: _buildStep1Markers(),
-            polylines: _routePolylines,
-            minMaxZoomPreference: const MinMaxZoomPreference(10, 19),
-            cameraTargetBounds: CameraTargetBounds(MapBounds.niamey),
-            myLocationEnabled: _isMyLocationLayerEnabled,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-            zoomGesturesEnabled: true,
-            scrollGesturesEnabled: true,
-            tiltGesturesEnabled: false,
-            rotateGesturesEnabled: false,
-            mapType: MapType.normal,
-            mapToolbarEnabled: false,
-            style: isDark
-                ? GoogleMapsConfig.mapStyleDark
-                : (_isWeakConnection ? GoogleMapsConfig.mapStyleEconomy : null),
-            onMapCreated: (ctrl) {
-              if (!_mapCompleter.isCompleted) _mapCompleter.complete(ctrl);
+        Material(
+          elevation: 2,
+          borderRadius: BorderRadius.circular(8),
+          color: cardBg,
+          child: InkWell(
+            onTap: () async {
+              HapticFeedbackHelper.light();
+              final ctrl = await _mapCompleter.future;
+              final target = _lastCameraTarget ?? _centerDestination;
+              final nextZoom =
+                  ((_lastCameraZoom ?? 13.0) + 1).clamp(10.0, 19.0);
+              ctrl.animateCamera(
+                CameraUpdate.newCameraPosition(
+                  CameraPosition(target: target, zoom: nextZoom),
+                ),
+              );
             },
-            onTap: _onMapTap,
-            onCameraMove: _onCameraMove,
-            onCameraIdle: _onCameraIdle,
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              width: 36,
+              height: 36,
+              child: Icon(Icons.add,
+                  color: theme.colorScheme.onSurface, size: 22),
+            ),
           ),
         ),
-        Positioned(
-          right: 12,
-          bottom: MediaQuery.of(context).size.height * 0.35,
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) {},
-            child: Column(
-            mainAxisSize: MainAxisSize.min,
+        const SizedBox(height: 4),
+        Material(
+          elevation: 2,
+          borderRadius: BorderRadius.circular(8),
+          color: cardBg,
+          child: InkWell(
+            onTap: () async {
+              HapticFeedbackHelper.light();
+              final ctrl = await _mapCompleter.future;
+              final target = _lastCameraTarget ?? _centerDestination;
+              final nextZoom =
+                  ((_lastCameraZoom ?? 13.0) - 1).clamp(10.0, 19.0);
+              ctrl.animateCamera(
+                CameraUpdate.newCameraPosition(
+                  CameraPosition(target: target, zoom: nextZoom),
+                ),
+              );
+            },
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              width: 36,
+              height: 36,
+              child: Icon(Icons.remove,
+                  color: theme.colorScheme.onSurface, size: 22),
+            ),
+          ),
+        ),
+      ],
+    );
+    if (kIsWeb) {
+      zoomControls = PointerInterceptor(child: zoomControls);
+    }
+
+    // Carte et panneau de recherche séparés (pas de superposition) :
+    // sur le web, la carte HTML capte les clics à travers les widgets Flutter.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              Material(
-                elevation: 2,
-                borderRadius: BorderRadius.circular(8),
-                color: cardBg,
-                child: InkWell(
-                  onTap: () async {
-                    HapticFeedbackHelper.light();
-                    final ctrl = await _mapCompleter.future;
-                    final target = _lastCameraTarget ?? _centerDestination;
-                    final nextZoom =
-                        ((_lastCameraZoom ?? 13.0) + 1).clamp(10.0, 19.0);
-                    ctrl.animateCamera(
-                      CameraUpdate.newCameraPosition(
-                        CameraPosition(target: target, zoom: nextZoom),
-                      ),
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: SizedBox(
-                    width: 36,
-                    height: 36,
-                    child: Icon(Icons.add,
-                        color: theme.colorScheme.onSurface, size: 22),
+              GoogleMap(
+                key: const ValueKey('reservation_map_step1'),
+                initialCameraPosition: CameraPosition(
+                  target: _centerDestination,
+                  zoom: 13.0,
+                ),
+                markers: _buildStep1Markers(),
+                circles: _buildStep1LocationCircles(),
+                polylines: _routePolylines,
+                minMaxZoomPreference: const MinMaxZoomPreference(10, 19),
+                cameraTargetBounds: CameraTargetBounds(MapBounds.niamey),
+                myLocationEnabled:
+                    _isMyLocationLayerEnabled && !kIsWeb,
+                myLocationButtonEnabled: false,
+                zoomControlsEnabled: false,
+                zoomGesturesEnabled: true,
+                scrollGesturesEnabled: true,
+                tiltGesturesEnabled: false,
+                rotateGesturesEnabled: false,
+                mapType: MapType.normal,
+                mapToolbarEnabled: false,
+                style: isDark
+                    ? GoogleMapsConfig.mapStyleDark
+                    : (_isWeakConnection
+                        ? GoogleMapsConfig.mapStyleEconomy
+                        : null),
+                onMapCreated: (ctrl) {
+                  if (!_mapCompleter.isCompleted) {
+                    _mapCompleter.complete(ctrl);
+                  }
+                },
+                onTap: _onMapTap,
+                onCameraMove: _onCameraMove,
+                onCameraIdle: _onCameraIdle,
+              ),
+              if (widget.embeddedInDashboard)
+                const Positioned(
+                  top: 8,
+                  left: 0,
+                  right: 0,
+                  child: FrequentPlaceSuggestionBanner(),
+                ),
+              Align(
+                alignment: Alignment.center,
+                child: IgnorePointer(
+                  child: Transform.translate(
+                    offset: const Offset(0, -29),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.onSurface,
+                            border: Border.all(color: sheetBg, width: 2),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        Container(
+                          width: 3,
+                          height: 20,
+                          color: AppTheme.primaryOrange,
+                        ),
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: const BoxDecoration(
+                            color: AppTheme.accentGold,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 4),
-              Material(
-                elevation: 2,
-                borderRadius: BorderRadius.circular(8),
-                color: cardBg,
-                child: InkWell(
-                  onTap: () async {
-                    HapticFeedbackHelper.light();
-                    final ctrl = await _mapCompleter.future;
-                    final target = _lastCameraTarget ?? _centerDestination;
-                    final nextZoom =
-                        ((_lastCameraZoom ?? 13.0) - 1).clamp(10.0, 19.0);
-                    ctrl.animateCamera(
-                      CameraUpdate.newCameraPosition(
-                        CameraPosition(target: target, zoom: nextZoom),
-                      ),
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: SizedBox(
-                    width: 36,
-                    height: 36,
-                    child: Icon(Icons.remove,
-                        color: Theme.of(context).colorScheme.onSurface,
-                        size: 22),
-                  ),
-                ),
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: zoomControls,
               ),
             ],
           ),
-          ),
         ),
-        if (widget.embeddedInDashboard)
-          const Positioned(
-            top: 8,
-            left: 0,
-            right: 0,
-            child: FrequentPlaceSuggestionBanner(),
-          ),
-        // Pin destination style Uber : tête noire (light) / blanche (dark), pointe au centre
-        Align(
-          alignment: Alignment.center,
-          child: IgnorePointer(
-            child: Transform.translate(
-              offset: const Offset(0, -29),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.onSurface,
-                      border: Border.all(color: sheetBg, width: 2),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  Container(
-                    width: 3,
-                    height: 20,
-                    color: AppTheme.primaryOrange,
-                  ),
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: AppTheme.accentGold,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ],
+        Material(
+          color: sheetBg,
+          elevation: 12,
+          shadowColor: Colors.black.withValues(alpha: isDark ? 0.4 : 0.12),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxSheetH),
+            child: AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: _formCollapsed
+                    ? KeyedSubtree(
+                        key: const ValueKey('collapsed'),
+                        child: _buildCollapsedForm(),
+                      )
+                    : KeyedSubtree(
+                        key: const ValueKey('expanded'),
+                        child: SingleChildScrollView(
+                          child: _buildExpandedForm(),
+                        ),
+                      ),
               ),
             ),
-          ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) {},
-            child: Material(
-            color: Colors.transparent,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.55,
-              ),
-              child: AnimatedSize(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.bottomCenter,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: sheetBg,
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(20)),
-                    boxShadow: isDark
-                        ? null
-                        : [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.08),
-                              blurRadius: 16,
-                              offset: const Offset(0, -4),
-                            ),
-                          ],
-                  ),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 280),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    child: _formCollapsed
-                        ? KeyedSubtree(
-                            key: const ValueKey('collapsed'),
-                            child: _buildCollapsedForm())
-                        : KeyedSubtree(
-                            key: const ValueKey('expanded'),
-                            child: _buildExpandedForm()),
-                  ),
-                ),
-              ),
-            ),
-          ),
           ),
         ),
       ],

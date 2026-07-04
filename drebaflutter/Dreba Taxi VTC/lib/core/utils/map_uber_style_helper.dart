@@ -202,6 +202,38 @@ class MapUberStyleHelper {
     );
   }
 
+  /// Marqueur position client : point bleu (pas le pin A).
+  static Marker clientLocationMarker({
+    required MarkerId id,
+    required LatLng position,
+    int zIndex = 4,
+  }) {
+    return Marker(
+      markerId: id,
+      position: position,
+      icon: clientDotIcon,
+      flat: true,
+      anchor: const ui.Offset(0.5, 0.5),
+      zIndexInt: zIndex,
+    );
+  }
+
+  /// Point bleu position client / départ (pas le pin A).
+  static Marker clientLocationMarker({
+    required MarkerId id,
+    required LatLng position,
+    int zIndex = 4,
+  }) {
+    return Marker(
+      markerId: id,
+      position: position,
+      icon: clientDotIcon,
+      flat: true,
+      anchor: const ui.Offset(0.5, 0.5),
+      zIndexInt: zIndex,
+    );
+  }
+
   /// Marqueur style Uber : B rouge pour l'arrivée.
   static Marker destinationMarker({
     required MarkerId id,

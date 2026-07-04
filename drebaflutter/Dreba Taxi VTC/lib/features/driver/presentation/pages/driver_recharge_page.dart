@@ -1,7 +1,7 @@
-import 'dart:io';
-
 import 'package:crypto/crypto.dart';
+import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -54,7 +54,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
   bool _isProcessing = false;
   bool _isUploadingReceipt = false;
 
-  File? _receiptFile;
+  XFile? _receiptFile;
   String? _receiptFileName;
   String _receiptType = 'image';
   String _receiptMethod = 'nita';

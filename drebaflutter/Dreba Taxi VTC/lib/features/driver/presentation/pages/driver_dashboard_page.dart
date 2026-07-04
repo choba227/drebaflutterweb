@@ -3086,8 +3086,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           AppTheme.errorRed,
                           AppTheme.errorRed.withOpacity(0.85),
                         ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                       )
                     : null,
                 color: isNegative
@@ -3100,17 +3100,17 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             ? AppTheme.darkBorder
                             : AppTheme.primaryBlack.withValues(alpha: 0.12),
                         width: 1.5,
-                      ),
+                ),
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: isNegative || isDark
                     ? null
                     : [
-                        BoxShadow(
+                  BoxShadow(
                           color: Colors.black.withValues(alpha: 0.06),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -3361,9 +3361,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
             blurRadius: 10,
             offset: const Offset(0, 3),
-          ),
-        ],
-      ),
+                  ),
+                ],
+              ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
         child: Stack(
@@ -3434,8 +3434,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             const SizedBox(width: 8),
                             Text(
                               'Solde opérationnel',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
+                  style: GoogleFonts.poppins(
+                      fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: isNegative
                                     ? AppTheme.errorRed
@@ -3508,10 +3508,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             .withValues(alpha: 0.45),
                         borderRadius: BorderRadius.circular(14),
                         child: InkWell(
-                          onTap: () {
-                            HapticFeedbackHelper.light();
-                            context.push('/driver-recharge');
-                          },
+              onTap: () {
+                HapticFeedbackHelper.light();
+                context.push('/driver-recharge');
+              },
                           borderRadius: BorderRadius.circular(14),
                           child: const Padding(
                             padding: EdgeInsets.all(11),

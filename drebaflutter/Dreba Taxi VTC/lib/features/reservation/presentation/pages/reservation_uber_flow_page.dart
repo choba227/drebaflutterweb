@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
@@ -326,11 +325,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         }
       });
       if (wasPickupNull) _startPickupRefinement(pos.accuracy);
-      await MapUberStyleHelper.preload();
-      if (mounted) {
-        setState(() {});
-        _scheduleRoutePolyline();
-      }
     } else {
       if (mounted) {
         setState(() {
@@ -585,14 +579,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             width: _isWeakConnection ? 5 : 6,
             color: AppTheme.primaryOrange,
             geodesic: true,
-            zIndex: 2,
-            visible: true,
           ),
         };
         _cachedRoutePickup = _pickupLocation;
         _cachedRouteDest = _destinationLocation;
       });
-      await _fitMapToPickupAndDestination();
+      await _fitMapToRouteIfNeeded();
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -848,48 +840,38 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _scheduleRoutePolyline();
   }
 
-  /// Marqueur bleu au point de départ (position actuelle ou pickup choisi).
+  /// Marqueurs étape 1 : point bleu au départ (position client).
   Set<Marker> _buildStep1Markers() {
     final pickup = _pickupLocation;
     if (pickup == null) return const {};
     return {
       MapUberStyleHelper.clientLocationMarker(
-        id: const MarkerId('client_pickup'),
+        id: const MarkerId('client_location'),
         position: pickup,
       ),
     };
   }
 
-  /// Halo bleu autour de la position client (effet « pin vivant »).
   Set<Circle> _buildStep1LocationCircles() {
     final pickup = _pickupLocation;
     if (pickup == null) return const {};
     const blue = Color(0xFF2196F3);
     return {
       Circle(
-        circleId: const CircleId('client_pulse_outer'),
+        circleId: const CircleId('client_location_halo'),
         center: pickup,
-        radius: 42,
+        radius: 38,
         fillColor: blue.withValues(alpha: 0.12),
-        strokeColor: blue.withValues(alpha: 0.28),
-        strokeWidth: 1,
-      ),
-      Circle(
-        circleId: const CircleId('client_pulse_inner'),
-        center: pickup,
-        radius: 18,
-        fillColor: blue.withValues(alpha: 0.22),
-        strokeColor: blue.withValues(alpha: 0.55),
+        strokeColor: blue.withValues(alpha: 0.35),
         strokeWidth: 2,
       ),
     };
   }
 
-  Future<void> _fitMapToPickupAndDestination() async {
+  Future<void> _fitMapToRouteIfNeeded() async {
     final pickup = _pickupLocation;
     final dest = _destinationLocation;
-    if (pickup == null || dest == null) return;
-    if (_samePoint(pickup, dest)) return;
+    if (pickup == null || dest == null || _samePoint(pickup, dest)) return;
     try {
       final ctrl = await _mapCompleter.future;
       final southLat = pickup.latitude < dest.latitude
@@ -1605,73 +1587,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final isDark = theme.brightness == Brightness.dark;
     final sheetBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final screenH = MediaQuery.sizeOf(context).height;
-    final maxSheetH = screenH * (_formCollapsed ? 0.24 : 0.50);
-
-    Widget zoomControls = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          elevation: 2,
-          borderRadius: BorderRadius.circular(8),
-          color: cardBg,
-          child: InkWell(
-            onTap: () async {
-              HapticFeedbackHelper.light();
-              final ctrl = await _mapCompleter.future;
-              final target = _lastCameraTarget ?? _centerDestination;
-              final nextZoom =
-                  ((_lastCameraZoom ?? 13.0) + 1).clamp(10.0, 19.0);
-              ctrl.animateCamera(
-                CameraUpdate.newCameraPosition(
-                  CameraPosition(target: target, zoom: nextZoom),
-                ),
-              );
-            },
-            borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
-              width: 36,
-              height: 36,
-              child: Icon(Icons.add,
-                  color: theme.colorScheme.onSurface, size: 22),
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Material(
-          elevation: 2,
-          borderRadius: BorderRadius.circular(8),
-          color: cardBg,
-          child: InkWell(
-            onTap: () async {
-              HapticFeedbackHelper.light();
-              final ctrl = await _mapCompleter.future;
-              final target = _lastCameraTarget ?? _centerDestination;
-              final nextZoom =
-                  ((_lastCameraZoom ?? 13.0) - 1).clamp(10.0, 19.0);
-              ctrl.animateCamera(
-                CameraUpdate.newCameraPosition(
-                  CameraPosition(target: target, zoom: nextZoom),
-                ),
-              );
-            },
-            borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
-              width: 36,
-              height: 36,
-              child: Icon(Icons.remove,
-                  color: theme.colorScheme.onSurface, size: 22),
-            ),
-          ),
-        ),
-      ],
-    );
-    if (kIsWeb) {
-      zoomControls = PointerInterceptor(child: zoomControls);
-    }
 
     // Carte et panneau de recherche séparés (pas de superposition) :
-    // sur le web, la carte HTML capte les clics à travers les widgets Flutter.
+    // sur le web, la couche HTML Google Maps capte les clics à travers les widgets Flutter.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1759,23 +1677,100 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               Positioned(
                 right: 12,
                 bottom: 12,
-                child: zoomControls,
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Material(
+                        elevation: 2,
+                        borderRadius: BorderRadius.circular(8),
+                        color: cardBg,
+                        child: InkWell(
+                          onTap: () async {
+                            HapticFeedbackHelper.light();
+                            final ctrl = await _mapCompleter.future;
+                            final target =
+                                _lastCameraTarget ?? _centerDestination;
+                            final nextZoom =
+                                ((_lastCameraZoom ?? 13.0) + 1).clamp(10.0, 19.0);
+                            ctrl.animateCamera(
+                              CameraUpdate.newCameraPosition(
+                                CameraPosition(target: target, zoom: nextZoom),
+                              ),
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: Icon(
+                              Icons.add,
+                              color: theme.colorScheme.onSurface,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Material(
+                        elevation: 2,
+                        borderRadius: BorderRadius.circular(8),
+                        color: cardBg,
+                        child: InkWell(
+                          onTap: () async {
+                            HapticFeedbackHelper.light();
+                            final ctrl = await _mapCompleter.future;
+                            final target =
+                                _lastCameraTarget ?? _centerDestination;
+                            final nextZoom =
+                                ((_lastCameraZoom ?? 13.0) - 1).clamp(10.0, 19.0);
+                            ctrl.animateCamera(
+                              CameraUpdate.newCameraPosition(
+                                CameraPosition(target: target, zoom: nextZoom),
+                              ),
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: Icon(
+                              Icons.remove,
+                              color: theme.colorScheme.onSurface,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
               ),
             ],
           ),
         ),
-        Material(
-          color: sheetBg,
-          elevation: 12,
-          shadowColor: Colors.black.withValues(alpha: isDark ? 0.4 : 0.12),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxSheetH),
-            child: AnimatedSize(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
+        AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: Container(
+              width: double.infinity,
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height *
+                    (_formCollapsed ? 0.32 : 0.55),
+              ),
+              decoration: BoxDecoration(
+                color: sheetBg,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(20)),
+                boxShadow: isDark
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.08),
+                          blurRadius: 16,
+                          offset: const Offset(0, -4),
+                        ),
+                      ],
+              ),
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 280),
                 switchInCurve: Curves.easeOutCubic,

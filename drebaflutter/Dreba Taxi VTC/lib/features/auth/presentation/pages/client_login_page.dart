@@ -396,9 +396,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                             ),
                             onPressed: _isLoading
                                 ? null
-                                : () => AppNavigationHelper.backFromAuthScreen(
-                                      GoRouter.of(context),
-                                    ),
+                                : () => AppNavigationHelper.backFromAuthScreen(context),
                             tooltip: 'Retour',
                           ),
                         ),

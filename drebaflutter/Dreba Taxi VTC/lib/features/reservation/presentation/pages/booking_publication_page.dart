@@ -584,7 +584,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       debugPrint('cancelBooking: $e');
     } finally {
       if (mounted) {
-        AppNavigationHelper.exitToClientDashboard(GoRouter.of(context));
+        AppNavigationHelper.exitToClientDashboard(context);
       }
     }
   }
@@ -616,7 +616,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         ),
       );
       if (quit == true && mounted) {
-        AppNavigationHelper.exitToClientDashboard(GoRouter.of(context));
+        AppNavigationHelper.exitToClientDashboard(context);
       }
       return;
     }

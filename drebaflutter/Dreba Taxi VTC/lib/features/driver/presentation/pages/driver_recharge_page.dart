@@ -18,6 +18,7 @@ import '../../../../core/services/sound_service.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/recharge_receipt_widget.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
@@ -89,7 +90,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
   Future<void> _loadSession() async {
     final driverId = await SessionService.getDriverId();
     if (driverId == null) {
-      if (mounted) context.go('/driver-login');
+      if (mounted) AppNavigationHelper.openDriverLogin(context);
       return;
     }
     final name = await SessionService.getDriverName();

@@ -7,6 +7,7 @@ import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/settings_preferences_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
 
@@ -80,7 +81,7 @@ class _AuthLockPageState extends State<AuthLockPage> {
     } else if (_isClient == false) {
       context.go('/driver-dashboard');
     } else {
-      context.go('/welcome');
+      AppNavigationHelper.logout(context);
     }
   }
 
@@ -136,7 +137,7 @@ class _AuthLockPageState extends State<AuthLockPage> {
     await SessionService.clearClientSession();
     await SessionService.clearDriverSession();
     await SettingsPreferencesService.setBiometricEnabled(false);
-    if (mounted) context.go('/welcome');
+    if (mounted) AppNavigationHelper.logout(context);
   }
 
   @override

@@ -9,6 +9,7 @@ import '../../../../core/models/booking_model.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/ride_sharing_service.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/booking_navigation_helper.dart';
 import '../../../../core/utils/booking_route_guard.dart';
@@ -181,7 +182,7 @@ class _RideTrackPageState extends State<RideTrackPage> {
               ),
               const SizedBox(height: 24),
               OutlinedButton(
-                onPressed: () => context.go('/welcome'),
+                onPressed: () => AppNavigationHelper.exitToWelcomeChoice(context),
                 child: const Text('Retour à l\'accueil'),
               ),
             ],

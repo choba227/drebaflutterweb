@@ -9,6 +9,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/providers/theme_provider.dart';
 import '../../../../core/services/session_service.dart';
@@ -366,7 +367,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       }
                       notifySessionChanged();
                       if (mounted) {
-                        context.go('/welcome');
+                        AppNavigationHelper.logout(context);
                       }
                     }
                   },

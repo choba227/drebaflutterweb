@@ -24,6 +24,7 @@ import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/dreba_vehicle_image.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
@@ -277,7 +278,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final clientId = await SessionService.getClientId();
     final name = await SessionService.getClientName();
     if (phoneE164 == null && clientId == null) {
-      if (mounted) context.go('/client-login');
+      if (mounted) AppNavigationHelper.openClientLogin(context);
       return;
     }
     final phone8 = phoneE164
@@ -286,7 +287,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         '';
     final effectiveClientId = clientId ?? (phone8.length >= 8 ? phone8 : null);
     if (effectiveClientId == null || effectiveClientId.isEmpty) {
-      if (mounted) context.go('/client-login');
+      if (mounted) AppNavigationHelper.openClientLogin(context);
       return;
     }
 

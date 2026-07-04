@@ -7,6 +7,7 @@ import '../../../../core/models/client_model.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
@@ -45,7 +46,7 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
   Future<void> _loadSessionAndData() async {
     final phone = await SessionService.getClientPhoneE164();
     if (phone == null) {
-      if (mounted) context.go('/client-login');
+      if (mounted) AppNavigationHelper.openClientLogin(context);
       return;
     }
     final phone8 = phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');

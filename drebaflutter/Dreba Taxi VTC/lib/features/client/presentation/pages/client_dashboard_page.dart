@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/models/booking_model.dart';
 import '../../../../core/models/driver_model.dart';
 import '../../../../core/models/client_model.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/notification_service.dart';
@@ -308,7 +309,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     notifySessionChanged();
     if (!mounted) return;
     // Rediriger vers Welcome page pour repartir depuis le début
-    context.go('/welcome');
+      AppNavigationHelper.logout(context);
   }
 
   Future<void> _cancelBooking(Booking b) async {
@@ -418,7 +419,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                                     width: double.infinity,
                                     child: ElevatedButton(
                                       onPressed: () =>
-                                          context.go('/client-login'),
+                                          AppNavigationHelper.openClientLogin(context),
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: Theme.of(context)
                                             .colorScheme

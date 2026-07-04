@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/app_analytics_service.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
@@ -111,7 +112,7 @@ class _HelloPageState extends State<HelloPage> {
         context.go('/driver-dashboard');
         break;
       default:
-        context.go('/welcome');
+        AppNavigationHelper.logout(context);
         break;
     }
   }

@@ -16,6 +16,7 @@ import '../../../../core/models/booking_model.dart';
 import '../../../../core/models/driver_model.dart';
 import '../../../../core/models/transaction_model.dart' as tx_model;
 import '../../../../core/providers/session_provider.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/session_service.dart';
@@ -513,7 +514,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       await SessionService.clearDriverSession();
       notifySessionChanged();
       if (!mounted) return;
-      context.go('/welcome');
+      AppNavigationHelper.logout(context);
     }
   }
 

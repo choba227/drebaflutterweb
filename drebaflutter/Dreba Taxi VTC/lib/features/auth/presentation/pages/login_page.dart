@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
@@ -161,7 +162,7 @@ class LoginPage extends StatelessWidget {
               color: Colors.white.withOpacity(0.85),
               size: iconSize,
             ),
-            onPressed: () => context.go('/welcome'),
+            onPressed: () => AppNavigationHelper.exitToWelcomeChoice(context),
             padding: isVerySmall ? const EdgeInsets.all(8) : null,
             constraints: isVerySmall
                 ? const BoxConstraints(minWidth: 36, minHeight: 36)

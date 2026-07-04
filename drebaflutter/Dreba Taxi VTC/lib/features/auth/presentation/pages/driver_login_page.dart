@@ -534,9 +534,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                             ),
                             onPressed: _isLoading
                                 ? null
-                                : () => AppNavigationHelper.backFromAuthScreen(
-                                      GoRouter.of(context),
-                                    ),
+                                : () => AppNavigationHelper.backFromAuthScreen(context),
                           ),
                         ),
                         if (_isConnected == false) ...[

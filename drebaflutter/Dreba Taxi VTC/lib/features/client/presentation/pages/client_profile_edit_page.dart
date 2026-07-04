@@ -19,6 +19,7 @@ import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/utils/profile_completion_helper.dart';
 import '../../../../core/utils/profile_phone_link_helper.dart';
 import '../../../auth/presentation/widgets/profile_password_setup_card.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
@@ -148,7 +149,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
       final explicitClientId = await SessionService.getClientId();
       if (phoneE164 == null && (explicitClientId == null || explicitClientId.isEmpty)) {
         if (mounted) {
-          context.go('/client-login');
+          AppNavigationHelper.openClientLogin(context);
         }
         return;
       }
@@ -159,7 +160,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
           '';
       _clientId = explicitClientId ?? (phone8.length >= 8 ? phone8 : null);
       if (_clientId == null || _clientId!.isEmpty) {
-        if (mounted) context.go('/client-login');
+        if (mounted) AppNavigationHelper.openClientLogin(context);
         return;
       }
       Client? client = await _firestoreService.getClient(_clientId!);

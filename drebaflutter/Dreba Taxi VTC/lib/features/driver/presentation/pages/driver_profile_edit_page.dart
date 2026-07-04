@@ -11,6 +11,7 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/utils/profile_completion_helper.dart';
@@ -133,7 +134,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
           );
           await Future.delayed(const Duration(milliseconds: 500));
           if (mounted) {
-            context.go('/driver-login');
+            AppNavigationHelper.openDriverLogin(context);
           }
         }
         return;
@@ -1101,7 +1102,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
     notifySessionChanged();
     if (mounted) {
       // Rediriger vers Welcome page pour repartir depuis le début
-      context.go('/welcome');
+      AppNavigationHelper.logout(context);
     }
   }
 

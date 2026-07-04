@@ -13,6 +13,7 @@ import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -819,7 +820,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
               IconButton(
                 icon: Icon(Icons.arrow_back,
                     color: Theme.of(context).colorScheme.onSurface, size: iconSize),
-                onPressed: () => context.go('/driver-login'),
+                onPressed: () => AppNavigationHelper.openDriverLogin(context),
                 padding: EdgeInsets.all(horizontalPadding * 0.3),
                 constraints: BoxConstraints(
                   minWidth: iconSize + horizontalPadding * 0.6,

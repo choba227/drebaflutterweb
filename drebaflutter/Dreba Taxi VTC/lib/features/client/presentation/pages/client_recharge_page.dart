@@ -17,6 +17,7 @@ import '../../../../core/services/sound_service.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/recharge_receipt_widget.dart';
@@ -80,13 +81,13 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
   Future<void> _loadSession() async {
     final phoneE164 = await SessionService.getClientPhoneE164();
     if (phoneE164 == null) {
-      if (mounted) context.go('/client-login');
+      if (mounted) AppNavigationHelper.openClientLogin(context);
       return;
     }
     final phone8 =
         phoneE164.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
     if (phone8.length != 8) {
-      if (mounted) context.go('/client-login');
+      if (mounted) AppNavigationHelper.openClientLogin(context);
       return;
     }
     final name = await SessionService.getClientName();

@@ -607,8 +607,8 @@ class WalletService {
           'driverId': driverId,
           'type': 'ride_credit',
           'status': 'completed',
-          'amount': creditAmount, // montant réellement crédité
-          'grossAmount': amount, // montant demandé au crédit (avant déduction)
+          'amount': creditAmount,
+          'grossAmount': amount,
           'commissionDeducted': deduction,
           'bookingId': bookingId,
           if (paymentMethod != null) 'paymentMethod': paymentMethod,
@@ -617,6 +617,9 @@ class WalletService {
           'source': 'wallet_service',
           'balanceBefore': balance,
           'balanceAfter': newBalance,
+          'withdrawableEarningsBefore': withdrawableEarnings,
+          'withdrawableEarningsAfter': newWithdrawableEarnings,
+          'withdrawalEligible': isWalletPayment,
         });
       });
     } catch (e) {

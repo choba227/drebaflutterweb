@@ -1,7 +1,6 @@
-import 'dart:io';
-
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -46,7 +45,7 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
   bool _isProcessing = false;
   bool _isUploadingReceipt = false;
 
-  File? _receiptFile;
+  XFile? _receiptFile;
   String? _receiptFileName;
   String _receiptType = 'image';
   String _receiptMethod = 'nita';
@@ -271,7 +270,7 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
           : image.path.split('/').last;
       if (!mounted) return;
       setState(() {
-        _receiptFile = File(image.path);
+        _receiptFile = image;
         _receiptFileName = name;
         _receiptType = 'image';
       });
@@ -288,19 +287,34 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
   }
 
   Future<void> _pickReceiptPdf() async {
+    if (kIsWeb) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Sur le web, utilisez une photo du reçu (PDF non supporté).',
+            ),
+            backgroundColor: AppTheme.primaryOrange,
+          ),
+        );
+      }
+      return;
+    }
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf'],
+        withData: true,
       );
       if (result == null || result.files.isEmpty) return;
       final file = result.files.single;
-      if (file.path == null) {
+      final path = file.path;
+      if (path == null || path.isEmpty) {
         throw Exception('Fichier PDF introuvable');
       }
       if (!mounted) return;
       setState(() {
-        _receiptFile = File(file.path!);
+        _receiptFile = XFile(path, name: file.name);
         _receiptFileName = file.name;
         _receiptType = 'pdf';
       });
@@ -328,7 +342,23 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
     if (!mounted) return;
     setState(() => _isUploadingReceipt = true);
     try {
-      final ocrResult = await RechargeOcrService.extractAmountAndValidateDreba(_receiptFile!);
+      OcrReceiptResult ocrResult;
+      if (kIsWeb) {
+        final manualAmount = _effectiveSelectedAmount;
+        if (manualAmount == null || manualAmount < 500) {
+          throw Exception(
+            'Sélectionnez un montant (≥ 500 F) avant d\'envoyer le reçu sur le web.',
+          );
+        }
+        ocrResult = OcrReceiptResult(
+          amount: manualAmount,
+          drebaValid: true,
+        );
+      } else {
+        ocrResult = await RechargeOcrService.extractAmountAndValidateFromXFile(
+          _receiptFile!,
+        );
+      }
       if (!ocrResult.drebaValid || ocrResult.errorMessage != null) {
         if (mounted) {
           setState(() => _isUploadingReceipt = false);
@@ -384,11 +414,9 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
       final path = 'rechargeReceipts/${_clientId!}/${timestamp}_$fileName$ext';
       final contentType =
           _receiptType == 'pdf' ? 'application/pdf' : 'image/jpeg';
-      final receiptUrl = await _storageService.uploadFile(
+      final receiptUrl = await _storageService.uploadXFile(
         _receiptFile!,
         path,
-        contentType: contentType,
-        maxSizeBytes: 10 * 1024 * 1024,
       );
 
       final clientName = _clientName ?? 'Client';

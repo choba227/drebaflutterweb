@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -16,9 +17,13 @@ const String kBackgroundLocationDisclosureMessage =
 /// À appeler avant d'activer le partage de position en arrière-plan (ex. mode en ligne chauffeur).
 /// Retourne true si l'utilisateur a vu le communiqué et a accepté la demande (ou si déjà accordé).
 Future<bool> requestBackgroundLocationWithDisclosure(BuildContext context) async {
-  final isAlways = await Permission.locationAlways.isGranted;
-  final isWhenInUse = await Permission.locationWhenInUse.isGranted;
-  if (isAlways) return true;
+  // Web : pas de locationAlways — Geolocator utilise l'API navigateur.
+  if (kIsWeb) return true;
+
+  try {
+    final isAlways = await Permission.locationAlways.isGranted;
+    final isWhenInUse = await Permission.locationWhenInUse.isGranted;
+    if (isAlways) return true;
 
   final accepted = await showDialog<bool>(
     context: context,
@@ -42,6 +47,9 @@ Future<bool> requestBackgroundLocationWithDisclosure(BuildContext context) async
   }
   final always = await Permission.locationAlways.request();
   return always.isGranted;
+  } catch (e) {
+    return false;
+  }
 }
 
 /// Dialog affichant le communiqué exigé par Google Play (visible avant l'invite système).

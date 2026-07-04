@@ -207,12 +207,8 @@ class RideCompletionService {
       final driverId = booking.driverId;
       final driverEarningsNet = priceResult.driverEarnings + tip;
       final commissionAlreadyCharged = (booking.commissionDeducted ?? 0) > 0;
-      final commissionDeducted = booking.commissionDeducted ?? 0.0;
-      final commissionAdjustment =
-          priceResult.commissionTotal - commissionDeducted;
-      final driverCreditAmount = commissionAlreadyCharged
-          ? (rideFare + tip - commissionAdjustment)
-          : driverEarningsNet;
+      // Toujours créditer le net chauffeur (commission déjà prélevée à l'acceptation le cas échéant).
+      final driverCreditAmount = driverEarningsNet;
 
       if (clientId != null && driverId != null) {
         if (paymentMethodNorm == 'wallet') {

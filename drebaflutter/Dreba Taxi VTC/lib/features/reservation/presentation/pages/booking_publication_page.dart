@@ -20,6 +20,7 @@ import '../../../../core/services/wallet_service.dart';
 import '../../../../core/services/route_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/services/app_analytics_service.dart';
@@ -191,8 +192,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
               backgroundColor: AppTheme.primaryOrange,
             ),
           );
-          context.pop();
-          context.push('/driver-selection/${active.bookingId}');
+          context.go('/driver-selection/${active.bookingId}');
           return;
         }
       }
@@ -571,7 +571,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       );
     }
     if (mounted) {
-      context.pop();
+      AppNavigationHelper.exitToClientDashboard(GoRouter.of(context));
     }
   }
 
@@ -600,7 +600,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
           ],
         ),
       );
-      if (quit == true && mounted) context.pop();
+      if (quit == true && mounted) {
+        AppNavigationHelper.exitToClientDashboard(GoRouter.of(context));
+      }
       return;
     }
 

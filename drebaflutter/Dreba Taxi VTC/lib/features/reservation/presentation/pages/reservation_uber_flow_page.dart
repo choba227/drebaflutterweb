@@ -1410,7 +1410,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
 
     // Passer le draft à BookingPublicationPage (batch matching intelligent)
-    context.go('/driver-selection', extra: draftBooking);
+    context.push('/driver-selection', extra: draftBooking);
   }
 
   @override

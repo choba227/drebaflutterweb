@@ -15,6 +15,12 @@ class FirestoreErrorHelper {
         raw.contains('name_not_resolved')) {
       return 'Connexion au serveur impossible. Vérifiez votre internet et réessayez.';
     }
+    if (raw.contains('minified:') ||
+        raw.contains('invalid-argument') ||
+        raw.contains('Could not convert') ||
+        raw.contains('Unsupported field value')) {
+      return 'Impossible d\'enregistrer la réservation. Réessayez dans quelques instants.';
+    }
 
     final cleaned = raw
         .replaceAll('Exception: ', '')

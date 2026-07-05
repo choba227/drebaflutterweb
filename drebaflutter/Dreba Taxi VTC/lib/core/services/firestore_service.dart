@@ -20,6 +20,7 @@ import 'pricing_service.dart';
 import 'driver_account_guard_service.dart';
 import '../utils/locked_price_helper.dart';
 import '../utils/booking_route_guard.dart';
+import '../utils/firestore_payload_helper.dart';
 import 'driver_penalty_service.dart';
 import 'matching_metrics_service.dart';
 import 'account_identity_service.dart';
@@ -83,18 +84,19 @@ class FirestoreService {
           final n = current + 1;
           tx.set(refCounter, {
             'count': n,
-            'updatedAt': FieldValue.serverTimestamp(),
+            'updatedAt': FirestorePayloadHelper.counterUpdatedAt(),
           });
           final referenceCode = 'N°$n-$ddMmYy';
-          final data = booking.toFirestore(isUpdate: false);
-          data['referenceCode'] = referenceCode;
-          data['rideMode'] = 'solo';
-          data['seatsRequested'] = 1;
-          final est = data['estimatedPrice'];
+          final raw = booking.toFirestore(isUpdate: false);
+          raw['referenceCode'] = referenceCode;
+          raw['rideMode'] = 'solo';
+          raw['seatsRequested'] = 1;
+          final est = raw['estimatedPrice'];
           if (est != null && est is num && est.toDouble() > 0) {
-            data['quotedPrice'] = est.toDouble();
-            data['lockedPrice'] = est.toDouble();
+            raw['quotedPrice'] = est.toDouble();
+            raw['lockedPrice'] = est.toDouble();
           }
+          final data = FirestorePayloadHelper.prepareBookingCreatePayload(raw);
           tx.set(refBooking, data);
         });
         return refBooking.id;

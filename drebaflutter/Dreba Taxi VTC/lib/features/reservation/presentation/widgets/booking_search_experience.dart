@@ -135,161 +135,244 @@ class _RadarPainter extends CustomPainter {
       oldDelegate.progress != progress;
 }
 
-/// Fil d'étapes honnête (pas de faux pourcentage).
-class BookingSearchTimeline extends StatelessWidget {
+/// Fil d'étapes horizontal animé — titres seuls, progression visuelle.
+class BookingSearchTimeline extends StatefulWidget {
   const BookingSearchTimeline({
     super.key,
+    required this.isPublishing,
     required this.requestSent,
     required this.driversNotified,
     required this.waitingResponse,
     required this.isDark,
-    this.driversFound,
   });
 
+  final bool isPublishing;
   final bool requestSent;
   final bool driversNotified;
   final bool waitingResponse;
   final bool isDark;
-  final int? driversFound;
+
+  @override
+  State<BookingSearchTimeline> createState() => _BookingSearchTimelineState();
+}
+
+class _BookingSearchTimelineState extends State<BookingSearchTimeline>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  int get _activeIndex {
+    if (widget.isPublishing) return 0;
+    if (widget.requestSent && !widget.driversNotified) return 1;
+    if (widget.waitingResponse) return 2;
+    if (widget.driversNotified) return 2;
+    return 0;
+  }
+
+  bool _isDone(int index) {
+    switch (index) {
+      case 0:
+        return widget.requestSent && !widget.isPublishing;
+      case 1:
+        return widget.driversNotified;
+      case 2:
+        return widget.driversNotified && !widget.waitingResponse;
+      default:
+        return false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final lineColor =
-        isDark ? AppTheme.darkBorder : Colors.grey.withValues(alpha: 0.35);
-    final notifiedLabel = driversFound != null && driversFound! > 0
-        ? '$driversFound chauffeur${driversFound! > 1 ? 's' : ''} à proximité'
-        : 'Alerte envoyée aux chauffeurs proches';
+    const steps = [
+      'Demande envoyée',
+      'Chauffeurs contactés',
+      'En attente',
+    ];
 
     return Column(
       children: [
-        _StepRow(
-          done: requestSent,
-          active: requestSent && !driversNotified,
-          title: 'Demande envoyée',
-          subtitle: 'Votre course est visible sur le réseau Dréba',
-          isDark: isDark,
+        Row(
+          children: List.generate(steps.length * 2 - 1, (index) {
+            if (index.isOdd) {
+              final leftStep = index ~/ 2;
+              final filled = _isDone(leftStep);
+              final upcomingColor = widget.isDark
+                  ? AppTheme.darkBorder
+                  : Colors.grey.withValues(alpha: 0.28);
+              return Expanded(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 450),
+                  curve: Curves.easeOutCubic,
+                  height: 3,
+                  margin: const EdgeInsets.only(bottom: 22),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    color: filled
+                        ? AppTheme.primaryGreen
+                        : upcomingColor,
+                    boxShadow: filled
+                        ? [
+                            BoxShadow(
+                              color: AppTheme.primaryGreen
+                                  .withValues(alpha: 0.35),
+                              blurRadius: 6,
+                              spreadRadius: 0,
+                            ),
+                          ]
+                        : null,
+                  ),
+                ),
+              );
+            }
+
+            final stepIndex = index ~/ 2;
+            final done = _isDone(stepIndex);
+            final active = stepIndex == _activeIndex && !done;
+            return Expanded(
+              child: _ProgressDot(
+                done: done,
+                active: active,
+                isDark: widget.isDark,
+                pulse: active ? _pulseController : null,
+              ),
+            );
+          }),
         ),
-        _connector(lineColor, requestSent),
-        _StepRow(
-          done: driversNotified,
-          active: driversNotified && waitingResponse,
-          title: 'Chauffeurs contactés',
-          subtitle: notifiedLabel,
-          isDark: isDark,
-        ),
-        _connector(lineColor, driversNotified),
-        _StepRow(
-          done: !waitingResponse && driversNotified,
-          active: waitingResponse,
-          title: 'En attente d\'acceptation',
-          subtitle: 'Le premier chauffeur disponible confirme la course',
-          isDark: isDark,
+        Row(
+          children: List.generate(steps.length, (index) {
+            final done = _isDone(index);
+            final active = index == _activeIndex && !done;
+            final textPrimary =
+                widget.isDark ? Colors.white : const Color(0xFF0F172A);
+            final textSecondary = widget.isDark
+                ? AppTheme.darkTextSecondary
+                : const Color(0xFF64748B);
+
+            return Expanded(
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOut,
+                style: GoogleFonts.inter(
+                  fontSize: active ? 12.5 : 11.5,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  color: done || active ? textPrimary : textSecondary,
+                  height: 1.2,
+                ),
+                child: Text(
+                  steps[index],
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                ),
+              ),
+            );
+          }),
         ),
       ],
     );
   }
-
-  Widget _connector(Color color, bool filled) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 15),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Container(
-          width: 2,
-          height: 14,
-          color: filled ? AppTheme.primaryGreen.withValues(alpha: 0.5) : color,
-        ),
-      ),
-    );
-  }
 }
 
-class _StepRow extends StatelessWidget {
-  const _StepRow({
+class _ProgressDot extends StatelessWidget {
+  const _ProgressDot({
     required this.done,
     required this.active,
-    required this.title,
-    required this.subtitle,
     required this.isDark,
+    this.pulse,
   });
 
   final bool done;
   final bool active;
-  final String title;
-  final String subtitle;
   final bool isDark;
+  final Animation<double>? pulse;
 
   @override
   Widget build(BuildContext context) {
-    final textPrimary = isDark ? Colors.white : const Color(0xFF0F172A);
-    final textSecondary =
-        isDark ? AppTheme.darkTextSecondary : const Color(0xFF64748B);
+    final upcomingColor =
+        isDark ? AppTheme.darkBorder : Colors.grey.shade300;
 
-    Color dotBg;
-    Widget dotChild;
-    if (done) {
-      dotBg = AppTheme.primaryGreen;
-      dotChild = const Icon(Icons.check_rounded, color: Colors.white, size: 14);
-    } else if (active) {
-      dotBg = AppTheme.accentGold.withValues(alpha: 0.2);
-      dotChild = SizedBox(
-        width: 14,
-        height: 14,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: AppTheme.accentGold,
-        ),
+    Widget dot = AnimatedContainer(
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOutCubic,
+      width: active ? 18 : 14,
+      height: active ? 18 : 14,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: done
+            ? AppTheme.primaryGreen
+            : active
+                ? AppTheme.accentGold
+                : upcomingColor,
+        border: active
+            ? Border.all(
+                color: AppTheme.accentGold.withValues(alpha: 0.45),
+                width: 3,
+              )
+            : null,
+        boxShadow: active
+            ? [
+                BoxShadow(
+                  color: AppTheme.accentGold.withValues(alpha: 0.4),
+                  blurRadius: 10,
+                  spreadRadius: 1,
+                ),
+              ]
+            : done
+                ? [
+                    BoxShadow(
+                      color: AppTheme.primaryGreen.withValues(alpha: 0.35),
+                      blurRadius: 8,
+                    ),
+                  ]
+                : null,
+      ),
+      child: done
+          ? const Icon(Icons.check_rounded, color: Colors.white, size: 11)
+          : active
+              ? Center(
+                  child: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                )
+              : null,
+    );
+
+    if (pulse != null) {
+      dot = AnimatedBuilder(
+        animation: pulse!,
+        builder: (context, child) {
+          return Transform.scale(
+            scale: 1.0 + pulse!.value * 0.12,
+            child: child,
+          );
+        },
+        child: dot,
       );
-    } else {
-      dotBg = isDark ? AppTheme.darkBorder : Colors.grey.shade200;
-      dotChild = const SizedBox.shrink();
     }
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
       children: [
-        Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: dotBg,
-            shape: BoxShape.circle,
-            border: active && !done
-                ? Border.all(color: AppTheme.accentGold, width: 2)
-                : null,
-          ),
-          alignment: Alignment.center,
-          child: dotChild,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: GoogleFonts.inter(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: done || active ? textPrimary : textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: textSecondary,
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        dot,
+        const SizedBox(height: 8),
       ],
     );
   }
@@ -307,60 +390,24 @@ class BookingDriverFoundOverlay extends StatelessWidget {
         child: Center(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryGreen,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppTheme.primaryGreen.withValues(alpha: 0.45),
-                        blurRadius: 24,
-                        spreadRadius: 4,
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.check_rounded,
-                    color: Colors.white,
-                    size: 48,
-                  ),
-                )
-                    .animate()
-                    .scale(
-                      begin: const Offset(0.6, 0.6),
-                      end: const Offset(1, 1),
-                      duration: 450.ms,
-                      curve: Curves.elasticOut,
-                    )
-                    .fadeIn(duration: 280.ms),
-                const SizedBox(height: 24),
-                Text(
-                  'Chauffeur trouvé !',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: -0.5,
-                  ),
-                ).animate().fadeIn(delay: 200.ms, duration: 350.ms),
-                const SizedBox(height: 10),
-                Text(
-                  'Préparation de votre suivi en direct…',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.88),
-                  ),
-                ).animate().fadeIn(delay: 320.ms, duration: 350.ms),
-              ],
-            ),
+            child: Text(
+              'Chauffeur trouvé !',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                letterSpacing: -0.5,
+              ),
+            )
+                .animate()
+                .fadeIn(duration: 280.ms)
+                .scale(
+                  begin: const Offset(0.92, 0.92),
+                  end: const Offset(1, 1),
+                  duration: 420.ms,
+                  curve: Curves.easeOutCubic,
+                ),
           ),
         ),
       ),
@@ -368,63 +415,13 @@ class BookingDriverFoundOverlay extends StatelessWidget {
   }
 }
 
-/// Overlay pendant l'envoi initial de la demande.
+/// Overlay minimal pendant l'envoi initial (intégré au flux modal).
 class BookingPublishingOverlay extends StatelessWidget {
   const BookingPublishingOverlay({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black.withValues(alpha: 0.35),
-      child: Center(
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.15),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 36,
-                height: 36,
-                child: CircularProgressIndicator(
-                  strokeWidth: 3,
-                  color: AppTheme.accentGold,
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                'Envoi de votre demande',
-                style: GoogleFonts.inter(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Vérification et publication sécurisées…',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  color: Colors.grey,
-                  height: 1.35,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    return const SizedBox.shrink();
   }
 }
 
@@ -439,7 +436,7 @@ String bookingSearchTitle({
   required bool showFound,
   BatchMatchingState? state,
 }) {
-  if (isPublishing) return 'Préparation…';
+  if (isPublishing) return 'Envoi en cours…';
   if (showFound) return 'C\'est confirmé !';
   final status = state?.status;
   if (status == BatchMatchingStatus.expanding) {
@@ -456,35 +453,30 @@ String bookingSearchTitle({
   }
   final notified = state?.driversNotified ?? 0;
   if (notified > 0) return 'En attente de réponse';
-  return 'Recherche d\'un chauffeur…';
+  return 'Recherche en cours…';
 }
 
-String bookingSearchSubtitle({
+String? bookingSearchSubtitle({
   required bool isPublishing,
   BatchMatchingState? state,
   required int elapsedSeconds,
   String? fallbackMessage,
 }) {
-  if (isPublishing) {
-    return 'Nous préparons votre course avant de contacter les chauffeurs.';
-  }
-  if (fallbackMessage != null && fallbackMessage.trim().isNotEmpty) {
-    return fallbackMessage;
-  }
+  if (isPublishing) return null;
+
   final status = state?.status;
   final radius = state?.currentRadius;
-  final notified = state?.driversNotified ?? 0;
-  final found = state?.driversFound ?? 0;
 
   if (status == BatchMatchingStatus.expanding && radius != null) {
-    return 'Aucune réponse dans ${radius.toStringAsFixed(0)} km — nous élargissons la zone de recherche.';
+    return 'Élargissement à ${radius.toStringAsFixed(0)} km';
   }
   if (status == BatchMatchingStatus.timeout) {
-    return 'Pas de réponse pour l\'instant. Nouvelle vague de contact (${bookingSearchElapsedLabel(elapsedSeconds)}).';
+    return 'Relance (${bookingSearchElapsedLabel(elapsedSeconds)})';
   }
-  if (notified > 0) {
-    return '$notified chauffeur${notified > 1 ? 's' : ''} alerté${notified > 1 ? 's' : ''}'
-        '${found > 0 ? ', $found identifié${found > 1 ? 's' : ''} à proximité' : ''}.';
+  if (fallbackMessage != null &&
+      fallbackMessage.trim().isNotEmpty &&
+      status == BatchMatchingStatus.failed) {
+    return fallbackMessage.trim();
   }
-  return 'Nous contactons les chauffeurs Dréba disponibles autour de votre point de départ.';
+  return null;
 }

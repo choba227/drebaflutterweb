@@ -28,7 +28,6 @@ import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../widgets/booking_search_experience.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
-import '../../../../core/widgets/ride_timeline_stepper.dart';
 
 /// Page élégante pour la publication de la demande avec batch matching intelligent.
 /// Sert aussi de page d'attente (salle d'attente) quand on ouvre avec un [existingBookingId].
@@ -69,7 +68,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   /// True quand l'échec vient du matching (aucun chauffeur / timeout) → afficher bulle « Appeler Dreba ».
   bool _isMatchingFailure = false;
   String? _bookingId;
-  String _statusMessage = 'Préparation de votre demande...';
+  String _statusMessage = 'Recherche en cours…';
 
   /// Booking chargé quand on ouvre avec [existingBookingId].
   Booking? _loadedBooking;
@@ -156,7 +155,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     setState(() {
       _isPublishing = true;
       _error = null;
-      _statusMessage = 'Préparation de votre demande…';
+      _statusMessage = 'Envoi en cours…';
     });
 
     try {
@@ -847,6 +846,17 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         driversNotified > 0 || (driversFound > 0 && requestSent);
     final waitingResponse =
         driversContacted && state?.status != BatchMatchingStatus.accepted;
+    final searchTitle = bookingSearchTitle(
+      isPublishing: _isPublishing,
+      showFound: _showFoundOverlay,
+      state: state,
+    );
+    final searchSubtitle = bookingSearchSubtitle(
+      isPublishing: _isPublishing,
+      state: state,
+      elapsedSeconds: _elapsedSeconds,
+      fallbackMessage: _statusMessage,
+    );
 
     return Stack(
       fit: StackFit.expand,
@@ -878,13 +888,12 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             searchRadiusMeters: searchRadiusM,
           ),
         ),
-        if (_isPublishing) const BookingPublishingOverlay(),
         if (_showFoundOverlay) const BookingDriverFoundOverlay(),
         Align(
           alignment: Alignment.bottomCenter,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.52,
+              maxHeight: MediaQuery.of(context).size.height * 0.46,
             ),
             child: Container(
               width: double.infinity,
@@ -917,67 +926,55 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                       ),
                     ),
                     SizedBox(height: sp * 1.2),
-                    RideTimelineStepper(
-                      variant: RideTimelineVariant.client,
-                      bookingStatus: booking?.status ?? 'pending',
-                      rideStatus: booking?.rideStatus,
-                      compact: true,
-                    ),
-                    SizedBox(height: sp),
                     Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        BookingSearchRadar(
-                          size: 64,
-                          active: !_showFoundOverlay && !_isPublishing,
-                        ),
-                        SizedBox(width: sp),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 320),
-                                child: Text(
-                                  bookingSearchTitle(
-                                    isPublishing: _isPublishing,
-                                    showFound: _showFoundOverlay,
-                                    state: state,
-                                  ),
-                                  key: ValueKey(
-                                    '${state?.status}_$_showFoundOverlay',
-                                  ),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 320),
+                            transitionBuilder: (child, animation) {
+                              return FadeTransition(
+                                opacity: animation,
+                                child: SlideTransition(
+                                  position: Tween<Offset>(
+                                    begin: const Offset(0, 0.15),
+                                    end: Offset.zero,
+                                  ).animate(animation),
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: Column(
+                              key: ValueKey(searchTitle),
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  searchTitle,
                                   style: GoogleFonts.inter(
-                                    fontSize: 22,
+                                    fontSize: 20,
                                     fontWeight: FontWeight.w800,
                                     color: textPrimary,
                                     letterSpacing: -0.3,
                                   ),
                                 ),
-                              ),
-                              SizedBox(height: sp * 0.5),
-                              AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 320),
-                                child: Text(
-                                  bookingSearchSubtitle(
-                                    isPublishing: _isPublishing,
-                                    state: state,
-                                    elapsedSeconds: _elapsedSeconds,
-                                    fallbackMessage: _statusMessage,
+                                if (searchSubtitle != null) ...[
+                                  SizedBox(height: sp * 0.35),
+                                  Text(
+                                    searchSubtitle,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: textSecondary,
+                                      height: 1.3,
+                                    ),
                                   ),
-                                  key: ValueKey(_statusMessage + '$_elapsedSeconds'),
-                                  style: GoogleFonts.inter(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: textSecondary,
-                                    height: 1.35,
-                                  ),
-                                ),
-                              ),
-                            ],
+                                ],
+                              ],
+                            ),
                           ),
                         ),
-                        if (_isSearching && !_isPublishing)
+                        if ((_isSearching || _isPublishing) &&
+                            !_showFoundOverlay)
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -987,27 +984,36 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                               color: subtleBg,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: Text(
-                              bookingSearchElapsedLabel(_elapsedSeconds),
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: textPrimary,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
+                            child: _isPublishing
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      color: AppTheme.accentGold,
+                                    ),
+                                  )
+                                : Text(
+                                    bookingSearchElapsedLabel(_elapsedSeconds),
+                                    style: GoogleFonts.inter(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: textPrimary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
                           ),
                       ],
                     ),
-                    SizedBox(height: sp * 1.2),
+                    SizedBox(height: sp * 1.1),
                     BookingSearchTimeline(
+                      isPublishing: _isPublishing,
                       requestSent: requestSent,
                       driversNotified: driversContacted,
                       waitingResponse: waitingResponse,
                       isDark: isDark,
-                      driversFound: driversFound > 0 ? driversFound : null,
                     ),
                     if (state?.topMatch != null) ...[
                       SizedBox(height: sp),

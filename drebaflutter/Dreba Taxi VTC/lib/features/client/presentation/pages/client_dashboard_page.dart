@@ -13,7 +13,7 @@ import '../../../../core/models/driver_model.dart';
 import '../../../../core/models/client_model.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/providers/session_provider.dart';
-import '../../../../core/services/firestore_service.dart';
+import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
@@ -335,18 +335,34 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   Future<void> _logout() async {
-    await FirebaseAuthService().signOut();
-    await SessionService.clearClientSession();
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Déconnexion'),
+        content: const Text('Voulez-vous vraiment vous déconnecter ?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Déconnexion'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+
+    await SessionLogoutService.logout();
     _cachedBookings = null;
     _streamsPhoneKey = null;
     _streamsClientIdKey = null;
     _streamsWalletKey = null;
     _bookingsStream = null;
     _walletSnapshotStream = null;
-    notifySessionChanged();
     if (!mounted) return;
-    // Rediriger vers Welcome page pour repartir depuis le début
-      AppNavigationHelper.logout(context);
+    AppNavigationHelper.logout(context);
   }
 
   Future<void> _cancelBooking(Booking b) async {

@@ -17,7 +17,7 @@ import '../../../../core/models/driver_model.dart';
 import '../../../../core/models/transaction_model.dart' as tx_model;
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
-import '../../../../core/services/firestore_service.dart';
+import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
@@ -514,9 +514,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       ),
     );
     if (shouldLogout == true) {
-      await FirebaseAuthService().signOut();
-      await SessionService.clearDriverSession();
-      notifySessionChanged();
+      await SessionLogoutService.logout();
       if (!mounted) return;
       AppNavigationHelper.logout(context);
     }

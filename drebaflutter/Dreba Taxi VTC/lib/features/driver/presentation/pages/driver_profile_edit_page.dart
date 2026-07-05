@@ -8,7 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firestore_service.dart';
-import '../../../../core/services/session_service.dart';
+import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
@@ -1098,10 +1098,8 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
   }
 
   Future<void> _logout() async {
-    await SessionService.clearDriverSession();
-    notifySessionChanged();
+    await SessionLogoutService.logout();
     if (mounted) {
-      // Rediriger vers Welcome page pour repartir depuis le début
       AppNavigationHelper.logout(context);
     }
   }

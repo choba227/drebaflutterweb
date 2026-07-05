@@ -180,6 +180,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _suppressCameraIdle = false;
   bool _ignoreNextCameraMoveStarted = false;
   bool _userIsPanningMap = false;
+  /// L'utilisateur a déplacé la carte manuellement — ne plus recentrer sur le GPS.
+  bool _hasUserManuallyMovedMap = false;
+  bool _initialPickupCenterDone = false;
 
   ModalRoute<void>? _currentRoute;
 
@@ -389,18 +392,22 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           } else if (widget.initialPickup != null) {
             _centerDestination = _defaultMapCenter;
           } else if (wasPickupNull) {
-            // Centrer la carte une fois sur l'utilisateur sans pré-remplir la destination.
-            final userPoint = _sanitizeCenter(_pickupLocation ?? pickup);
-            _centerDestination = userPoint;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && _pickupLocation != null) {
-                _moveMapTo(_pickupLocation!, programmatic: true);
-              }
-            });
+            if (!_initialPickupCenterDone && !_hasUserManuallyMovedMap) {
+              _initialPickupCenterDone = true;
+              final userPoint = _sanitizeCenter(_pickupLocation ?? pickup);
+              _centerDestination = userPoint;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted &&
+                    _pickupLocation != null &&
+                    !_hasUserManuallyMovedMap) {
+                  _moveMapTo(_pickupLocation!, programmatic: true);
+                }
+              });
+            }
           }
         }
       });
-      if (wasPickupNull) _startPickupRefinement(pos.accuracy);
+      if (wasPickupNull && !kIsWeb) _startPickupRefinement(pos.accuracy);
     } else {
       if (mounted) {
         setState(() {
@@ -700,6 +707,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       return;
     }
     _userIsPanningMap = true;
+    _hasUserManuallyMovedMap = true;
   }
 
   void _onCameraMove(CameraPosition position) {
@@ -988,6 +996,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Future<void> _fitMapToRouteIfNeeded() async {
+    if (_hasUserManuallyMovedMap && kIsWeb) return;
     final pickup = _pickupLocation;
     final dest = _destinationLocation;
     if (pickup == null || dest == null || _samePoint(pickup, dest)) return;
@@ -1061,6 +1070,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _step = 1;
       _isSubmitting = false;
       _formCollapsed = false;
+      _hasUserManuallyMovedMap = false;
+      _initialPickupCenterDone = false;
       _destinationAddress = '';
       _destinationLocation = null;
       _destinationCoordsLocked = false;
@@ -1083,9 +1094,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   /// Recentre la carte au retour d'une autre page (recharge, annulation, etc.)
   Future<void> _restoreMapCamera() async {
+    if (_hasUserManuallyMovedMap) return;
     if (_destinationLocation != null) {
       _moveMapTo(_destinationLocation!, programmatic: true);
-    } else if (_pickupLocation != null) {
+    } else if (_pickupLocation != null && !_pickupFromMyPosition) {
       _moveMapTo(_pickupLocation!, programmatic: true);
     }
   }
@@ -1097,6 +1109,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   /// Rafraîchit la position de départ en arrière-plan tant que le client choisit la destination.
   void _startPickupRefinement(double initialAccuracy) {
+    if (kIsWeb) return;
     _stopPickupRefinement();
     _lastPickupAccuracy = initialAccuracy;
     _pickupRefinementCount = 0;

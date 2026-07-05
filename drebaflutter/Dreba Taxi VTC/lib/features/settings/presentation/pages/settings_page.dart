@@ -12,9 +12,7 @@ import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/providers/theme_provider.dart';
-import '../../../../core/services/session_service.dart';
-import '../../../../core/services/firebase_auth_service.dart';
-import '../../../../core/services/settings_preferences_service.dart';
+import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/account_identity_service.dart';
@@ -358,16 +356,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ),
                     );
                     if (confirm == true) {
-                      // Vérifier si c'est un client ou un chauffeur
-                      final clientPhone =
-                          await SessionService.getClientPhoneE164();
-                      await FirebaseAuthService().signOut();
-                      if (clientPhone != null) {
-                        await SessionService.clearClientSession();
-                      } else {
-                        await SessionService.clearDriverSession();
-                      }
-                      notifySessionChanged();
+                      await SessionLogoutService.logout();
                       if (mounted) {
                         AppNavigationHelper.logout(context);
                       }

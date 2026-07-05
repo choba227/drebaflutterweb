@@ -1321,7 +1321,11 @@ class FirebaseAuthService {
   Future<void> signOut() async {
     final uid = _auth.currentUser?.uid;
     _clearWebPhoneSession();
-    await GoogleSignIn.instance.signOut();
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {
+      // Utilisateur non connecté via Google (ex. SMS) — ignorer.
+    }
     await _auth.signOut();
     if (uid != null) {
       await _identity.cleanupAbandonedPlaceholderClientsForUid(uid);

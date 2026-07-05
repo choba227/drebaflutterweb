@@ -71,28 +71,65 @@ class FirestoreService {
     final refCounter = _firestore.collection('bookingCounters').doc(dateKey);
     final refBooking = _firestore.collection('bookings').doc();
 
-    await _firestore.runTransaction((Transaction tx) async {
-      final snap = await tx.get(refCounter);
-      final current = (snap.data()?['count'] as num?)?.toInt() ?? 0;
-      final n = current + 1;
-      tx.set(refCounter, {
-        'count': n,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      final referenceCode = 'N°$n-$ddMmYy';
-      final data = booking.toFirestore(isUpdate: false);
-      data['referenceCode'] = referenceCode;
-      data['rideMode'] = 'solo';
-      data['seatsRequested'] = 1;
-      final est = data['estimatedPrice'];
-      if (est != null && est is num && est.toDouble() > 0) {
-        data['quotedPrice'] = est.toDouble();
-        data['lockedPrice'] = est.toDouble();
-      }
-      tx.set(refBooking, data);
-    });
+    const maxAttempts = 3;
+    Object? lastError;
+    StackTrace? lastStack;
 
-    return refBooking.id;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await _firestore.runTransaction((Transaction tx) async {
+          final snap = await tx.get(refCounter);
+          final current = (snap.data()?['count'] as num?)?.toInt() ?? 0;
+          final n = current + 1;
+          tx.set(refCounter, {
+            'count': n,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+          final referenceCode = 'N°$n-$ddMmYy';
+          final data = booking.toFirestore(isUpdate: false);
+          data['referenceCode'] = referenceCode;
+          data['rideMode'] = 'solo';
+          data['seatsRequested'] = 1;
+          final est = data['estimatedPrice'];
+          if (est != null && est is num && est.toDouble() > 0) {
+            data['quotedPrice'] = est.toDouble();
+            data['lockedPrice'] = est.toDouble();
+          }
+          tx.set(refBooking, data);
+        });
+        return refBooking.id;
+      } on FirebaseException catch (e, st) {
+        lastError = e;
+        lastStack = st;
+        final retryable =
+            attempt < maxAttempts && _isTransientFirestoreError(e);
+        debugPrint(
+          'createBooking tentative $attempt/$maxAttempts échouée (${e.code}): ${e.message}',
+        );
+        if (!retryable) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 450 * attempt));
+      } catch (e, st) {
+        lastError = e;
+        lastStack = st;
+        rethrow;
+      }
+    }
+
+    Error.throwWithStackTrace(
+      lastError ?? Exception('Échec création réservation'),
+      lastStack ?? StackTrace.current,
+    );
+  }
+
+  bool _isTransientFirestoreError(FirebaseException e) {
+    const transient = {
+      'unavailable',
+      'deadline-exceeded',
+      'aborted',
+      'internal',
+      'cancelled',
+    };
+    return transient.contains(e.code);
   }
 
   Future<void> updateBooking(

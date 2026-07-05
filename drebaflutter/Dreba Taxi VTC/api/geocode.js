@@ -17,17 +17,7 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const key =
-    process.env.GOOGLE_MAPS_API_KEY ||
-    process.env.GOOGLE_MAPS_SERVER_KEY ||
-    '';
-  if (!key) {
-    res.status(500).json({
-      status: 'REQUEST_DENIED',
-      error_message: 'GOOGLE_MAPS_API_KEY manquant sur Vercel',
-    });
-    return;
-  }
+  const key = require('./_maps_api_key');
 
   const params = new URLSearchParams(req.query);
   params.set('key', key);

@@ -24,6 +24,10 @@ flutter --version
 flutter precache --web
 flutter pub get
 
+echo ">> flutter analyze (bloque le build si erreurs de compilation)"
+flutter analyze lib/
+echo ">> Analyse OK"
+
 if [ -n "${GOOGLE_SIGNIN_CLIENT_ID:-}" ]; then
   echo ">> Injection Google Sign-In client ID"
   if [ -f web/index.html ]; then

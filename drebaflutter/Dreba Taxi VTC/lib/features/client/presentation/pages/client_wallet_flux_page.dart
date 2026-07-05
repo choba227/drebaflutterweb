@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import '../../../../core/models/wallet_transaction_model.dart';
+import '../../../../core/models/client_wallet_snapshot.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/wallet_service.dart';
@@ -24,6 +25,8 @@ class ClientWalletFluxPage extends StatefulWidget {
 
 class _ClientWalletFluxPageState extends State<ClientWalletFluxPage> {
   String? _clientId;
+  String? _phoneE164;
+  String? _firebaseClientId;
   final _firestore = FirestoreService();
   final _numberFormat = NumberFormat('#,###', 'fr');
   int _fluxRetryKey = 0;
@@ -47,18 +50,25 @@ class _ClientWalletFluxPageState extends State<ClientWalletFluxPage> {
 
   Future<void> _loadSession() async {
     final clientId = await SessionService.getClientId();
-    if (clientId == null) {
-      final phone = await SessionService.getClientPhoneE164();
-      if (phone != null) {
-        final phone8 = phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
-        if (phone8.isNotEmpty) {
-          if (mounted) setState(() => _clientId = phone8);
-          return;
-        }
-      }
+    final phone = await SessionService.getClientPhoneE164();
+    String? phone8;
+    if (phone != null) {
+      phone8 = phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
+      if (phone8.isEmpty) phone8 = null;
     }
-    if (mounted) setState(() => _clientId = clientId);
+    if (mounted) {
+      setState(() {
+        _firebaseClientId = clientId;
+        _phoneE164 = phone;
+        _clientId = phone8 ?? clientId;
+      });
+    }
   }
+
+  Set<String> get _walletLookupIds => WalletService.clientWalletLookupIds(
+        clientId: _firebaseClientId ?? _clientId,
+        phoneE164: _phoneE164,
+      );
 
   String _labelForDescription(String? desc) {
     if (desc == null || desc.isEmpty) return 'Transaction';
@@ -137,10 +147,12 @@ class _ClientWalletFluxPageState extends State<ClientWalletFluxPage> {
         child: Column(
           children: [
             RepaintBoundary(
-              child: StreamBuilder<double>(
-                stream: WalletService.watchClientBalance(_clientId!),
+              child: StreamBuilder<ClientWalletSnapshot>(
+                stream: _walletLookupIds.isEmpty
+                    ? const Stream<ClientWalletSnapshot>.empty()
+                    : WalletService.watchClientWalletMerged(_walletLookupIds),
                 builder: (context, balanceSnap) {
-                  final balance = balanceSnap.data ?? 0.0;
+                  final balance = balanceSnap.data?.balance ?? 0.0;
                   final isNegative = balance < 0;
                   return Container(
                     margin: const EdgeInsets.all(16),

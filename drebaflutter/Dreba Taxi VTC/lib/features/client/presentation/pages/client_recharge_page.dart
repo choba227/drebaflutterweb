@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/models/client_wallet_snapshot.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/wallet_service.dart';
@@ -39,6 +40,8 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
   String? _clientId;
   String? _clientName;
   String? _clientPhone;
+  String? _phoneE164;
+  String? _firebaseClientId;
   double _currentBalance = 0.0;
   double? _selectedAmount;
   bool _isProcessing = false;
@@ -89,22 +92,33 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
       return;
     }
     final name = await SessionService.getClientName();
+    final firebaseClientId = await SessionService.getClientId();
     if (mounted) {
       setState(() {
         _clientId = phone8;
         _clientName = name ?? 'Client';
         _clientPhone = phone8;
+        _phoneE164 = phoneE164;
+        _firebaseClientId = firebaseClientId;
       });
       await _loadBalance();
     }
   }
 
+  Set<String> get _walletLookupIds => WalletService.clientWalletLookupIds(
+        clientId: _firebaseClientId ?? _clientId,
+        phoneE164: _phoneE164,
+      );
+
   Future<void> _loadBalance() async {
-    if (_clientId == null) return;
+    final ids = _walletLookupIds;
+    if (ids.isEmpty) return;
     try {
-      await WalletService.ensureClientWallet(_clientId!);
-      final balance = await WalletService.getClientBalance(_clientId!);
-      if (mounted) setState(() => _currentBalance = balance);
+      for (final id in ids) {
+        await WalletService.ensureClientWallet(id);
+      }
+      final snapshot = await WalletService.watchClientWalletMerged(ids).first;
+      if (mounted) setState(() => _currentBalance = snapshot.balance);
     } catch (e) {
       debugPrint('Erreur chargement solde client: $e');
     }
@@ -595,18 +609,18 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
   }
 
   Widget _buildBalanceCard() {
-    final clientId = _clientId;
-    if (clientId == null) {
+    final walletIds = _walletLookupIds;
+    if (walletIds.isEmpty) {
       return const RechargeBalanceCard(
         label: 'Solde',
         amountText: '...',
         isLoading: true,
       );
     }
-    return StreamBuilder<double>(
-      stream: WalletService.watchClientBalance(clientId),
+    return StreamBuilder<ClientWalletSnapshot>(
+      stream: WalletService.watchClientWalletMerged(walletIds),
       builder: (context, snapshot) {
-        final balance = snapshot.data ?? 0.0;
+        final balance = snapshot.data?.balance ?? 0.0;
         final isLoading =
             snapshot.connectionState == ConnectionState.waiting &&
                 !snapshot.hasData;

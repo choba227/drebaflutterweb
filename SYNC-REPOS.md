@@ -30,6 +30,26 @@ Le script copie `drebaflutter/Dreba Taxi VTC/` et les docs `CONFIG-DOMAINES-WEB.
 3. Lancer `sync_flutter_to_testvtc.ps1`
 4. Commit **drebaflutterweb** puis **testvtc** séparément
 
+## Accès GitHub (Cloud Agent / CI)
+
+Le dépôt **testvtc** doit être accessible au même compte d’intégration que **drebaflutterweb** :
+
+1. GitHub → **Settings** → **Applications** → **Cursor** (ou l’app Cloud Agent utilisée)
+2. **Repository access** → ajouter **`choba227/testvtc`**
+3. Ou : dans **drebaflutterweb** → **Settings** → **Secrets** → ajouter :
+   - `TESTVTC_REPO_URL` = `https://github.com/choba227/testvtc.git`
+   - `TESTVTC_GITHUB_TOKEN` = PAT avec droit `repo` sur testvtc
+
+Sync manuelle du service worker (Linux / CI) :
+
+```bash
+TESTVTC_REPO_URL=https://github.com/choba227/testvtc.git \
+TESTVTC_GITHUB_TOKEN=<votre_pat> \
+./scripts/sync_sw_to_testvtc.sh
+```
+
+Sur Windows, `.\scripts\sync_flutter_to_testvtc.ps1` copie aussi `site-assets/sw.js` → racine testvtc.
+
 ## Fichiers hors sync automatique
 
 - Racine **testvtc** : `index.html`, `admin-dashboard.html`, `firebase.json` (hosting vitrine)

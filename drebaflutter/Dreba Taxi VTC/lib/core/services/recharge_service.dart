@@ -82,9 +82,9 @@ class RechargeService {
 
   /// Extrait le code de transaction de n'importe quel format
   static TransactionCodeExtraction? extractTransactionCode(
-    String input,
-    double expectedAmount,
-  ) {
+    String input, [
+    double? expectedAmount,
+  ]) {
     if (input.isEmpty) return null;
 
     final cleaned = input.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -93,11 +93,13 @@ class RechargeService {
     final drebaGeneratedCode = _extractDrebaGeneratedCode(cleaned);
     if (drebaGeneratedCode != null) {
       return TransactionCodeExtraction(
-        amount: expectedAmount,
+        amount: expectedAmount ?? 0,
         code: drebaGeneratedCode,
         confidence: 0.99,
       );
     }
+
+    final fallbackAmount = expectedAmount ?? 0;
 
     TransactionCodeExtraction? bestMatch;
     double bestConfidence = 0.0;
@@ -105,7 +107,7 @@ class RechargeService {
     for (final pattern in _transactionCodePatterns) {
       final match = pattern.firstMatch(cleaned);
       if (match != null) {
-        double amount = expectedAmount;
+        double amount = fallbackAmount;
         String? code;
         double confidence = 0.5;
 
@@ -113,7 +115,7 @@ class RechargeService {
         if (match.group(0)?.toUpperCase().contains('MYNITA') ?? false) {
           if (match.group(1) != null) {
             code = 'MYNITA${match.group(1)!.toUpperCase()}';
-            amount = expectedAmount;
+            amount = fallbackAmount;
             confidence = 0.95;
           }
           if (match.group(2) != null) {
@@ -128,7 +130,7 @@ class RechargeService {
         else if (match.group(0)?.toUpperCase().contains('AMANA') ?? false) {
           if (match.group(1) != null) {
             code = 'AMANA${match.group(1)!.toUpperCase()}';
-            amount = expectedAmount;
+            amount = fallbackAmount;
             confidence = 0.95;
           }
           if (match.group(2) != null) {
@@ -142,7 +144,7 @@ class RechargeService {
         // Détection des codes Dréba générés (DRB...)
         else if (match.group(0)?.toUpperCase().startsWith('DRB') ?? false) {
           code = match.group(0)!.toUpperCase().trim();
-          amount = expectedAmount;
+          amount = fallbackAmount;
           confidence = 0.98;
         }
         // Pattern avec montant et code
@@ -159,7 +161,7 @@ class RechargeService {
             code = num1.toInt().toString();
             confidence = 0.9;
           } else {
-            amount = expectedAmount;
+            amount = fallbackAmount;
             code = (num2 > num1 ? num2 : num1).toInt().toString();
             confidence = 0.6;
           }
@@ -170,7 +172,7 @@ class RechargeService {
             code = null;
             confidence = 0.3;
           } else if (num > 1000) {
-            amount = expectedAmount;
+            amount = fallbackAmount;
             code = num.toInt().toString();
             confidence = 0.8;
           }
@@ -281,17 +283,23 @@ class RechargeService {
   static Future<RechargeResult> processRechargeForClient({
     required String clientId,
     required String rawInput,
-    required double expectedAmount,
+    double? expectedAmount,
     String paymentMethod = 'mobile_money',
   }) async {
-    if (clientId.isEmpty || rawInput.isEmpty || expectedAmount <= 0) {
+    if (clientId.isEmpty || rawInput.isEmpty) {
       return RechargeResult(
         success: false,
         error: 'Paramètres manquants',
       );
     }
 
-    final extracted = extractTransactionCode(rawInput, expectedAmount);
+    final normalizedInput = rawInput.trim();
+    final drebaGeneratedCode = _extractDrebaGeneratedCode(normalizedInput);
+    final preGeneratedLookup = drebaGeneratedCode != null
+        ? await _lookupUnusedPreGeneratedCode(drebaGeneratedCode)
+        : null;
+
+    final extracted = extractTransactionCode(normalizedInput, expectedAmount);
     if (extracted == null || extracted.code == null) {
       return RechargeResult(
         success: false,
@@ -302,13 +310,23 @@ class RechargeService {
 
     final code = extracted.code!;
     final normalizedCode = code.toUpperCase().replaceAll(RegExp(r'\s+'), '');
-    final preGenerated = await _lookupUnusedPreGeneratedCode(normalizedCode);
-    final creditAmount = preGenerated?.amount ?? expectedAmount;
+    final preGenerated = preGeneratedLookup ??
+        await _lookupUnusedPreGeneratedCode(normalizedCode);
+    final creditAmount = preGenerated?.amount ??
+        (extracted.amount > 0 ? extracted.amount : expectedAmount);
 
     if (preGenerated == null && normalizedCode.startsWith('DREBA-')) {
       return RechargeResult(
         success: false,
         error: 'Code Dréba invalide ou déjà utilisé.',
+      );
+    }
+
+    if (creditAmount == null || creditAmount <= 0) {
+      return RechargeResult(
+        success: false,
+        error:
+            'Montant introuvable dans le code. Utilisez un code Dréba généré par l\'administration.',
       );
     }
 
@@ -324,19 +342,23 @@ class RechargeService {
     if (codeCheck['unique'] != true) {
       return RechargeResult(
         success: false,
-        error: codeCheck['error'] as String? ?? 'Ce code a déjà été utilisé.',
+        error: codeCheck['reason'] as String? ??
+            codeCheck['error'] as String? ??
+            'Ce code a déjà été utilisé.',
       );
     }
 
-    // Vérifier rate limiting
+    // Vérifier rate limiting (sauf codes pré-générés admin)
     final rateLimitCheck = await securityService.checkRateLimit(
       userId: clientId,
       userType: 'client',
+      skipForPreGeneratedCode: preGenerated != null,
     );
     if (rateLimitCheck['allowed'] != true) {
       return RechargeResult(
         success: false,
-        error: rateLimitCheck['error'] as String? ??
+        error: rateLimitCheck['reason'] as String? ??
+            rateLimitCheck['error'] as String? ??
             'Limite de recharges atteinte. Réessayez plus tard.',
       );
     }
@@ -543,17 +565,23 @@ class RechargeService {
   static Future<RechargeResult> processRechargeForDriver({
     required String driverId,
     required String rawInput,
-    required double expectedAmount,
+    double? expectedAmount,
     String paymentMethod = 'mobile_money',
   }) async {
-    if (driverId.isEmpty || rawInput.isEmpty || expectedAmount <= 0) {
+    if (driverId.isEmpty || rawInput.isEmpty) {
       return RechargeResult(
         success: false,
         error: 'Paramètres manquants',
       );
     }
 
-    final extracted = extractTransactionCode(rawInput, expectedAmount);
+    final normalizedInput = rawInput.trim();
+    final drebaGeneratedCode = _extractDrebaGeneratedCode(normalizedInput);
+    final preGeneratedLookup = drebaGeneratedCode != null
+        ? await _lookupUnusedPreGeneratedCode(drebaGeneratedCode)
+        : null;
+
+    final extracted = extractTransactionCode(normalizedInput, expectedAmount);
     if (extracted == null || extracted.code == null) {
       return RechargeResult(
         success: false,
@@ -564,13 +592,23 @@ class RechargeService {
 
     final code = extracted.code!;
     final normalizedCode = code.toUpperCase().replaceAll(RegExp(r'\s+'), '');
-    final preGenerated = await _lookupUnusedPreGeneratedCode(normalizedCode);
-    final creditAmount = preGenerated?.amount ?? expectedAmount;
+    final preGenerated = preGeneratedLookup ??
+        await _lookupUnusedPreGeneratedCode(normalizedCode);
+    final creditAmount = preGenerated?.amount ??
+        (extracted.amount > 0 ? extracted.amount : expectedAmount);
 
     if (preGenerated == null && normalizedCode.startsWith('DREBA-')) {
       return RechargeResult(
         success: false,
         error: 'Code Dréba invalide ou déjà utilisé.',
+      );
+    }
+
+    if (creditAmount == null || creditAmount <= 0) {
+      return RechargeResult(
+        success: false,
+        error:
+            'Montant introuvable dans le code. Utilisez un code Dréba généré par l\'administration.',
       );
     }
 
@@ -586,19 +624,23 @@ class RechargeService {
     if (codeCheck['unique'] != true) {
       return RechargeResult(
         success: false,
-        error: codeCheck['error'] as String? ?? 'Ce code a déjà été utilisé.',
+        error: codeCheck['reason'] as String? ??
+            codeCheck['error'] as String? ??
+            'Ce code a déjà été utilisé.',
       );
     }
 
-    // Vérifier rate limiting
+    // Vérifier rate limiting (sauf codes pré-générés admin)
     final rateLimitCheck = await securityService.checkRateLimit(
       userId: driverId,
       userType: 'driver',
+      skipForPreGeneratedCode: preGenerated != null,
     );
     if (rateLimitCheck['allowed'] != true) {
       return RechargeResult(
         success: false,
-        error: rateLimitCheck['error'] as String? ??
+        error: rateLimitCheck['reason'] as String? ??
+            rateLimitCheck['error'] as String? ??
             'Limite de recharges atteinte. Réessayez plus tard.',
       );
     }

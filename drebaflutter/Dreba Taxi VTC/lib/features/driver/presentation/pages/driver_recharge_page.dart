@@ -147,13 +147,6 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
 
   Future<void> _processRechargeByCode() async {
     if (_driverId == null) return;
-    final amount = _effectiveSelectedAmount;
-    if (amount == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Veuillez sélectionner un montant')),
-      );
-      return;
-    }
     final rawInput = _codeController.text.trim();
     if (rawInput.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -167,7 +160,6 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
       final result = await RechargeService.processRechargeForDriver(
         driverId: _driverId!,
         rawInput: rawInput,
-        expectedAmount: amount,
       );
 
       if (mounted) {
@@ -328,15 +320,11 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
     try {
       OcrReceiptResult ocrResult;
       if (kIsWeb) {
-        final manualAmount = _effectiveSelectedAmount;
-        if (manualAmount == null || manualAmount < 500) {
-          throw Exception(
-            'Sélectionnez un montant (≥ 500 F) avant d\'envoyer le reçu sur le web.',
-          );
-        }
         ocrResult = OcrReceiptResult(
-          amount: manualAmount,
-          drebaValid: true,
+          amount: null,
+          drebaValid: false,
+          errorMessage:
+              'La lecture automatique du reçu n\'est pas disponible sur le web. Utilisez l\'application mobile.',
         );
       } else {
         ocrResult = await RechargeOcrService.extractAmountAndValidateFromXFile(
@@ -356,13 +344,13 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
         return;
       }
       final amountFromOcr = ocrResult.amount;
-      final amount = amountFromOcr ?? _effectiveSelectedAmount;
+      final amount = amountFromOcr;
       if (amount == null || amount < 500) {
         if (mounted) {
           setState(() => _isUploadingReceipt = false);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(ocrResult.errorMessage ?? 'Montant non détecté. Sélectionnez un montant ou prenez une photo plus lisible.'),
+              content: Text(ocrResult.errorMessage ?? 'Reçu illisible : montant non détecté. Prenez une photo plus lisible.'),
               backgroundColor: AppTheme.errorRed,
             ),
           );
@@ -631,20 +619,9 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
                     const SizedBox(height: 24),
                     _buildOption3Receipt(),
                     const SizedBox(height: 28),
-                    Text(
-                      'Montant de recharge',
-                      style: GoogleFonts.poppins(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildAmountSelector(),
-                    const SizedBox(height: 28),
-                    _buildOption1WhatsApp(),
-                    const SizedBox(height: 24),
                     _buildOption2Code(),
+                    const SizedBox(height: 24),
+                    _buildOption1WhatsApp(),
                     const SizedBox(height: 28),
                     Text(
                       'Statut des recharges par reçu',
@@ -809,15 +786,15 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
         children: [
           _buildInstructionStep(
               '1',
-              'Envoyez votre reçu (photo ou PDF) NITA/AMANA pour validation.'),
+              'Envoyez votre reçu (photo ou PDF) NITA/AMANA — lecture automatique par OCR.'),
           const SizedBox(height: 12),
           _buildInstructionStep(
               '2',
-              'Demande par WhatsApp : envoyez un message avec le montant, votre nom et numéro.'),
+              'Saisie du code Dréba généré par l\'administration (montant inclus dans le code).'),
           const SizedBox(height: 12),
           _buildInstructionStep(
               '3',
-              'Saisie du code de recharge (NITA, AMANA ou code DRB).'),
+              'Demande par WhatsApp : choisissez le montant et envoyez un message.'),
         ],
       ),
     );
@@ -990,7 +967,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
               ),
               const SizedBox(width: 12),
               Text(
-                '2. Demande par WhatsApp',
+                '3. Demande par WhatsApp',
                 style: GoogleFonts.poppins(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -1001,10 +978,21 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Envoyez un message WhatsApp à Dréba avec le montant choisi. L\'équipe vous enverra un code de recharge.',
+            'Choisissez le montant souhaité puis envoyez un message WhatsApp à Dréba. L\'équipe vous enverra un code de recharge.',
             style: GoogleFonts.poppins(fontSize: 14, color: secondaryColor),
           ),
+          const SizedBox(height: 16),
+          Text(
+            'Montant de recharge',
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: onSurface,
+            ),
+          ),
           const SizedBox(height: 12),
+          _buildAmountSelector(),
+          const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
@@ -1057,7 +1045,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
               ),
               const SizedBox(width: 12),
               Text(
-                '3. Saisie du code de recharge',
+                '2. Code Dréba',
                 style: GoogleFonts.poppins(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -1068,14 +1056,14 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Entrez le code reçu (NITA, AMANA ou DRB).',
+            'Entrez le code Dréba reçu de l\'administration. Le montant est déjà inclus dans le code.',
             style: GoogleFonts.poppins(fontSize: 14, color: secondaryColor),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _codeController,
             decoration: InputDecoration(
-              hintText: 'Ex: MYNITA... ou DRB...',
+              hintText: 'Ex: DREBA-ABCD-EFGH-IJKL',
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(color: borderColor),
@@ -1163,7 +1151,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Ajoutez votre reçu NITA/AMANA (photo ou PDF). Validation manuelle.',
+            'Ajoutez votre reçu NITA/AMANA (photo ou PDF). Le montant est lu automatiquement.',
             style: GoogleFonts.poppins(fontSize: 14, color: isDark ? AppTheme.darkTextSecondary : AppTheme.grey600),
           ),
           const SizedBox(height: 12),

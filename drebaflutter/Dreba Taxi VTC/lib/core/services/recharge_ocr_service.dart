@@ -265,7 +265,7 @@ class RechargeOcrService {
       );
     }
     final path = file.path;
-    if (path == null || path.isEmpty) {
+    if (path.isEmpty) {
       return const OcrReceiptResult(
         drebaValid: false,
         errorMessage: 'Fichier illisible.',

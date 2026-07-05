@@ -413,8 +413,6 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
           ? '.pdf'
           : '';
       final path = 'rechargeReceipts/${_clientId!}/${timestamp}_$fileName$ext';
-      final contentType =
-          _receiptType == 'pdf' ? 'application/pdf' : 'image/jpeg';
       final receiptUrl = await _storageService.uploadXFile(
         _receiptFile!,
         path,

@@ -87,7 +87,6 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   static const int _maxMatchingFailureRetries = 5;
 
   late AnimationController _progressController;
-  late Animation<double> _progressAnimation;
 
   int _elapsedSeconds = 0;
   Timer? _timer;
@@ -105,10 +104,6 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     _progressController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 30),
-    );
-
-    _progressAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _progressController, curve: Curves.linear),
     );
 
     if (widget.existingBookingId != null) {

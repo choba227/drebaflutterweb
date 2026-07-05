@@ -75,7 +75,6 @@ class _DriverTrainingPageState extends State<DriverTrainingPage> {
 
   @override
   Widget build(BuildContext context) {
-    final module = _modules[_page];
     return Scaffold(
       appBar: AppBar(
         title: Text(

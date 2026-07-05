@@ -28,7 +28,7 @@ class AdminCsvExport {
       ],
       ...bookings.map((b) => [
             b.bookingId ?? '',
-            b.status ?? '',
+            b.status,
             b.clientId ?? '',
             b.driverId ?? '',
             _csv(b.pickupAddress),
@@ -55,7 +55,7 @@ class AdminCsvExport {
       ...drivers.map((d) => [
             d.driverId,
             _csv(d.fullName),
-            d.phone ?? '',
+            d.phone,
             d.serviceType ?? '',
             '${d.isOnline == true}',
             '${d.isBlocked == true}',
@@ -71,7 +71,7 @@ class AdminCsvExport {
       ...clients.map((c) => [
             c.clientId,
             _csv(c.fullName),
-            c.phone ?? '',
+            c.phone,
             c.referralCode ?? '',
             _fmt(c.createdAt),
           ]),

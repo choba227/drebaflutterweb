@@ -682,7 +682,6 @@ class FirestoreService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-      final driverRef2 = _firestore.collection('drivers').doc(driverId);
       transaction.update(driverRef, {
         'isOccupied': true,
         'currentBookingId': bookingId,
@@ -1983,7 +1982,7 @@ class FirestoreService {
         .limit(100)
         .snapshots()
         .map((snap) => snap.docs
-            .map((d) => {'id': d.id, ...?d.data()})
+            .map((d) => {'id': d.id, ...d.data()})
             .toList());
   }
 
@@ -1995,7 +1994,7 @@ class FirestoreService {
         .limit(limit)
         .snapshots()
         .map((snap) => snap.docs
-            .map((d) => {'id': d.id, ...?d.data()})
+            .map((d) => {'id': d.id, ...d.data()})
             .toList());
   }
 

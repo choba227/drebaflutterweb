@@ -78,7 +78,6 @@ class ReservationUberFlowPage extends StatefulWidget {
 
 class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     with RouteAware {
-  static const bool _useReservationStep2Refonte = true;
   final _firestore = FirestoreService();
   final _destinationController = TextEditingController();
   final _pickupController = TextEditingController();
@@ -135,8 +134,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   final _passengerNameController = TextEditingController();
   final _passengerPhoneController = TextEditingController();
 
-  int _seatsRequested = 1;
-
   // Options et confirmation (étape 3)
   String _taxiCategory = 'simple'; // simple, standard, vip
   String _paymentMethod = 'wallet';
@@ -155,11 +152,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   };
   double? _walletBalance;
   double _outstandingAmount = 0;
-  List<Map<String, dynamic>> _outstandingLines = [];
   bool _isLoadingWalletBalance = false;
   bool _isSubmitting = false;
   bool _isCalculatingRoute = false;
-  String? _estimationError;
 
   /// Devis verrouillé après la première estimation (évite recalculs API/Haversine aux étapes suivantes).
   bool _priceQuoteLocked = false;
@@ -263,7 +258,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _estimatedDuration = null;
     _priceQuoteLocked = false;
     _quotedRouteKey = null;
-    _estimationError = null;
     _categoryEtaMinutes.clear();
     _categoryPrices.clear();
   }
@@ -431,13 +425,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       final balance = await WalletService.getClientBalance(clientId);
       final outstanding =
           await ClientOutstandingService.getOutstandingAmount(clientId);
-      final lines =
-          await ClientOutstandingService.getPendingCharges(clientId);
       if (!mounted) return;
       setState(() {
         _walletBalance = balance;
         _outstandingAmount = outstanding;
-        _outstandingLines = lines;
       });
     } catch (_) {
       // Le flux reste fonctionnel même si le solde n'est pas récupéré.
@@ -1265,7 +1256,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _showDestinationSuggestions = false;
       _showPickupSuggestions = false;
       _isCalculatingRoute = true;
-      _estimationError = null;
     });
     try {
       await _calculateRouteAndPrice(forceRecalculatePrice: true);
@@ -1477,14 +1467,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _estimatedPrice = priceResult.finalPrice;
           _estimatedDistance = distanceKm;
           _estimatedDuration = durationMinutes;
-          _estimationError = null;
         });
         _lockPriceQuote();
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _estimationError = 'Impossible de calculer le prix';
           _estimatedDistance = distanceKm;
           _estimatedDuration = durationMinutes;
         });
@@ -3713,113 +3701,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
-  /// Carte récapitulatif trajet : départ → destination, design soigné + lien « Changer l'itinéraire »
-  Widget _buildTaxiCategoryCard({
-    required String category,
-    required String iconPath,
-    required String label,
-    required String desc,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final labelColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey700;
-    final tertiaryColor = isDark ? AppTheme.darkTextTertiary : AppTheme.grey500;
-
-    final isSelected = _taxiCategory == category;
-    final color = category == 'vip'
-        ? AppTheme.accentGold
-        : category == 'standard'
-            ? AppTheme.primaryOrange
-            : labelColor;
-    return GestureDetector(
-      onTap: () async {
-        HapticFeedbackHelper.light();
-        if (_taxiCategory != category) {
-          setState(() => _taxiCategory = category);
-          await _calculateRouteAndPrice();
-        }
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? color.withOpacity(0.12) : cardBg,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected ? color : borderColor,
-            width: isSelected ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 36,
-              height: 36,
-              child: Image.asset(
-                iconPath,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) =>
-                    Icon(Icons.directions_car, color: color, size: 28),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isSelected ? color : labelColor,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            Text(
-              desc,
-              style: GoogleFonts.poppins(
-                fontSize: 10,
-                color: tertiaryColor,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUberPointBadge({
-    required String label,
-    required Color color,
-  }) {
-    return Container(
-      width: 20,
-      height: 20,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2),
-        boxShadow: [
-          BoxShadow(
-            color: color.withOpacity(0.32),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Text(
-        label,
-        style: GoogleFonts.poppins(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          color: Colors.white,
-        ),
-      ),
-    );
-  }
-
   Future<void> _pickPassengerFromContacts() async {
     final hasPermission =
         await FlutterContacts.requestPermission(readonly: true);
@@ -3866,89 +3747,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _passengerNameController.text = name;
     _passengerPhoneController.text = phone;
     setState(() {});
-  }
-
-  Widget _buildPill({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    final theme = Theme.of(context);
-    final pillBg = theme.brightness == Brightness.dark
-        ? AppTheme.darkCard
-        : AppTheme.grey100;
-    return Material(
-      color: pillBg,
-      borderRadius: BorderRadius.circular(24),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon,
-                  size: 20, color: Theme.of(context).colorScheme.onSurface),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(Icons.arrow_drop_down,
-                  color: Theme.of(context).colorScheme.onSurface),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _paymentChip(String value, String label, IconData icon) {
-    final selected = _paymentMethod == value;
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final chipBg = isDark ? AppTheme.darkCard : AppTheme.grey100;
-    final iconColor = selected
-        ? theme.colorScheme.onSurface
-        : (isDark ? AppTheme.darkTextSecondary : AppTheme.grey600);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: selected ? AppTheme.accentGold.withOpacity(0.2) : chipBg,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: () => setState(() => _paymentMethod = value),
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              children: [
-                Icon(icon, size: 24, color: iconColor),
-                const SizedBox(width: 12),
-                Text(
-                  label,
-                  style: GoogleFonts.poppins(
-                    fontSize: 15,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-                const Spacer(),
-                if (selected)
-                  Icon(Icons.check_circle,
-                      color: AppTheme.accentGold, size: 22),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

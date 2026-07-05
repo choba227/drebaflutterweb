@@ -44,4 +44,10 @@ foreach ($doc in $rootDocs) {
   }
 }
 
+$swSrc = Join-Path $PSScriptRoot "..\site-assets\sw.js"
+if (Test-Path $swSrc) {
+  Copy-Item -Force $swSrc (Join-Path $TestvtcRoot "sw.js")
+  Write-Host "Site: sw.js -> testvtc racine"
+}
+
 Write-Host "Termine."

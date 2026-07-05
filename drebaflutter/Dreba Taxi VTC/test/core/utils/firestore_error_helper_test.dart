@@ -27,5 +27,12 @@ void main() {
       );
       expect(msg.toLowerCase(), contains('reconnectez'));
     });
+
+    test('minified TypeError → message générique', () {
+      final msg = FirestoreErrorHelper.userFriendlyMessage(
+        Exception("TypeError: Instance of 'minified:wR' is not a subtype"),
+      );
+      expect(msg, contains('enregistrer la réservation'));
+    });
   });
 }

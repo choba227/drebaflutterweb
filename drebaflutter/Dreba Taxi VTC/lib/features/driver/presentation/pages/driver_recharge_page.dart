@@ -1,5 +1,4 @@
 import 'package:crypto/crypto.dart';
-import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -20,6 +19,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/recharge_receipt_widget.dart';
+import '../../../../core/widgets/recharge_methods_ui.dart';
 
 const String _kDrebaWhatsAppNumber = '+22787776776';
 
@@ -530,12 +530,12 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
                     children: [
                       const SizedBox(height: 16),
                       _buildBalanceCard(),
-                      const SizedBox(height: 20),
-                      _buildOption3Receipt(),
                       const SizedBox(height: 16),
-                      _buildOption2Code(),
-                      const SizedBox(height: 16),
-                      _buildOption1WhatsApp(),
+                      _buildReceiptSection(),
+                      const SizedBox(height: 12),
+                      _buildCodeSection(),
+                      const SizedBox(height: 12),
+                      _buildWhatsAppSection(),
                       const SizedBox(height: 24),
                     ],
                   ),
@@ -567,9 +567,8 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
           Expanded(
             child: Text(
               required != null && required > 0
-                  ? 'Commission requise pour accepter la course : $required FCFA. '
-                      'Rechargez au moins $shortfall FCFA pour compléter vos fonds opérationnels.'
-                  : 'Rechargez votre compte pour payer la commission à l\'acceptation d\'une course.',
+                  ? 'Rechargez $shortfall FCFA minimum (commission: $required FCFA).'
+                  : 'Rechargez pour accepter des courses.',
               style: GoogleFonts.poppins(
                 fontSize: 13,
                 color: AppTheme.grey800,
@@ -622,230 +621,69 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
   }
 
   Widget _buildBalanceCard() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
     final driverId = _driverId;
     if (driverId == null) {
-      return Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              AppTheme.accentGold.withOpacity(0.15),
-              AppTheme.accentGold.withOpacity(0.05),
-            ],
-          ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.accentGold.withOpacity(0.3)),
-        ),
-        child: Row(
-          children: [
-            Text(
-              'Solde actuel',
-              style: GoogleFonts.poppins(fontSize: 14, color: secondaryColor),
-            ),
-            const SizedBox(width: 16),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: AppTheme.accentGold,
-              ),
-            ),
-          ],
-        ),
+      return const RechargeBalanceCard(
+        label: 'Solde',
+        amountText: '...',
+        isLoading: true,
       );
     }
     return StreamBuilder<double>(
       stream: WalletService.watchDriverBalance(driverId),
       builder: (context, snapshot) {
         final balance = snapshot.data ?? 0.0;
-        final isLoading = snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData;
-        return Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                AppTheme.accentGold.withOpacity(0.15),
-                AppTheme.accentGold.withOpacity(0.05),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppTheme.accentGold.withOpacity(0.3)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Solde actuel',
-                    style: GoogleFonts.poppins(
-                        fontSize: 14, color: secondaryColor),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    isLoading
-                        ? 'Chargement...'
-                        : '${balance.toStringAsFixed(0)} FCFA',
-                    style: GoogleFonts.poppins(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.accentGold,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+        final isLoading =
+            snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData;
+        return RechargeBalanceCard(
+          label: 'Solde',
+          amountText: isLoading
+              ? '...'
+              : '${balance.toStringAsFixed(0)} FCFA',
+          isLoading: isLoading,
         );
       },
     );
   }
 
-  Widget _buildAmountSelector() {
+  Widget _buildWhatsAppSection() {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final onSurface = theme.colorScheme.onSurface;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
-    final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-    final hintColor = isDark ? AppTheme.darkTextTertiary : AppTheme.grey500;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: _rechargeAmounts.map((amount) {
-            final isSelected = !_useCustomAmount && _selectedAmount == amount;
-            return GestureDetector(
-              onTap: () => setState(() {
-                _useCustomAmount = false;
-                _customAmountController.clear();
-                _selectedAmount = isSelected ? null : amount;
-              }),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: isSelected ? AppTheme.accentGold : cardBg,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isSelected ? AppTheme.accentGold : borderColor,
-                    width: isSelected ? 2 : 1,
-                  ),
-                ),
-                child: Text(
-                  '${amount.toStringAsFixed(0)} FCFA',
-                  style: GoogleFonts.poppins(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: isSelected ? theme.colorScheme.onPrimary : onSurface,
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _customAmountController,
-                keyboardType: TextInputType.number,
-                style: GoogleFonts.poppins(color: onSurface),
-                decoration: InputDecoration(
-                  hintText: 'Autre montant (500 - 500 000)',
-                  hintStyle: GoogleFonts.poppins(
-                    fontSize: 14,
-                    color: hintColor,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(
-                      color: _useCustomAmount
-                          ? AppTheme.accentGold
-                          : borderColor,
-                    ),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: borderColor),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(
-                      color: AppTheme.accentGold,
-                      width: 2,
-                    ),
-                  ),
-                  suffixText: 'FCFA',
-                  suffixStyle: GoogleFonts.poppins(
-                    fontSize: 14,
-                    color: secondaryColor,
-                  ),
-                  fillColor: isDark ? AppTheme.darkCard : null,
-                  filled: isDark,
-                ),
-                onTap: () => setState(() {
-                  _useCustomAmount = true;
-                  _selectedAmount = null;
-                }),
-                onChanged: (_) => setState(() {}),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildOption1WhatsApp() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final onSurface = theme.colorScheme.onSurface;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor),
-      ),
+    return RechargeMethodSection(
+      title: '3. WhatsApp',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '3. WhatsApp',
-            style: GoogleFonts.poppins(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: onSurface,
-            ),
+          RechargeAmountSelector(
+            amounts: _rechargeAmounts,
+            selectedAmount: _selectedAmount,
+            useCustomAmount: _useCustomAmount,
+            customController: _customAmountController,
+            onPresetTap: (amount) => setState(() {
+              _useCustomAmount = false;
+              _customAmountController.clear();
+              _selectedAmount = _selectedAmount == amount ? null : amount;
+            }),
+            onCustomTap: () => setState(() {
+              _useCustomAmount = true;
+              _selectedAmount = null;
+            }),
+            onCustomChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 12),
-          _buildAmountSelector(),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed: _openWhatsAppRechargeRequest,
-              icon: const Icon(Icons.chat, size: 20),
+              icon: const Icon(Icons.chat, size: 18),
               label: const Text('Ouvrir WhatsApp'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.accentGold,
                 foregroundColor: theme.colorScheme.onPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
             ),
           ),
@@ -854,47 +692,34 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
     );
   }
 
-  Widget _buildOption2Code() {
+  Widget _buildCodeSection() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final onSurface = theme.colorScheme.onSurface;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
     final fillColor = isDark ? AppTheme.darkSurfaceContainer : AppTheme.grey50;
+    final onSurface = theme.colorScheme.onSurface;
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor),
-      ),
+    return RechargeMethodSection(
+      title: '2. Code Dréba',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '2. Code Dréba',
-            style: GoogleFonts.poppins(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: onSurface,
-            ),
-          ),
-          const SizedBox(height: 12),
           TextField(
             controller: _codeController,
             decoration: InputDecoration(
-              hintText: 'Ex: DREBA-ABCD-EFGH-IJKL',
+              hintText: 'DREBA-XXXX-XXXX-XXXX',
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
                 borderSide: BorderSide(color: borderColor),
               ),
               filled: true,
               fillColor: fillColor,
             ),
-            style: GoogleFonts.poppins(color: onSurface),
+            style: GoogleFonts.poppins(fontSize: 14, color: onSurface),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
@@ -902,24 +727,28 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: theme.colorScheme.primary,
                 foregroundColor: theme.colorScheme.onPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
               child: _isProcessing
                   ? SizedBox(
-                      height: 20,
-                      width: 20,
+                      height: 18,
+                      width: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        valueColor:
-                            AlwaysStoppedAnimation<Color>(theme.colorScheme.onPrimary),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          theme.colorScheme.onPrimary,
+                        ),
                       ),
                     )
                   : Text(
                       'Recharger',
                       style: GoogleFonts.poppins(
-                          fontSize: 16, fontWeight: FontWeight.w600),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
             ),
           ),
@@ -928,84 +757,60 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
     );
   }
 
-  Widget _buildOption3Receipt() {
+  Widget _buildReceiptSection() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
-
     final hasFile = _receiptFile != null;
     final fileLabel = _receiptFileName ?? '';
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor),
-      ),
+    return RechargeMethodSection(
+      title: '1. Reçu NITA/AMANA',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '1. Reçu NITA/AMANA',
-            style: GoogleFonts.poppins(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: theme.colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
+          RechargeProviderChips(
             value: _receiptMethod,
-            decoration: InputDecoration(
-              labelText: 'Méthode',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: borderColor),
-              ),
-              filled: true,
-              fillColor: isDark ? AppTheme.darkSurfaceContainer : AppTheme.grey50,
-            ),
-            items: const [
-              DropdownMenuItem(value: 'nita', child: Text('NITA')),
-              DropdownMenuItem(value: 'amana', child: Text('AMANA')),
-            ],
-            onChanged: (value) {
-              if (value == null) return;
-              setState(() => _receiptMethod = value);
-            },
+            onChanged: (value) => setState(() => _receiptMethod = value),
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
+          const SizedBox(height: 10),
+          Row(
             children: [
-              OutlinedButton.icon(
-                onPressed: _isUploadingReceipt
-                    ? null
-                    : () => _pickReceiptImage(ImageSource.camera),
-                icon: const Icon(Icons.photo_camera_outlined, size: 18),
-                label: const Text('Caméra'),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _isUploadingReceipt
+                      ? null
+                      : () => _pickReceiptImage(ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_outlined, size: 16),
+                  label: const Text('Galerie'),
+                ),
               ),
-              OutlinedButton.icon(
-                onPressed: _isUploadingReceipt
-                    ? null
-                    : () => _pickReceiptImage(ImageSource.gallery),
-                icon: const Icon(Icons.photo_library_outlined, size: 18),
-                label: const Text('Galerie'),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _isUploadingReceipt
+                      ? null
+                      : () => _pickReceiptImage(ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera_outlined, size: 16),
+                  label: const Text('Caméra'),
+                ),
               ),
-              OutlinedButton.icon(
+            ],
+          ),
+          if (!kIsWeb) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
                 onPressed: _isUploadingReceipt ? null : _pickReceiptPdf,
-                icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
                 label: const Text('PDF'),
               ),
-            ],
-          ),
+            ),
+          ],
           if (hasFile) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: isDark ? AppTheme.darkSurfaceContainer : AppTheme.grey50,
                 borderRadius: BorderRadius.circular(10),
@@ -1013,24 +818,10 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
               ),
               child: Row(
                 children: [
-                  Icon(
-                    _receiptType == 'pdf'
-                        ? Icons.picture_as_pdf_outlined
-                        : Icons.image_outlined,
-                    size: 18,
-                    color:
-                        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600,
-                  ),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       fileLabel,
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        color: isDark
-                            ? AppTheme.darkTextSecondary
-                            : AppTheme.grey700,
-                      ),
+                      style: GoogleFonts.poppins(fontSize: 12),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -1040,15 +831,15 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
                       _receiptFileName = null;
                       _receiptType = 'image';
                     }),
-                    icon: const Icon(Icons.close, size: 18),
-                    color:
-                        isDark ? AppTheme.darkTextTertiary : AppTheme.grey500,
+                    icon: const Icon(Icons.close, size: 16),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
                   ),
                 ],
               ),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
@@ -1056,24 +847,23 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.accentGold,
                 foregroundColor: theme.colorScheme.onPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
               child: _isUploadingReceipt
-                  ? SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor:
-                            AlwaysStoppedAnimation<Color>(theme.colorScheme.onSurface),
-                      ),
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : Text(
-                      'Envoyer le reçu',
+                      'Envoyer',
                       style: GoogleFonts.poppins(
-                          fontSize: 16, fontWeight: FontWeight.w600),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
             ),
           ),

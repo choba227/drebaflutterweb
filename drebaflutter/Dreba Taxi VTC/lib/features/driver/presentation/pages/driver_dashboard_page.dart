@@ -2374,6 +2374,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       return const Center(
           child: CircularProgressIndicator(color: AppTheme.accentGold));
     }
+    final periodBookings = _historyBookings
+        .where((b) => DriverBookingEarningsHelper.isInPeriod(b, _earningsPeriod))
+        .toList();
     if (_historyBookings.isEmpty) {
       return Center(
         child: Padding(
@@ -2403,8 +2406,55 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         ),
       );
     }
+    if (periodBookings.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.filter_list_off, size: 64, color: AppTheme.grey300),
+              const SizedBox(height: 16),
+              Text(
+                'Aucune course sur cette période',
+                style: GoogleFonts.poppins(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Changez la période ou consultez l\'onglet Accueil.',
+                textAlign: TextAlign.center,
+                style:
+                    GoogleFonts.poppins(fontSize: 14, color: AppTheme.grey600),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 6,
+                alignment: WrapAlignment.center,
+                children: DriverEarningsPeriod.values.map((period) {
+                  final selected = _earningsPeriod == period;
+                  return FilterChip(
+                    label: Text(
+                      DriverBookingEarningsHelper.periodLabel(period),
+                      style: GoogleFonts.poppins(fontSize: 12),
+                    ),
+                    selected: selected,
+                    onSelected: (_) {
+                      setState(() => _earningsPeriod = period);
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return RepaintBoundary(
-      child: _buildHistoryContent(_historyBookings),
+      child: _buildHistoryContent(periodBookings),
     );
   }
 
@@ -2414,7 +2464,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final completed = bookings.where((b) => b.status == 'completed').toList();
     final cancelled = bookings.where((b) => b.status == 'cancelled').toList();
     final totalEarnings =
-        DriverBookingEarningsHelper.sumNetEarnings(completed);
+        DriverBookingEarningsHelper.sumNetEarningsForPeriod(
+      bookings,
+      _earningsPeriod,
+    );
+    final periodLabel =
+        DriverBookingEarningsHelper.periodLabel(_earningsPeriod);
     final avgEarnings =
         completed.isNotEmpty ? totalEarnings / completed.length : 0.0;
 
@@ -2499,6 +2554,29 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       ],
                     ),
                     const SizedBox(height: 16),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: DriverEarningsPeriod.values.map((period) {
+                          final selected = _earningsPeriod == period;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: FilterChip(
+                              label: Text(
+                                DriverBookingEarningsHelper.periodLabel(period),
+                                style: GoogleFonts.poppins(fontSize: 11),
+                              ),
+                              selected: selected,
+                              onSelected: (_) {
+                                setState(() => _earningsPeriod = period);
+                              },
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     // Revenus
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -2527,7 +2605,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Revenu net',
+                                'Revenu net · $periodLabel',
                                 style: GoogleFonts.poppins(
                                   fontSize: 14,
                                   color: Colors.white.withOpacity(0.9),

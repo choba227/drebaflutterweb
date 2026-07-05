@@ -13,6 +13,7 @@ import '../../../../core/models/driver_model.dart';
 import '../../../../core/models/client_model.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/providers/session_provider.dart';
+import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/session_service.dart';
@@ -31,6 +32,7 @@ import '../../../../core/widgets/dreba_vehicle_image.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
+import '../../../../core/widgets/ride_receipt_export.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../reservation/presentation/pages/reservation_uber_flow_page.dart';
@@ -1479,6 +1481,19 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           side: const BorderSide(color: AppTheme.primaryOrange),
                         ),
                       ),
+                    if (b.status == 'completed')
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _downloadBookingReceipt(b);
+                        },
+                        icon: const Icon(Icons.receipt_long, size: 18),
+                        label: const Text('Télécharger le reçu'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.primaryOrange,
+                          side: const BorderSide(color: AppTheme.primaryOrange),
+                        ),
+                      ),
                     if (b.status == 'completed' || b.status == 'cancelled')
                       OutlinedButton.icon(
                         onPressed: () {
@@ -1539,6 +1554,40 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         );
       },
     );
+  }
+
+  Future<void> _downloadBookingReceipt(Booking b) async {
+    final bookingId = b.bookingId;
+    if (bookingId == null || bookingId.isEmpty) return;
+    try {
+      final invoice = await _firestore.getRideInvoiceByBookingId(bookingId);
+      if (!mounted) return;
+      if (invoice == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Reçu indisponible pour cette course.'),
+          ),
+        );
+        return;
+      }
+      String? driverName = b.driverName;
+      if ((driverName == null || driverName.isEmpty) && b.driverId != null) {
+        final driver = await _firestore.getDriver(b.driverId!);
+        driverName = driver?.fullName;
+      }
+      await RideReceiptExport.exportPdf(
+        invoice: invoice,
+        pickupAddress: b.pickupAddress ?? '—',
+        destinationAddress: b.destinationAddress ?? '—',
+        driverName: driverName,
+        clientName: b.clientName,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Impossible de générer le reçu : $e')),
+      );
+    }
   }
 
   Widget _buildDetailRow(

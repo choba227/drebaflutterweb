@@ -43,6 +43,8 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="dreba" android:host="dreba.vtc" android:pathPrefix="/ride"/>
                 <data android:scheme="dreba" android:host="dreba.vtc" android:pathPrefix="/booking"/>
+                <data android:scheme="dreba" android:host="dreba.vtc" android:pathPrefix="/referral"/>
+                <data android:scheme="dreba" android:host="dreba.vtc" android:pathPrefix="/track"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/config/otp_sms_config.dart';
 import '../../../../core/services/firebase_auth_service.dart';
+import '../../../../core/services/referral_pending_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -28,6 +29,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _referralCodeController = TextEditingController();
   final _authService = FirebaseAuthService();
   bool _isLoading = false;
   bool _obscurePin = true;
@@ -42,6 +44,13 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     if (phone != null && phone.length == 8) {
       _phoneController.text = phone;
     }
+    _loadPendingReferralCode();
+  }
+
+  Future<void> _loadPendingReferralCode() async {
+    final pending = await ReferralPendingService.peekPendingCode();
+    if (!mounted || pending == null) return;
+    setState(() => _referralCodeController.text = pending);
   }
 
   @override
@@ -52,6 +61,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     _firstNameController.dispose();
     _lastNameController.dispose();
     _emailController.dispose();
+    _referralCodeController.dispose();
     super.dispose();
   }
 
@@ -63,6 +73,9 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
       lastName: _lastNameController.text.trim(),
       email: _showEmailField && _emailController.text.trim().isNotEmpty
           ? _emailController.text.trim().toLowerCase()
+          : null,
+      referralCode: _referralCodeController.text.trim().isNotEmpty
+          ? _referralCodeController.text.trim().toUpperCase()
           : null,
     );
   }
@@ -391,6 +404,22 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                           v,
                           _pinController.text,
                         ),
+                      ),
+                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
+                      TextFormField(
+                        controller: _referralCodeController,
+                        decoration: InputDecoration(
+                          labelText: 'Code parrain (optionnel)',
+                          hintText: 'Ex: DRE123456',
+                          border: OutlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
+                        ),
+                        textCapitalization: TextCapitalization.characters,
+                        maxLength: 20,
                       ),
                       SizedBox(height: ResponsiveHelper.verticalPadding(context)),
                       CheckboxListTile(

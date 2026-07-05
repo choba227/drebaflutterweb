@@ -94,7 +94,7 @@ class DeepLinkService {
       }
 
       if (kind == 'referral') {
-        final referralCode = id ?? uri.queryParameters['code'] ?? '';
+        final referralCode = uri.queryParameters['code'] ?? id;
         if (referralCode.trim().isEmpty) return;
         await ReferralPendingService.savePendingCode(referralCode);
         AppRouter.router.go('/client-register');

@@ -12,14 +12,12 @@ import '../../../../core/models/booking_model.dart';
 import '../../../../core/models/driver_model.dart';
 import '../../../../core/models/client_model.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
-import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/growth_campaign_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/session_service.dart';
-import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/models/client_wallet_snapshot.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/utils/firestore_stream_cache.dart';
@@ -418,16 +416,14 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   void _rebookFromHistory(Booking b) {
     Map<String, dynamic>? pickup;
     final pLoc = b.pickupLocation;
-    if (pLoc != null) {
-      final lat = pLoc['lat'] ?? pLoc['latitude'];
-      final lng = pLoc['lng'] ?? pLoc['longitude'];
-      if (lat != null && lng != null) {
-        pickup = {
-          'latitude': (lat as num).toDouble(),
-          'longitude': (lng as num).toDouble(),
-          'address': b.pickupAddress ?? 'Départ',
-        };
-      }
+    final lat = pLoc['lat'] ?? pLoc['latitude'];
+    final lng = pLoc['lng'] ?? pLoc['longitude'];
+    if (lat != null && lng != null) {
+      pickup = {
+        'latitude': (lat as num).toDouble(),
+        'longitude': (lng as num).toDouble(),
+        'address': b.pickupAddress,
+      };
     }
     Map<String, dynamic>? destination;
     final dLoc = b.destinationLocation;
@@ -1603,7 +1599,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       }
       await RideReceiptExport.exportPdf(
         invoice: invoice,
-        pickupAddress: b.pickupAddress ?? '—',
+        pickupAddress: b.pickupAddress,
         destinationAddress: b.destinationAddress ?? '—',
         driverName: driverName,
         clientName: b.clientName,

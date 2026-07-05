@@ -78,7 +78,7 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
         borderRadius: BorderRadius.circular(12),
         onTap: () {
           if (hasPlace) {
-            widget.onPlaceSelected(place!);
+            widget.onPlaceSelected(place);
           } else {
             widget.onAddPlace(type);
           }

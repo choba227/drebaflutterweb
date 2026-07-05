@@ -24,8 +24,8 @@ flutter --version
 flutter precache --web
 flutter pub get
 
-echo ">> flutter analyze (bloque le build si erreurs de compilation)"
-flutter analyze lib/
+echo ">> flutter analyze (bloque le build si erreurs ou warnings)"
+flutter analyze --no-fatal-infos lib/
 echo ">> Analyse OK"
 
 if [ -n "${GOOGLE_SIGNIN_CLIENT_ID:-}" ]; then

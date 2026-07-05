@@ -37,6 +37,7 @@ Sans cette étape : erreur **`auth/unauthorized-domain`** à la connexion.
 |-----------|---------|
 | Domaine Vercel production | `dreba.vercel.app` (ou votre domaine Vercel exact) |
 | Domaine personnalisé (si configuré) | `app.dreba.ne` |
+| **Site vitrine + admin** | `taxidrive.org` |
 | Local (souvent déjà présent) | `localhost` |
 
 **Important :** Firebase **n’accepte pas** les wildcards (`*.vercel.app`).  
@@ -75,6 +76,7 @@ Dans **Authorized JavaScript origins**, ajouter (avec `https://`) :
 ```
 https://dreba-vtc.vercel.app
 https://app.dreba.ne
+https://taxidrive.org
 http://localhost
 http://localhost:3000
 ```
@@ -147,6 +149,7 @@ Vérification rapide : ouvrir `https://dreba.vercel.app/index.html` → la balis
 ```
 https://dreba.vercel.app/*
 https://dreba-vtc.vercel.app/*
+https://taxidrive.org/*
 https://*.vercel.app/*
 https://testvtc-3ba2b.web.app/*
 https://testvtc-3ba2b.firebaseapp.com/*
@@ -198,7 +201,7 @@ Firebase Hosting (optionnel) : `https://testvtc-3ba2b.web.app/app/` — ajouter 
 ## 6. Checklist rapide
 
 - [ ] URL Vercel notée
-- [ ] Firebase Auth → **Authorized domains** → `xxx.vercel.app` (+ domaine perso)
+- [ ] Firebase Auth → **Authorized domains** → `xxx.vercel.app` (+ `taxidrive.org` si admin vitrine)
 - [ ] Google OAuth → **JavaScript origins** → `https://xxx.vercel.app`
 - [ ] Google Maps → **HTTP referrers** → `https://xxx.vercel.app/*` et `https://*.vercel.app/*`
 - [ ] APIs Maps / Places / Geocoding activées
@@ -212,9 +215,11 @@ Firebase Hosting (optionnel) : `https://testvtc-3ba2b.web.app/app/` — ajouter 
 | Symptôme | Action |
 |----------|--------|
 | `auth/unauthorized-domain` | Domaine exact manquant dans Firebase Auth (pas de `*`) |
+| `auth/requests-from-referer-https://taxidrive.org-are-blocked` | Ajouter `taxidrive.org` dans Firebase Auth → **Authorized domains** (console Firebase, pas GCP OAuth seul) |
 | Google Sign-In bloqué | Origines JavaScript OAuth + `GOOGLE_SIGNIN_CLIENT_ID` sur Vercel |
 | Carte grise | Referrers Maps + APIs activées + facturation GCP |
 | 404 au refresh | `vercel.json` rewrites (déjà dans le repo) |
 | Firestore assertion failed (web) | Redéployer dernière version (correctifs bannières / persistance) |
+| `sw.js` — Failed to convert value to 'Response' | Copier `site-assets/sw.js` à la racine du repo **testvtc**, redéployer Firebase Hosting, vider le cache navigateur |
 
 Guide déploiement : `drebaflutter/Dreba Taxi VTC/DEPLOY-VERCEL.md`

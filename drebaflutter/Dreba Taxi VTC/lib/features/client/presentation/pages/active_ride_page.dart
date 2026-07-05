@@ -30,8 +30,6 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/services/security_service.dart';
 import '../../../../core/services/ride_sharing_service.dart';
 import '../../../../core/services/client_favorite_drivers_service.dart';
-import '../../../../core/services/growth_campaign_service.dart';
-import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/deep_link_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/booking_estimate_helper.dart';
@@ -3062,7 +3060,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   Widget _buildCompletionSuccessStage() {
-    final booking = _booking;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final amount = _completedFinalPrice ?? _contractRideFare();
@@ -3356,7 +3353,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     try {
       await RideReceiptExport.exportPdf(
         invoice: _previewInvoiceForEndOfRide(),
-        pickupAddress: booking.pickupAddress ?? '—',
+        pickupAddress: booking.pickupAddress,
         destinationAddress: booking.destinationAddress ?? '—',
         driverName: _driverName(),
         clientName: booking.clientName,

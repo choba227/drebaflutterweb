@@ -133,12 +133,10 @@ class Booking {
       bookingId: doc.id,
       status: data['status'] ?? 'pending',
       pickupAddress: data['pickupAddress'] ?? '',
-      pickupLocation: data['pickupLocation'] ?? {},
+      pickupLocation: _mapFromFirestore(data['pickupLocation']),
       destinationAddress: data['destinationAddress'],
-      destinationLocation: data['destinationLocation'],
-      stops: data['stops'] != null
-          ? List<Map<String, dynamic>>.from(data['stops'])
-          : null,
+      destinationLocation: _optionalMapFromFirestore(data['destinationLocation']),
+      stops: _stopsFromFirestore(data['stops']),
       clientId: data['clientId'],
       clientName: data['clientName'],
       clientPhone: data['clientPhone'],
@@ -161,15 +159,9 @@ class Booking {
           : null,
       finalPrice: (data['finalPrice'] as num?)?.toDouble(),
       estimatedDistance: (data['estimatedDistance'] as num?)?.toDouble(),
-      estimatedDuration: data['estimatedDuration'] as int?,
+      estimatedDuration: _intFromFirestore(data['estimatedDuration']),
       surgeMultiplier: (data['surgeMultiplier'] as num?)?.toDouble(),
-      routeCoordinates: data['routeCoordinates'] != null
-          ? List<List<double>>.from(
-              (data['routeCoordinates'] as List).map(
-                (e) => List<double>.from(e),
-              ),
-            )
-          : null,
+      routeCoordinates: _routeCoordinatesFromFirestore(data['routeCoordinates']),
       payerName: data['payerName'],
       payerPhone: data['payerPhone'],
       passengerName: data['passengerName'],
@@ -185,7 +177,7 @@ class Booking {
       commissionDeducted: (data['commissionDeducted'] as num?)?.toDouble(),
       commissionDeductedAt:
           (data['commissionDeductedAt'] as Timestamp?)?.toDate(),
-      commissionRefunded: data['commissionRefunded'] as bool?,
+      commissionRefunded: _boolFromFirestore(data['commissionRefunded']),
       commissionRefundedAt:
           (data['commissionRefundedAt'] as Timestamp?)?.toDate(),
       arrivedAt: (data['arrivedAt'] as Timestamp?)?.toDate(),
@@ -248,5 +240,67 @@ class Booking {
     }
 
     return map;
+  }
+
+  static Map<String, dynamic> _mapFromFirestore(dynamic value) {
+    if (value is Map<String, dynamic>) return value;
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return {};
+  }
+
+  static Map<String, dynamic>? _optionalMapFromFirestore(dynamic value) {
+    if (value == null) return null;
+    if (value is Map<String, dynamic>) return value;
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return null;
+  }
+
+  static List<Map<String, dynamic>>? _stopsFromFirestore(dynamic value) {
+    if (value == null) return null;
+    if (value is! List) return null;
+    return value
+        .whereType<Map>()
+        .map((entry) => Map<String, dynamic>.from(entry))
+        .toList();
+  }
+
+  static int? _intFromFirestore(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
+    return null;
+  }
+
+  static bool? _boolFromFirestore(dynamic value) {
+    if (value == null) return null;
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final normalized = value.trim().toLowerCase();
+      if (normalized == 'true' || normalized == '1') return true;
+      if (normalized == 'false' || normalized == '0') return false;
+    }
+    return null;
+  }
+
+  static List<List<double>>? _routeCoordinatesFromFirestore(dynamic value) {
+    if (value == null) return null;
+    if (value is! List) return null;
+    final coordinates = <List<double>>[];
+    for (final entry in value) {
+      if (entry is! List) continue;
+      final point = <double>[];
+      for (final coordinate in entry) {
+        if (coordinate is num) {
+          point.add(coordinate.toDouble());
+        } else if (coordinate is String) {
+          final parsed = double.tryParse(coordinate);
+          if (parsed != null) point.add(parsed);
+        }
+      }
+      if (point.length >= 2) coordinates.add(point);
+    }
+    return coordinates.isEmpty ? null : coordinates;
   }
 }

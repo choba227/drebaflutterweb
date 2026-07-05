@@ -5,8 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../theme/app_theme.dart';
 
-/// Choix de l'application de navigation (Google Maps ou Waze).
-Future<void> showNavigationAppPicker(
+/// Choix d'une application de navigation externe (Google Maps ou Waze).
+Future<void> showExternalNavigationPicker(
   BuildContext context, {
   required LatLng target,
   LatLng? origin,
@@ -36,7 +36,7 @@ Future<void> showNavigationAppPicker(
               ),
               const SizedBox(height: 14),
               Text(
-                'Ouvrir la navigation',
+                'Autre application',
                 style: GoogleFonts.poppins(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
@@ -44,7 +44,7 @@ Future<void> showNavigationAppPicker(
               ),
               const SizedBox(height: 6),
               Text(
-                'Choisissez votre application préférée',
+                'Ouvrir l\'itinéraire dans Google Maps ou Waze',
                 style: GoogleFonts.poppins(
                   fontSize: 13,
                   color: AppTheme.grey600,

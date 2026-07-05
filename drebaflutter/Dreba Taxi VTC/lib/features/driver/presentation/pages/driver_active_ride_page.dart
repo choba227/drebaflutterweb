@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
@@ -58,6 +59,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       ValueNotifier<Position?>(null);
   bool _isUpdating = false;
   bool _isCancelling = false;
+  bool _isOffline = false;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   Timer? _locationTimer;
   bool _isDisposed = false;
   int _chatUnreadCount = 0;
@@ -88,6 +91,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   @override
   void initState() {
     super.initState();
+    _initConnectivity();
     DriverIconHelper.preloadMapIcons().then((_) {
       if (!_isDisposed && mounted) setState(() {});
     });
@@ -136,9 +140,33 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     )..start();
   }
 
+  Future<void> _initConnectivity() async {
+    void apply(List<ConnectivityResult> results) {
+      final hasConnection = results.any((r) =>
+          r == ConnectivityResult.wifi ||
+          r == ConnectivityResult.mobile ||
+          r == ConnectivityResult.ethernet ||
+          r == ConnectivityResult.vpn);
+      if (mounted) setState(() => _isOffline = !hasConnection);
+    }
+
+    apply(await Connectivity().checkConnectivity());
+    _connectivitySub =
+        Connectivity().onConnectivityChanged.listen(apply);
+  }
+
+  static String _remainingDistanceLabel(double? distanceM, double threshold) {
+    if (distanceM == null) return 'Position GPS en cours…';
+    if (distanceM <= threshold) return 'Je suis arrivé';
+    final remaining = (distanceM - threshold).round();
+    if (remaining < 1000) return 'Encore $remaining m';
+    return 'Encore ${(remaining / 1000).toStringAsFixed(1)} km';
+  }
+
   @override
   void dispose() {
     _isDisposed = true;
+    _connectivitySub?.cancel();
     _bookingSubscription?.cancel();
     _bookingSubscription = null;
     _locationTimer?.cancel();
@@ -628,6 +656,15 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
 
   Future<void> _onCompleteRide() async {
     if (_booking == null || _isUpdating) return;
+    if (_isOffline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Connexion requise pour terminer la course.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+      return;
+    }
     if (_booking!.status == 'completed' || _booking!.status == 'completing') {
       return;
     }
@@ -1028,7 +1065,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                               ? '...'
                               : (nearPickup
                                   ? 'Je suis arrivé'
-                                  : 'Approchez du point de prise en charge'),
+                                  : _remainingDistanceLabel(
+                                      distanceToPickup, _kNearPickupMeters)),
                         ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: nearPickup
@@ -1099,13 +1137,32 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                                 EdgeInsets.symmetric(vertical: btnHeight * 0.5),
                           ),
                         ),
+                      )
+                    else
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: null,
+                          icon: Icon(Icons.flag_outlined, size: iconSize + 2),
+                          label: Text(
+                            _remainingDistanceLabel(
+                                distanceToDest, _kNearDestinationMeters),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.grey400,
+                            foregroundColor: Colors.white,
+                            padding:
+                                EdgeInsets.symmetric(vertical: btnHeight * 0.5),
+                          ),
+                        ),
                       ),
                     if (showArrivedAtDest) SizedBox(width: sp),
                   ],
                   if (showTerminer)
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: _isUpdating ? null : _onCompleteRide,
+                        onPressed: (_isUpdating || _isOffline)
+                            ? null
+                            : _onCompleteRide,
                         icon: _isUpdating
                             ? SizedBox(
                                 width: iconSize,

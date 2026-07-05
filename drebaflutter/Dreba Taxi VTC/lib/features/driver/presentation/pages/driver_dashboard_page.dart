@@ -597,6 +597,53 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     );
   }
 
+  Future<bool> _confirmAcceptCommissionDialog(
+    Booking b,
+    double requiredCommission,
+  ) async {
+    final net = DriverBookingEarningsHelper.netEarnings(b) ?? 0;
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.check_circle_outline, color: AppTheme.accentGold),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Confirmer l\'acceptation',
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Commission prélevée maintenant : ${requiredCommission.toStringAsFixed(0)} FCFA\n'
+          'Vos gains estimés (net) : ${net.toStringAsFixed(0)} FCFA\n\n'
+          'La course sera ajoutée à votre planning actif.',
+          style: GoogleFonts.poppins(fontSize: 14, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryGreen,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Accepter la course'),
+          ),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
   Future<void> _startOnline() async {
     if (_isOnline) return;
     final driverId = _driverId;
@@ -867,6 +914,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         return;
       }
     }
+
+    final confirmed = await _confirmAcceptCommissionDialog(b, requiredCommission);
+    if (!confirmed) return;
 
     setState(() => _isAccepting = true);
     try {

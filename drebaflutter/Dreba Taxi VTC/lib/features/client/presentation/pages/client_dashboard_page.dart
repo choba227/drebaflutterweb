@@ -72,7 +72,7 @@ class ClientDashboardPage extends StatefulWidget {
 }
 
 class _ClientDashboardPageState extends State<ClientDashboardPage>
-    with SingleTickerProviderStateMixin, RouteAware {
+    with SingleTickerProviderStateMixin, RouteAware, WidgetsBindingObserver {
   final _firestore = FirestoreService();
   late TabController _tabController;
 
@@ -117,6 +117,14 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       }
     });
     _initialLoad();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _initialLoad();
+    }
   }
 
   @override
@@ -141,6 +149,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_currentRoute != null) routeObserver.unsubscribe(this);
     _clientSubscription?.cancel();
     _activeBookingGuardSub?.cancel();

@@ -24,20 +24,18 @@ class RidePhaseStatusBanner extends StatelessWidget {
   static String phaseLabel(String? status, {bool forDriver = false}) {
     switch (status ?? '') {
       case 'driver_approaching':
-        return forDriver
-            ? 'Aller au point de départ'
-            : 'Chauffeur en approche';
+        return forDriver ? 'Récupérer le client' : 'Votre chauffeur arrive';
       case 'arrived':
       case 'driver_arrived':
-        return forDriver ? 'Arrivé au pickup' : 'Chauffeur arrivé';
+        return forDriver ? 'En attente du client' : 'Votre chauffeur vous attend';
       case 'departed':
-        return forDriver ? 'Départ enregistré' : 'Départ';
+        return forDriver ? 'Départ enregistré' : 'Course démarrée';
       case 'en_route':
         return forDriver
-            ? 'En route vers la destination'
-            : 'En route vers la destination';
+            ? 'Direction destination'
+            : 'Direction destination';
       case 'arrived_destination':
-        return forDriver ? 'Arrivé à destination' : 'Arrivé à destination';
+        return forDriver ? 'Course terminée' : 'Vous êtes arrivé';
       default:
         return 'Course en cours';
     }

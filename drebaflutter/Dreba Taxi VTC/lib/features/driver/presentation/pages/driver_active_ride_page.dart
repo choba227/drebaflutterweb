@@ -22,6 +22,7 @@ import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/widgets/ride_phase_status_banner.dart';
+import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
@@ -829,7 +830,16 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+            child: RideTimelineStepper(
+              variant: RideTimelineVariant.driver,
+              bookingStatus: _booking?.status ?? 'accepted',
+              rideStatus: status,
+              compact: true,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
             child: RidePhaseStatusBanner(
               rideStatus: status,
               forDriver: true,
@@ -998,7 +1008,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                             ? null
                             : () => _openNavigation(nextTarget),
                         icon: Icon(Icons.navigation, size: iconSize + 2),
-                        label: const Text('Navigation vers pickup'),
+                        label: const Text('Navigation'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.accentGold,
                           foregroundColor: Colors.white,

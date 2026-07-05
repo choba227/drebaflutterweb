@@ -41,6 +41,7 @@ import '../../../../core/services/driver_scoring_service.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/ride_contact_card.dart';
 import '../../../../core/widgets/ride_phase_status_banner.dart';
+import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../../core/widgets/client_booking_fare_display.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
@@ -1888,6 +1889,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_booking != null) ...[
+          RideTimelineStepper(
+            variant: RideTimelineVariant.client,
+            bookingStatus: _booking!.status,
+            rideStatus: rideStatus,
+            compact: true,
+          ),
+          const SizedBox(height: 10),
+        ],
         RidePhaseStatusBanner(
           rideStatus: rideStatus,
           forDriver: false,

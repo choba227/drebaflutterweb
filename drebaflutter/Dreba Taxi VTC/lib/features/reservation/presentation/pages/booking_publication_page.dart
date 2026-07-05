@@ -28,6 +28,7 @@ import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../widgets/booking_search_experience.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
+import '../../../../core/widgets/ride_timeline_stepper.dart';
 
 /// Page élégante pour la publication de la demande avec batch matching intelligent.
 /// Sert aussi de page d'attente (salle d'attente) quand on ouvre avec un [existingBookingId].
@@ -160,7 +161,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     setState(() {
       _isPublishing = true;
       _error = null;
-      _statusMessage = 'Publication de votre demande...';
+      _statusMessage = 'Préparation de votre demande…';
     });
 
     try {
@@ -362,7 +363,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       _isPublished = true;
       _isPublishing = false;
       _isSearching = true;
-      _statusMessage = 'Recherche de chauffeur en cours...';
+      _statusMessage = 'Recherche d\'un chauffeur près de vous…';
     });
     _startBatchMatching(
       bookingId: _bookingId!,
@@ -914,6 +915,13 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                       ),
                     ),
                     SizedBox(height: sp * 1.2),
+                    RideTimelineStepper(
+                      variant: RideTimelineVariant.client,
+                      bookingStatus: booking?.status ?? 'pending',
+                      rideStatus: booking?.rideStatus,
+                      compact: true,
+                    ),
+                    SizedBox(height: sp),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

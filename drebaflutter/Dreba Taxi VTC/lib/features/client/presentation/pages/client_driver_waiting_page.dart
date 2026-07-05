@@ -29,6 +29,7 @@ import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/client_booking_fare_display.dart';
 import '../../../../core/widgets/ride_phase_status_banner.dart';
+import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 /// Nouvelle page d'attente chauffeur (pré-pickup) :
 /// - suivi live de la position chauffeur vers le pickup
@@ -469,12 +470,12 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   String _statusLabel() {
     final rideStatus = _booking?.rideStatus ?? 'driver_approaching';
     if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
-      return 'Votre chauffeur est arrivé';
+      return 'Votre chauffeur vous attend';
     }
     if (_effectiveEtaMinutes != null) {
-      return 'Chauffeur arrive dans $_effectiveEtaMinutes min';
+      return 'Votre chauffeur arrive dans $_effectiveEtaMinutes min';
     }
-    return 'Chauffeur en approche';
+    return 'Votre chauffeur arrive';
   }
 
   String _distanceLabel() {
@@ -913,6 +914,13 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
+                      RideTimelineStepper(
+                        variant: RideTimelineVariant.client,
+                        bookingStatus: booking.status,
+                        rideStatus: booking.rideStatus,
+                        compact: true,
+                      ),
+                      const SizedBox(height: 12),
                       RidePhaseStatusBanner(
                         rideStatus: booking.rideStatus ?? 'driver_approaching',
                         forDriver: false,
@@ -927,7 +935,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Chauffeur en route',
+                                  'Votre chauffeur arrive',
                                   style: GoogleFonts.poppins(
                                     fontSize: 20,
                                     fontWeight: FontWeight.w700,
@@ -1198,6 +1206,13 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
+                      RideTimelineStepper(
+                        variant: RideTimelineVariant.client,
+                        bookingStatus: booking.status,
+                        rideStatus: booking.rideStatus,
+                        compact: true,
+                      ),
+                      const SizedBox(height: 12),
                       RidePhaseStatusBanner(
                         rideStatus: 'driver_arrived',
                         forDriver: false,
@@ -1205,7 +1220,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Chauffeur arrivé !',
+                        'Votre chauffeur vous attend',
                         style: GoogleFonts.poppins(
                           fontSize: 24,
                           fontWeight: FontWeight.w800,

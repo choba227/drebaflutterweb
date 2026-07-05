@@ -36,19 +36,27 @@ class AddFavoritePlaceParams {
 Future<SavedPlace?> showAddFavoritePlaceDialog(
   BuildContext context, {
   AddFavoritePlaceParams? initialParams,
+  PlaceType? initialPlaceType,
 }) async {
   return showModalBottomSheet<SavedPlace?>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => _AddFavoritePlaceSheet(initialParams: initialParams),
+    builder: (ctx) => _AddFavoritePlaceSheet(
+      initialParams: initialParams,
+      initialPlaceType: initialPlaceType,
+    ),
   );
 }
 
 class _AddFavoritePlaceSheet extends StatefulWidget {
   final AddFavoritePlaceParams? initialParams;
+  final PlaceType? initialPlaceType;
 
-  const _AddFavoritePlaceSheet({this.initialParams});
+  const _AddFavoritePlaceSheet({
+    this.initialParams,
+    this.initialPlaceType,
+  });
 
   @override
   State<_AddFavoritePlaceSheet> createState() => _AddFavoritePlaceSheetState();
@@ -70,6 +78,15 @@ class _AddFavoritePlaceSheetState extends State<_AddFavoritePlaceSheet> {
   void initState() {
     super.initState();
     _searchController.addListener(_onSearchChanged);
+    final initialType = widget.initialPlaceType;
+    if (initialType != null) {
+      _selectedType = initialType;
+      final quick = _kQuickNames.firstWhere(
+        (e) => e['type'] == initialType,
+        orElse: () => {'label': 'Autre', 'type': PlaceType.other},
+      );
+      _nameController.text = quick['label'] as String;
+    }
     final p = widget.initialParams;
     if (p != null) {
       _selectedSuggestion = AddressSuggestion(

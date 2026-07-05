@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/config/otp_sms_config.dart';
 import '../../../../core/services/firebase_auth_service.dart';
+import '../../../../core/services/referral_pending_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -28,11 +29,13 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _referralCodeController = TextEditingController();
   final _authService = FirebaseAuthService();
   bool _isLoading = false;
   bool _obscurePin = true;
   bool _obscureConfirmPin = true;
   bool _showEmailField = false;
+  bool _acceptTerms = false;
 
   @override
   void initState() {
@@ -41,6 +44,13 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     if (phone != null && phone.length == 8) {
       _phoneController.text = phone;
     }
+    _loadPendingReferralCode();
+  }
+
+  Future<void> _loadPendingReferralCode() async {
+    final pending = await ReferralPendingService.peekPendingCode();
+    if (!mounted || pending == null) return;
+    setState(() => _referralCodeController.text = pending);
   }
 
   @override
@@ -51,6 +61,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     _firstNameController.dispose();
     _lastNameController.dispose();
     _emailController.dispose();
+    _referralCodeController.dispose();
     super.dispose();
   }
 
@@ -63,10 +74,23 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
       email: _showEmailField && _emailController.text.trim().isNotEmpty
           ? _emailController.text.trim().toLowerCase()
           : null,
+      referralCode: _referralCodeController.text.trim().isNotEmpty
+          ? _referralCodeController.text.trim().toUpperCase()
+          : null,
     );
   }
 
   Future<void> _handleRegister() async {
+    if (!_acceptTerms) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Veuillez accepter les conditions d\'utilisation et la politique de confidentialité.',
+          ),
+        ),
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
@@ -379,6 +403,70 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                         validator: (v) => LocalPasswordHelper.validateConfirmation(
                           v,
                           _pinController.text,
+                        ),
+                      ),
+                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
+                      TextFormField(
+                        controller: _referralCodeController,
+                        decoration: InputDecoration(
+                          labelText: 'Code parrain (optionnel)',
+                          hintText: 'Ex: DRE123456',
+                          border: OutlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderSide: BorderSide(color: borderColor),
+                          ),
+                        ),
+                        textCapitalization: TextCapitalization.characters,
+                        maxLength: 20,
+                      ),
+                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
+                      CheckboxListTile(
+                        value: _acceptTerms,
+                        onChanged: (v) => setState(() => _acceptTerms = v ?? false),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                        title: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'J\'accepte les ',
+                              style: GoogleFonts.poppins(fontSize: 13),
+                            ),
+                            GestureDetector(
+                              onTap: () => context.push('/terms'),
+                              child: Text(
+                                'CGU',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryOrange,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              ' et la ',
+                              style: GoogleFonts.poppins(fontSize: 13),
+                            ),
+                            GestureDetector(
+                              onTap: () => context.push('/privacy-policy'),
+                              child: Text(
+                                'politique de confidentialité',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryOrange,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '.',
+                              style: GoogleFonts.poppins(fontSize: 13),
+                            ),
+                          ],
                         ),
                       ),
                       SizedBox(height: ResponsiveHelper.verticalPadding(context) * 2),

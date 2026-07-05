@@ -5,6 +5,7 @@ import '../constants/app_animations.dart';
 import '../providers/session_provider.dart';
 import 'route_observer.dart';
 import '../services/session_service.dart';
+import '../services/referral_pending_service.dart';
 import '../services/account_identity_service.dart';
 import '../../features/welcome/presentation/pages/welcome_page.dart';
 import '../../core/utils/web_entry_route.dart' show kPublicEntryRoute;
@@ -87,6 +88,26 @@ class AppRouter {
       if (id == null || id.isEmpty) return null;
       return '/driver-active-ride/$id';
     } catch (_) {}
+    return null;
+  }
+
+  /// Capture ?ref=CODE (web) et redirige vers l'inscription si besoin.
+  static Future<String?> _captureReferralQuery(GoRouterState state) async {
+    final refCode = state.uri.queryParameters['ref']?.trim();
+    if (refCode == null || refCode.isEmpty) return null;
+    await ReferralPendingService.savePendingCode(refCode);
+    final location = state.matchedLocation;
+    if (location == '/welcome' ||
+        location == '/welcome-choice' ||
+        location == '/') {
+      return '/client-register';
+    }
+    final qp = Map<String, String>.from(state.uri.queryParameters);
+    qp.remove('ref');
+    final cleaned = state.uri.replace(queryParameters: qp.isEmpty ? {} : qp);
+    if (cleaned.toString() != state.uri.toString()) {
+      return cleaned.toString();
+    }
     return null;
   }
 
@@ -214,6 +235,9 @@ class AppRouter {
         return kPublicEntryRoute;
       }
 
+      final referralRedirect = await _captureReferralQuery(state);
+      if (referralRedirect != null) return referralRedirect;
+
       final rideGuard = await BookingRouteGuard.redirectForRidePath(
         path: state.matchedLocation,
         pathParameters: state.pathParameters,
@@ -332,6 +356,17 @@ class AppRouter {
             state,
             ClientRegisterPage(initialPhone: phone),
           );
+        },
+      ),
+      GoRoute(
+        path: '/referral/:code',
+        name: 'referral-invite',
+        redirect: (context, state) async {
+          final code = state.pathParameters['code']?.trim() ?? '';
+          if (code.isNotEmpty) {
+            await ReferralPendingService.savePendingCode(code);
+          }
+          return '/client-register';
         },
       ),
       GoRoute(

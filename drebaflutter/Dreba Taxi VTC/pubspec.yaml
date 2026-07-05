@@ -89,6 +89,7 @@ dependencies:
   # Audio
   audioplayers: ^6.1.0
   sentry_flutter: ^9.13.0
+  google_navigation_flutter: ^0.10.0
 
 dev_dependencies:
   flutter_test:

@@ -10,6 +10,8 @@ import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/sentry_monitoring_service.dart';
+import '../../../../core/services/firestore_service.dart';
+import '../../../../core/services/referral_pending_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
@@ -33,6 +35,7 @@ class ClientOtpVerificationPage extends StatefulWidget {
 
 class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
   final _authService = FirebaseAuthService();
+  final _firestore = FirestoreService();
   final _otpKey = GlobalKey<OtpPinInputState>();
 
   String? _verificationId;
@@ -211,6 +214,8 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
       await AppAnalyticsService.logSignUp(method: 'phone_otp');
       await AppAnalyticsService.setUserRole('client');
 
+      await _applyReferralIfNeeded(client.clientId);
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -260,6 +265,49 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
       );
     } finally {
       if (mounted) setState(() => _isVerifying = false);
+    }
+  }
+
+  Future<void> _applyReferralIfNeeded(String clientId) async {
+    final fromDraft = _draft.referralCode?.trim();
+    String? code;
+    if (fromDraft != null && fromDraft.isNotEmpty) {
+      code = fromDraft.toUpperCase();
+      await ReferralPendingService.clearPendingCode();
+    } else {
+      code = await ReferralPendingService.consumePendingCode();
+    }
+    if (code == null || code.isEmpty) return;
+    try {
+      await _firestore.applyReferralCodeForClient(
+        clientId: clientId,
+        code: code,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Code parrain enregistré. Faites votre première course pour activer les bonus.',
+            style: GoogleFonts.poppins(),
+          ),
+          backgroundColor: AppTheme.primaryGreen,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is Exception
+          ? e.toString().replaceFirst('Exception: ', '')
+          : '';
+      if (msg.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              msg.length > 120 ? 'Code parrain non appliqué.' : msg,
+              style: GoogleFonts.poppins(),
+            ),
+          ),
+        );
+      }
     }
   }
 

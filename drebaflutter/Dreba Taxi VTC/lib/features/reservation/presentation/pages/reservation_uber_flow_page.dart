@@ -32,11 +32,13 @@ import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/services/frequent_places_service.dart';
 import '../../../client/presentation/widgets/frequent_place_suggestion_banner.dart';
+import '../../../client/presentation/widgets/home_work_shortcut_chips.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
 /// Flux de réservation style Uber :
-/// étape 1 (carte + destination), étape 2 (profil course/paiement),
-/// étape 3 (confirmation trajet), étape 4 (confirmation commande).
+/// Parcours réservation type Uber :
+/// étape 1 (carte + destination), étape 2 (profil course/paiement — « Ir ma koy no? »),
+/// étape 3 (confirmation finale + recherche chauffeur).
 class ReservationUberFlowPage extends StatefulWidget {
   final SavedPlace? initialPlace;
   final bool asPickup;
@@ -143,6 +145,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   RidePriceResult? _lastPriceResult;
   double? _estimatedDistance;
   int? _estimatedDuration;
+  final Map<String, int?> _categoryEtaMinutes = {};
+  final Map<String, double?> _categoryPrices = {};
+  bool _isLoadingCategoryEstimates = false;
+  static const Map<String, String> _categoryServiceTypes = {
+    'simple': 'SIMPLE',
+    'standard': 'STANDARD',
+    'vip': 'VIP',
+  };
   double? _walletBalance;
   double _outstandingAmount = 0;
   List<Map<String, dynamic>> _outstandingLines = [];
@@ -170,6 +180,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _suppressCameraIdle = false;
   bool _ignoreNextCameraMoveStarted = false;
   bool _userIsPanningMap = false;
+  /// L'utilisateur a déplacé la carte manuellement — ne plus recentrer sur le GPS.
+  bool _hasUserManuallyMovedMap = false;
+  bool _initialPickupCenterDone = false;
 
   ModalRoute<void>? _currentRoute;
 
@@ -249,6 +262,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _priceQuoteLocked = false;
     _quotedRouteKey = null;
     _estimationError = null;
+    _categoryEtaMinutes.clear();
+    _categoryPrices.clear();
   }
 
   String? _addressValidationError() {
@@ -315,6 +330,23 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _scheduleRoutePolyline();
   }
 
+  void _applyShortcutDestination(SavedPlace place) {
+    final point = LatLng(place.latitude, place.longitude);
+    _centerDestination = _sanitizeCenter(point);
+    _destinationAddress = place.address;
+    _destinationController.text = place.address;
+    _destinationLocation = point;
+    _destinationCoordsLocked = true;
+    _invalidatePriceQuote();
+    setState(() {});
+    _scheduleRoutePolyline();
+  }
+
+  void _onAddHomeWorkPlace(PlaceType type) {
+    HapticFeedbackHelper.light();
+    context.push('/favorites');
+  }
+
   Future<void> _loadSessionAndLocation() async {
     final phoneE164 = await SessionService.getClientPhoneE164();
     final clientId = await SessionService.getClientId();
@@ -360,18 +392,22 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           } else if (widget.initialPickup != null) {
             _centerDestination = _defaultMapCenter;
           } else if (wasPickupNull) {
-            // Centrer la carte une fois sur l'utilisateur sans pré-remplir la destination.
-            final userPoint = _sanitizeCenter(_pickupLocation ?? pickup);
-            _centerDestination = userPoint;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && _pickupLocation != null) {
-                _moveMapTo(_pickupLocation!, programmatic: true);
-              }
-            });
+            if (!_initialPickupCenterDone && !_hasUserManuallyMovedMap) {
+              _initialPickupCenterDone = true;
+              final userPoint = _sanitizeCenter(_pickupLocation ?? pickup);
+              _centerDestination = userPoint;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted &&
+                    _pickupLocation != null &&
+                    !_hasUserManuallyMovedMap) {
+                  _moveMapTo(_pickupLocation!, programmatic: true);
+                }
+              });
+            }
           }
         }
       });
-      if (wasPickupNull) _startPickupRefinement(pos.accuracy);
+      if (wasPickupNull && !kIsWeb) _startPickupRefinement(pos.accuracy);
     } else {
       if (mounted) {
         setState(() {
@@ -671,6 +707,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       return;
     }
     _userIsPanningMap = true;
+    _hasUserManuallyMovedMap = true;
   }
 
   void _onCameraMove(CameraPosition position) {
@@ -959,6 +996,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Future<void> _fitMapToRouteIfNeeded() async {
+    if (_hasUserManuallyMovedMap && kIsWeb) return;
     final pickup = _pickupLocation;
     final dest = _destinationLocation;
     if (pickup == null || dest == null || _samePoint(pickup, dest)) return;
@@ -1032,6 +1070,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _step = 1;
       _isSubmitting = false;
       _formCollapsed = false;
+      _hasUserManuallyMovedMap = false;
+      _initialPickupCenterDone = false;
       _destinationAddress = '';
       _destinationLocation = null;
       _destinationCoordsLocked = false;
@@ -1054,9 +1094,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   /// Recentre la carte au retour d'une autre page (recharge, annulation, etc.)
   Future<void> _restoreMapCamera() async {
+    if (_hasUserManuallyMovedMap) return;
     if (_destinationLocation != null) {
       _moveMapTo(_destinationLocation!, programmatic: true);
-    } else if (_pickupLocation != null) {
+    } else if (_pickupLocation != null && !_pickupFromMyPosition) {
       _moveMapTo(_pickupLocation!, programmatic: true);
     }
   }
@@ -1068,6 +1109,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   /// Rafraîchit la position de départ en arrière-plan tant que le client choisit la destination.
   void _startPickupRefinement(double initialAccuracy) {
+    if (kIsWeb) return;
     _stopPickupRefinement();
     _lastPickupAccuracy = initialAccuracy;
     _pickupRefinementCount = 0;
@@ -1208,6 +1250,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _isCalculatingRoute = false;
           _step = 2;
         });
+        unawaited(_loadCategoryEstimates());
       }
     }
   }
@@ -1228,10 +1271,92 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     setState(() => _step = 3);
   }
 
-  Future<void> _goToStep4() async {
-    await _loadRoutePolyline();
+  Future<void> _loadCategoryEstimates() async {
+    if (_pickupLocation == null || _estimatedDistance == null) return;
     if (!mounted) return;
-    setState(() => _step = 4);
+
+    setState(() => _isLoadingCategoryEstimates = true);
+    try {
+      final lat = _pickupLocation!.latitude;
+      final lng = _pickupLocation!.longitude;
+      final newEta = <String, int?>{};
+      final newPrices = <String, double?>{};
+
+      for (final entry in _categoryServiceTypes.entries) {
+        final category = entry.key;
+        final serviceType = entry.value;
+
+        try {
+          final drivers = await _firestore.getNearbyDrivers(
+            latitude: lat,
+            longitude: lng,
+            maxDistanceKm: 15,
+            limit: 1,
+            serviceType: serviceType,
+          );
+          if (drivers.isNotEmpty) {
+            final driver = drivers.first;
+            final loc = driver.location;
+            if (loc != null) {
+              final driverLat = loc['lat'] ?? loc['latitude'];
+              final driverLng =
+                  loc['lng'] ?? loc['longitude'] ?? loc['lon'];
+              if (driverLat != null && driverLng != null) {
+                final dLat = (driverLat is num)
+                    ? driverLat.toDouble()
+                    : double.tryParse('$driverLat');
+                final dLng = (driverLng is num)
+                    ? driverLng.toDouble()
+                    : double.tryParse('$driverLng');
+                if (dLat != null && dLng != null) {
+                  final distanceKm = RouteService.calculateDistance(
+                        lat,
+                        lng,
+                        dLat,
+                        dLng,
+                      ) /
+                      1000;
+                  newEta[category] =
+                      (distanceKm / 25 * 60).ceil().clamp(1, 99);
+                }
+              }
+            }
+          }
+        } catch (_) {
+          newEta[category] = null;
+        }
+
+        try {
+          final priceResult = await PricingService.calculatePrice(
+            distanceKm: _estimatedDistance!,
+            durationMinutes: _estimatedDuration ?? 1,
+            serviceCategory: category,
+            rideMode: 'solo',
+            rideDateTime: _quotedRideDateTime ?? DateTime.now(),
+            isAirportTrip: PricingService.isAirportRideFromAddresses(
+              pickupAddress: _pickupAddress,
+              destinationAddress: _destinationAddress,
+            ),
+          );
+          newPrices[category] = priceResult.finalPrice;
+        } catch (_) {
+          newPrices[category] = null;
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _categoryEtaMinutes
+          ..clear()
+          ..addAll(newEta);
+        _categoryPrices
+          ..clear()
+          ..addAll(newPrices);
+        _isLoadingCategoryEstimates = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingCategoryEstimates = false);
+    }
   }
 
   String _currentQuoteKey() {
@@ -1544,9 +1669,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               ? 'Où allez-vous ?'
               : _step == 2
                   ? 'Ir ma koy no?'
-                  : _step == 3
-                      ? 'Confirmation du trajet'
-                      : 'Confirmation de commande',
+                  : 'Confirmer votre course',
           style: GoogleFonts.poppins(
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -1581,9 +1704,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           ? _buildStep1()
           : _step == 2
               ? _buildStep2Refonte()
-              : _step == 3
-                  ? _buildStep3RouteConfirmation()
-                  : _buildStep4FinalConfirmation(),
+              : _buildStep3FinalConfirmation(),
     );
   }
 
@@ -1915,6 +2036,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 },
               ),
             ],
+          ),
+          SizedBox(height: sp),
+          HomeWorkShortcutChips(
+            onPlaceSelected: _applyShortcutDestination,
+            onAddPlace: _onAddHomeWorkPlace,
           ),
           SizedBox(height: sp),
           Container(
@@ -2533,6 +2659,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                           selected: _taxiCategory == 'simple',
                           cardBg: cardBg,
                           accentColor: labelColor,
+                          priceFcfa: _categoryPrices['simple'] ??
+                              (_taxiCategory == 'simple'
+                                  ? _estimatedPrice
+                                  : null),
+                          etaMinutes: _categoryEtaMinutes['simple'],
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -2545,6 +2676,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                           selected: _taxiCategory == 'standard',
                           cardBg: cardBg,
                           accentColor: AppTheme.primaryOrange,
+                          priceFcfa: _categoryPrices['standard'] ??
+                              (_taxiCategory == 'standard'
+                                  ? _estimatedPrice
+                                  : null),
+                          etaMinutes: _categoryEtaMinutes['standard'],
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -2557,9 +2693,23 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                           selected: _taxiCategory == 'vip',
                           cardBg: cardBg,
                           accentColor: AppTheme.accentGold,
+                          priceFcfa: _categoryPrices['vip'] ??
+                              (_taxiCategory == 'vip'
+                                  ? _estimatedPrice
+                                  : null),
+                          etaMinutes: _categoryEtaMinutes['vip'],
                         ),
                       ),
                     ],
+                  ),
+                  SizedBox(height: sp * 0.8),
+                  Text(
+                    'Tarif estimé · majoration nuit 00h–05h · mode seul x2',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: isDark ? AppTheme.darkTextTertiary : AppTheme.grey500,
+                    ),
                   ),
                   SizedBox(height: sp * 1.4),
                   Text(
@@ -2744,6 +2894,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     required bool selected,
     required Color cardBg,
     required Color accentColor,
+    double? priceFcfa,
+    int? etaMinutes,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final passiveBorderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
@@ -2757,6 +2909,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         HapticFeedbackHelper.selection();
         setState(() => _taxiCategory = value);
         await _calculateRouteAndPrice();
+        if (mounted) {
+          setState(() => _categoryPrices[value] = _estimatedPrice);
+        }
       },
       borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
@@ -2808,6 +2963,38 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 color: passiveSubtextColor,
               ),
             ),
+            if (priceFcfa != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                '${priceFcfa.toStringAsFixed(0)} F',
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? accentColor : passiveTextColor,
+                ),
+              ),
+            ] else if (_isLoadingCategoryEstimates) ...[
+              const SizedBox(height: 6),
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: accentColor.withOpacity(0.7),
+                ),
+              ),
+            ],
+            if (etaMinutes != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                '~$etaMinutes min',
+                style: GoogleFonts.poppins(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.primaryOrange,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -2982,181 +3169,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
-  Widget _buildStep3RouteConfirmation() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final vp = ResponsiveHelper.verticalPadding(context);
-    final sp = ResponsiveHelper.spacing(context);
-    final safeBottom = MediaQuery.of(context).padding.bottom;
-    final bottomNavOffset = widget.embeddedInDashboard
-        ? ResponsiveHelper.bottomNavHeight(context) +
-            ResponsiveHelper.bottomNavPadding(context).vertical
-        : 0.0;
-    final panelBg = isDark ? AppTheme.darkSurface : Colors.white;
-    final panelBorder = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final subtitleColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-
-    return Column(
-      children: [
-        SizedBox(
-          height: MediaQuery.of(context).size.height * 0.42,
-          child: _buildConfirmationTripMap(),
-        ),
-        Expanded(
-          child: Container(
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: panelBg,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border(top: BorderSide(color: panelBorder)),
-              boxShadow: isDark
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.08),
-                        blurRadius: 16,
-                        offset: const Offset(0, -4),
-                      )
-                    ],
-            ),
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                  hp, vp, hp, safeBottom + bottomNavOffset + vp),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 44,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: panelBorder,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                  ),
-                  if (_rideFor == 'other') ...[
-                    SizedBox(height: sp),
-                    _buildStep3PassengerBubbles(),
-                    SizedBox(height: sp * 1.2),
-                  ] else
-                    SizedBox(height: sp),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? AppTheme.darkSurfaceContainer
-                          : AppTheme.grey50,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: panelBorder),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.schedule,
-                                    size: 16, color: subtitleColor),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _estimatedDuration != null
-                                      ? '$_estimatedDuration min'
-                                      : '--',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: subtitleColor,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Icon(Icons.straighten,
-                                    size: 16, color: subtitleColor),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _estimatedDistance != null
-                                      ? '${_estimatedDistance!.toStringAsFixed(1)} km'
-                                      : '--',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: subtitleColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Estimation du prix',
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                color: subtitleColor,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              _estimatedPrice != null
-                                  ? '${_estimatedPrice!.toStringAsFixed(0)} FCFA'
-                                  : (_estimationError ?? '--'),
-                              style: GoogleFonts.poppins(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w800,
-                                color: theme.colorScheme.onSurface,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(height: sp * 1.5),
-                  SizedBox(
-                    height: 54,
-                    child: ElevatedButton(
-                      onPressed:
-                          (_isCalculatingRoute || _estimatedPrice == null)
-                              ? null
-                              : () {
-                                  HapticFeedbackHelper.medium();
-                                  _goToStep4();
-                                },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryOrange,
-                        foregroundColor: AppTheme.primaryBlack,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: _isCalculatingRoute
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(
-                              'Confirmer la réservation',
-                              style: GoogleFonts.poppins(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStep4FinalConfirmation() {
+  Widget _buildStep3FinalConfirmation() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
@@ -3216,6 +3229,61 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         : destinationText,
                     borderColor: borderColor,
                     cardBg: cardBg,
+                  ),
+                  if (_rideFor == 'other') ...[
+                    SizedBox(height: sp * 0.8),
+                    _buildStep3PassengerBubbles(),
+                  ],
+                  SizedBox(height: sp),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppTheme.darkSurfaceContainer
+                          : AppTheme.grey50,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.schedule, size: 16, color: mutedColor),
+                        const SizedBox(width: 4),
+                        Text(
+                          _estimatedDuration != null
+                              ? '$_estimatedDuration min'
+                              : '--',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: mutedColor,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Icon(Icons.straighten, size: 16, color: mutedColor),
+                        const SizedBox(width: 4),
+                        Text(
+                          _estimatedDistance != null
+                              ? '${_estimatedDistance!.toStringAsFixed(1)} km'
+                              : '--',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: mutedColor,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          _estimatedPrice != null
+                              ? '${_estimatedPrice!.toStringAsFixed(0)} FCFA'
+                              : '--',
+                          style: GoogleFonts.poppins(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   SizedBox(height: sp),
                   Text(
@@ -3377,6 +3445,16 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     ),
                   ),
                   SizedBox(height: sp * 1.2),
+                  Text(
+                    'Annulation gratuite pendant 2 min après confirmation',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: mutedColor,
+                    ),
+                  ),
+                  SizedBox(height: sp * 0.8),
                   SizedBox(
                     height: 54,
                     child: ElevatedButton(
@@ -3410,8 +3488,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(
-                    onPressed: () => setState(() => _step = 3),
-                    child: const Text('Modifier les détails'),
+                    onPressed: () => setState(() => _step = 2),
+                    child: const Text('Modifier le trajet'),
                   ),
                 ],
               ),

@@ -3,6 +3,7 @@
 ///   (meta-data com.google.android.geo.API_KEY) ; build.gradle.kts injecte GOOGLE_MAPS_API_KEY.
 /// - Pour que la carte s'affiche : activer "Maps SDK for Android" (et "Directions API" si itinéraires)
 ///   dans Google Cloud Console pour le projet lié à cette clé.
+/// - Navigation chauffeur in-app : activer aussi "Navigation SDK for Android/iOS" sur la même clé.
 class GoogleMapsConfig {
   /// Même clé que Android (Firebase) pour Directions API / carte.
   static const String apiKey = String.fromEnvironment(

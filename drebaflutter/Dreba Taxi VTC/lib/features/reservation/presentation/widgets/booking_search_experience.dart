@@ -456,7 +456,7 @@ String bookingSearchTitle({
   }
   final notified = state?.driversNotified ?? 0;
   if (notified > 0) return 'En attente de réponse';
-  return 'Recherche en cours';
+  return 'Recherche d\'un chauffeur…';
 }
 
 String bookingSearchSubtitle({

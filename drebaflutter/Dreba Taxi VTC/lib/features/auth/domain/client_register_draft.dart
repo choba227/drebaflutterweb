@@ -6,6 +6,7 @@ class ClientRegisterDraft {
     required this.firstName,
     required this.lastName,
     this.email,
+    this.referralCode,
   });
 
   final String phone;
@@ -13,6 +14,7 @@ class ClientRegisterDraft {
   final String firstName;
   final String lastName;
   final String? email;
+  final String? referralCode;
 
   String get fullName => '$firstName $lastName'.trim();
 }

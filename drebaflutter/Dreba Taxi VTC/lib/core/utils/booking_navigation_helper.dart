@@ -9,6 +9,19 @@ class BookingNavigationHelper {
   static const String activeRidePrefix = '/active-ride';
   static const String driverSelectionPrefix = '/driver-selection';
 
+  /// Phase pré-pickup (chauffeur en approche ou arrivé).
+  static bool isPrePickupPhaseFromStatus(String? rideStatus) {
+    final rs = (rideStatus ?? '').trim();
+    if (rs.isEmpty) return true;
+    return rs == 'driver_approaching' ||
+        rs == 'arrived' ||
+        rs == 'driver_arrived';
+  }
+
+  static bool isPrePickupPhase(Booking booking) {
+    return isPrePickupPhaseFromStatus(booking.rideStatus);
+  }
+
   /// Course réellement démarrée (client à bord ou proche destination).
   static bool isInActiveRidePhase(Booking booking) {
     return isInActiveRidePhaseFromStatus(booking.rideStatus);
@@ -30,10 +43,7 @@ class BookingNavigationHelper {
         return '$driverSelectionPrefix/$id';
       case 'accepted':
       case 'in_progress':
-        if (isInActiveRidePhase(booking)) {
-          return '$activeRidePrefix/$id';
-        }
-        return '$waitingDriverPrefix/$id';
+        return '$activeRidePrefix/$id';
       default:
         return null;
     }

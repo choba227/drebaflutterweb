@@ -58,6 +58,9 @@ class Booking {
   final bool? commissionRefunded;
   final DateTime? commissionRefundedAt;
 
+  /// Instant d'arrivée chauffeur au point de prise en charge.
+  final DateTime? arrivedAt;
+
   /// État détaillé de la course : driver_approaching, arrived, departed, en_route, arrived_destination
   final String? rideStatus;
 
@@ -117,6 +120,7 @@ class Booking {
     this.commissionDeductedAt,
     this.commissionRefunded,
     this.commissionRefundedAt,
+    this.arrivedAt,
     this.rideStatus,
     this.rideStartedAt,
     this.referenceCode,
@@ -184,6 +188,7 @@ class Booking {
       commissionRefunded: data['commissionRefunded'] as bool?,
       commissionRefundedAt:
           (data['commissionRefundedAt'] as Timestamp?)?.toDate(),
+      arrivedAt: (data['arrivedAt'] as Timestamp?)?.toDate(),
       rideStatus: data['rideStatus'],
       rideStartedAt: (data['rideStartedAt'] as Timestamp?)?.toDate(),
       referenceCode: data['referenceCode'] as String?,

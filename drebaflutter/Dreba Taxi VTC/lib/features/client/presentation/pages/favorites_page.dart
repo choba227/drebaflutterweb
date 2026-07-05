@@ -465,6 +465,45 @@ class _FavoritesPageState extends State<FavoritesPage>
               .fadeIn(duration: 350.ms, delay: 180.ms)
               .slideY(begin: 0.08, end: 0, duration: 350.ms, delay: 180.ms),
           const SizedBox(height: 40),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _openAddDialog(initialPlaceType: PlaceType.home),
+                  icon: const Icon(Icons.home_rounded),
+                  label: Text(
+                    'Maison',
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF10B981),
+                    side: const BorderSide(color: Color(0xFF10B981)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _openAddDialog(initialPlaceType: PlaceType.work),
+                  icon: const Icon(Icons.work_rounded),
+                  label: Text(
+                    'Travail',
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF3B82F6),
+                    side: const BorderSide(color: Color(0xFF3B82F6)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+            ],
+          )
+              .animate()
+              .fadeIn(duration: 350.ms, delay: 240.ms)
+              .slideY(begin: 0.1, end: 0, duration: 380.ms, delay: 240.ms),
+          const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
@@ -668,8 +707,11 @@ class _FavoritesPageState extends State<FavoritesPage>
     );
   }
 
-  Future<void> _openAddDialog() async {
-    final added = await showAddFavoritePlaceDialog(context);
+  Future<void> _openAddDialog({PlaceType? initialPlaceType}) async {
+    final added = await showAddFavoritePlaceDialog(
+      context,
+      initialPlaceType: initialPlaceType,
+    );
     if (added != null && mounted) await _loadPlaces();
   }
 

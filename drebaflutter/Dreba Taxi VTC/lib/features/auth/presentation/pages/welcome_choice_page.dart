@@ -157,6 +157,62 @@ class WelcomeChoicePage extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 24),
+                      Padding(
+                        padding:
+                            EdgeInsets.symmetric(horizontal: horizontalPadding),
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'En continuant, vous acceptez nos ',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: subtitleColor,
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () => context.push('/terms'),
+                              child: Text(
+                                'CGU',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: _ctaColor,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              ' et notre ',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: subtitleColor,
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () => context.push('/privacy-policy'),
+                              child: Text(
+                                'politique de confidentialité',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: _ctaColor,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '.',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: subtitleColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
                     ],
                   ),
                 ),

@@ -2,12 +2,14 @@ import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:app_links/app_links.dart';
 import '../utils/booking_navigation_helper.dart';
 import '../routing/app_router.dart';
+import 'referral_pending_service.dart';
 import 'session_service.dart';
 
 /// Gère les deep links : ouvrir l'app sur une course, un reçu ou la salle d'attente.
 /// - dreba://dreba.vtc/ride/{bookingId} → course active (client ou chauffeur selon session)
 /// - dreba://dreba.vtc/track/{bookingId}?code=XXX → suivi public (tiers / proche)
 /// - dreba://dreba.vtc/booking/{bookingId} → salle d'attente / matching
+/// - dreba://dreba.vtc/referral/{code} → code parrain en attente → inscription
 /// - dreba://dreba.vtc/receipt?type=recharge|transaction&id=xxx → recharge/portefeuille (optionnel)
 class DeepLinkService {
   static final AppLinks _appLinks = AppLinks();
@@ -88,6 +90,15 @@ class DeepLinkService {
         } else {
           AppRouter.router.go('/driver-selection/$id');
         }
+        return;
+      }
+
+      if (kind == 'referral') {
+        final referralCode = id ?? uri.queryParameters['code'] ?? '';
+        if (referralCode.trim().isEmpty) return;
+        await ReferralPendingService.savePendingCode(referralCode);
+        AppRouter.router.go('/client-register');
+        return;
       }
     } catch (e) {
       debugPrint('DeepLinkService handle error: $e');
@@ -111,4 +122,18 @@ class DeepLinkService {
   /// Lien vers reçu (recharge ou transaction)
   static String getReceiptDeepLink({required String type, required String id}) =>
       'dreba://dreba.vtc/receipt?type=$type&id=$id';
+
+  /// Lien parrainage (ouvre l'inscription avec code en attente).
+  static String getReferralDeepLink(String referralCode) =>
+      'dreba://dreba.vtc/referral/${referralCode.trim().toUpperCase()}';
+
+  /// Lien web partageable (?ref= sur la PWA).
+  static String getReferralWebLink(String referralCode) {
+    final code = referralCode.trim().toUpperCase();
+    if (kIsWeb) {
+      final base = Uri.base.origin;
+      return '$base/?ref=$code';
+    }
+    return 'https://app.dreba.ne/?ref=$code';
+  }
 }

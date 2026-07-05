@@ -100,6 +100,15 @@ class SavedPlacesService {
     }
   }
 
+  /// Récupère le lieu favori pour un type (Maison, Travail, etc.).
+  static Future<SavedPlace?> getPlaceByType(PlaceType type) async {
+    final places = await getSavedPlaces();
+    for (final place in places) {
+      if (place.placeType == type) return place;
+    }
+    return null;
+  }
+
   /// Enregistre un nouveau lieu
   static Future<bool> savePlace({
     required String name,
@@ -110,6 +119,9 @@ class SavedPlacesService {
   }) async {
     try {
       final places = await getSavedPlaces();
+      if (placeType == PlaceType.home || placeType == PlaceType.work) {
+        places.removeWhere((p) => p.placeType == placeType);
+      }
       final newPlace = SavedPlace(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         name: name,

@@ -3,7 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:share_plus/share_plus.dart';
+
 import '../../../../core/models/client_model.dart';
+import '../../../../core/services/deep_link_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -30,6 +33,8 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
   bool _loadingClient = true;
   bool _submittingCode = false;
   String? _codeError;
+  Map<String, dynamic>? _referralConfig;
+  bool _loadingConfig = true;
 
   @override
   void initState() {
@@ -63,18 +68,22 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
     try {
       final code = await _firestore.getOrCreateClientReferralCode(cid);
       final client = await _firestore.getClient(cid);
+      final config = await _firestore.getReferralConfig();
       if (!mounted) return;
       setState(() {
         _referralCode = code;
         _client = client;
+        _referralConfig = config;
         _loadingCode = false;
         _loadingClient = false;
+        _loadingConfig = false;
       });
     } catch (e) {
       if (mounted) {
         setState(() {
           _loadingCode = false;
           _loadingClient = false;
+          _loadingConfig = false;
         });
       }
     }
@@ -92,6 +101,17 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
         ),
       );
     }
+  }
+
+  Future<void> _shareCode() async {
+    if (_referralCode == null || _referralCode!.isEmpty) return;
+    final webLink = DeepLinkService.getReferralWebLink(_referralCode!);
+    final deepLink = DeepLinkService.getReferralDeepLink(_referralCode!);
+    await Share.share(
+      'Rejoins Taxi Dreba avec mon code parrain ${_referralCode!} '
+      'et gagne des crédits sur ta première course !\n$webLink\n$deepLink',
+    );
+    HapticFeedbackHelper.light();
   }
 
   static const int _maxReferralCodeLength = 20;
@@ -187,6 +207,10 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (!_loadingConfig && _referralConfig != null) ...[
+                const SizedBox(height: 12),
+                _buildConfigBanner(theme, isDark),
+              ],
               SizedBox(height: ResponsiveHelper.sectionSpacing(context)),
 
               // Mon code
@@ -225,6 +249,12 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
                             backgroundColor: AppTheme.primaryOrange,
                             foregroundColor: Colors.white,
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: _referralCode != null ? _shareCode : null,
+                          icon: const Icon(Icons.share, size: 20),
+                          label: const Text('Partager'),
                         ),
                       ],
                     ),
@@ -311,6 +341,11 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _statRow(
+                          'Parrainages en attente (1ère course)',
+                          '${_client?.referralInvites ?? 0}',
+                        ),
+                        const SizedBox(height: 12),
+                        _statRow(
                           'Personnes parrainées (1ère course faite)',
                           '${_client?.referralConversions ?? 0}',
                         ),
@@ -326,6 +361,68 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildConfigBanner(ThemeData theme, bool isDark) {
+    final config = _referralConfig!;
+    final enabled = config['enabled'] == true;
+    final parrain =
+        (config['rewardParrainAmount'] as num?)?.toDouble() ?? 0.0;
+    final filleul =
+        (config['rewardFilleulAmount'] as num?)?.toDouble() ?? 0.0;
+    final minRide = (config['minRidePrice'] as num?)?.toDouble() ?? 0.0;
+
+    if (!enabled) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : AppTheme.grey100,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          'Le programme de parrainage est momentanément indisponible.',
+          style: GoogleFonts.poppins(
+            fontSize: 13,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark
+            ? AppTheme.primaryOrange.withOpacity(0.12)
+            : AppTheme.primaryOrange.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.primaryOrange.withOpacity(0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Bonus actuels',
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.primaryOrange,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Parrain : ${parrain.toStringAsFixed(0)} FCFA · Filleul : ${filleul.toStringAsFixed(0)} FCFA'
+            '${minRide > 0 ? ' · Course min. ${minRide.toStringAsFixed(0)} FCFA' : ''}',
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
     );
   }

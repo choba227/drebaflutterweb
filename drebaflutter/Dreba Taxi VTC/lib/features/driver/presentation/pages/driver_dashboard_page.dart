@@ -17,7 +17,7 @@ import '../../../../core/models/driver_model.dart';
 import '../../../../core/models/transaction_model.dart' as tx_model;
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
-import '../../../../core/services/firestore_service.dart';
+import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
@@ -36,6 +36,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/background_location_disclosure_dialog.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_ride_amount_display.dart';
+import '../../../../core/widgets/driver/client_reliability_badge.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/widgets/transaction_receipt_widget.dart';
@@ -136,6 +137,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
   int _financesSegment = 0;
+  DriverEarningsPeriod _earningsPeriod = DriverEarningsPeriod.today;
   int _nearbyPendingCount = 0;
   double _commissionPercentOnAccept = PricingService.commissionPercentCached;
   bool _isWithdrawing = false;
@@ -512,9 +514,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       ),
     );
     if (shouldLogout == true) {
-      await FirebaseAuthService().signOut();
-      await SessionService.clearDriverSession();
-      notifySessionChanged();
+      await SessionLogoutService.logout();
       if (!mounted) return;
       AppNavigationHelper.logout(context);
     }
@@ -1151,9 +1151,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       stream: _firestore.watchDriverBookings(_driverId!),
       builder: (context, snapshot) {
         final bookings = snapshot.data ?? [];
-        final netRevenue = DriverBookingEarningsHelper.sumNetEarnings(
-          bookings.where((b) => b.status == 'completed'),
+        final netRevenue = DriverBookingEarningsHelper.sumNetEarningsForPeriod(
+          bookings,
+          _earningsPeriod,
         );
+        final periodLabel =
+            DriverBookingEarningsHelper.periodLabel(_earningsPeriod);
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -1176,7 +1179,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ),
             ],
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
@@ -1184,7 +1190,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                          'Revenu net',
+                          'Revenu net · $periodLabel',
                       style: GoogleFonts.poppins(
                             fontSize: 13,
                         fontWeight: FontWeight.w500,
@@ -1218,6 +1224,38 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                   ),
                                 ],
                               ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: DriverEarningsPeriod.values.map((period) {
+                    final selected = _earningsPeriod == period;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: FilterChip(
+                        label: Text(
+                          DriverBookingEarningsHelper.periodLabel(period),
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            color: selected ? AppTheme.primaryBlack : Colors.white,
+                          ),
+                        ),
+                        selected: selected,
+                        onSelected: (_) {
+                          setState(() => _earningsPeriod = period);
+                        },
+                        selectedColor: Colors.white,
+                        backgroundColor: Colors.white.withOpacity(0.2),
+                        checkmarkColor: AppTheme.primaryBlack,
+                        side: BorderSide.none,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
                             ),
                           ),
         );
@@ -2232,6 +2270,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ],
             ),
             const SizedBox(height: 12),
+            ClientReliabilityBadge(
+              clientId: b.clientId,
+              clientName: b.clientName,
+              compact: true,
+            ),
+            const SizedBox(height: 8),
             _buildRequestInfoRow(Icons.trip_origin, b.pickupAddress,
                 maxLines: 2),
             const SizedBox(height: 6),
@@ -2330,6 +2374,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       return const Center(
           child: CircularProgressIndicator(color: AppTheme.accentGold));
     }
+    final periodBookings = _historyBookings
+        .where((b) => DriverBookingEarningsHelper.isInPeriod(b, _earningsPeriod))
+        .toList();
     if (_historyBookings.isEmpty) {
       return Center(
         child: Padding(
@@ -2359,8 +2406,55 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         ),
       );
     }
+    if (periodBookings.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.filter_list_off, size: 64, color: AppTheme.grey300),
+              const SizedBox(height: 16),
+              Text(
+                'Aucune course sur cette période',
+                style: GoogleFonts.poppins(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Changez la période ou consultez l\'onglet Accueil.',
+                textAlign: TextAlign.center,
+                style:
+                    GoogleFonts.poppins(fontSize: 14, color: AppTheme.grey600),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 6,
+                alignment: WrapAlignment.center,
+                children: DriverEarningsPeriod.values.map((period) {
+                  final selected = _earningsPeriod == period;
+                  return FilterChip(
+                    label: Text(
+                      DriverBookingEarningsHelper.periodLabel(period),
+                      style: GoogleFonts.poppins(fontSize: 12),
+                    ),
+                    selected: selected,
+                    onSelected: (_) {
+                      setState(() => _earningsPeriod = period);
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return RepaintBoundary(
-      child: _buildHistoryContent(_historyBookings),
+      child: _buildHistoryContent(periodBookings),
     );
   }
 
@@ -2370,7 +2464,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final completed = bookings.where((b) => b.status == 'completed').toList();
     final cancelled = bookings.where((b) => b.status == 'cancelled').toList();
     final totalEarnings =
-        DriverBookingEarningsHelper.sumNetEarnings(completed);
+        DriverBookingEarningsHelper.sumNetEarningsForPeriod(
+      bookings,
+      _earningsPeriod,
+    );
+    final periodLabel =
+        DriverBookingEarningsHelper.periodLabel(_earningsPeriod);
     final avgEarnings =
         completed.isNotEmpty ? totalEarnings / completed.length : 0.0;
 
@@ -2455,6 +2554,29 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       ],
                     ),
                     const SizedBox(height: 16),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: DriverEarningsPeriod.values.map((period) {
+                          final selected = _earningsPeriod == period;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: FilterChip(
+                              label: Text(
+                                DriverBookingEarningsHelper.periodLabel(period),
+                                style: GoogleFonts.poppins(fontSize: 11),
+                              ),
+                              selected: selected,
+                              onSelected: (_) {
+                                setState(() => _earningsPeriod = period);
+                              },
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     // Revenus
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -2483,7 +2605,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Revenu net',
+                                'Revenu net · $periodLabel',
                                 style: GoogleFonts.poppins(
                                   fontSize: 14,
                                   color: Colors.white.withOpacity(0.9),

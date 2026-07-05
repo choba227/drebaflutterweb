@@ -1,0 +1,29 @@
+name: Sync sw.js vers testvtc
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site-assets/sw.js'
+      - '.github/workflows/sync-testvtc-sw.yml'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    if: ${{ secrets.TESTVTC_REPO_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync et push sw.js
+        env:
+          TESTVTC_REPO_URL: ${{ secrets.TESTVTC_REPO_URL }}
+          GIT_TOKEN: ${{ secrets.TESTVTC_GITHUB_TOKEN }}
+        run: |
+          REPO_URL="$TESTVTC_REPO_URL"
+          if [[ "$REPO_URL" == https://github.com/* ]]; then
+            REPO_URL="https://x-access-token:${GIT_TOKEN}@${REPO_URL#https://}"
+          fi
+          export TESTVTC_REPO_URL="$REPO_URL"
+          chmod +x scripts/sync_sw_to_testvtc.sh
+          ./scripts/sync_sw_to_testvtc.sh

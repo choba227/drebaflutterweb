@@ -7,6 +7,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/constants/map_bounds.dart';
 import '../../../../core/models/booking_model.dart';
 import '../../../../core/utils/booking_navigation_helper.dart';
 import '../../../../core/services/firestore_service.dart';
@@ -178,6 +179,33 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
       if (pickupLat == null || pickupLng == null) {
         throw Exception('Coordonnées de départ invalides');
+      }
+
+      final destLoc = draft.destinationLocation;
+      final destLat = destLoc != null
+          ? (destLoc['lat'] ?? destLoc['latitude']) as num?
+          : null;
+      final destLng = destLoc != null
+          ? (destLoc['lng'] ?? destLoc['longitude'] ?? destLoc['lon']) as num?
+          : null;
+      if (destLat == null || destLng == null) {
+        throw Exception('Coordonnées de destination invalides');
+      }
+      if (!MapBounds.contains(pickupLat.toDouble(), pickupLng.toDouble()) ||
+          !MapBounds.contains(destLat.toDouble(), destLng.toDouble())) {
+        throw Exception('Le trajet doit rester dans la zone Niamey');
+      }
+      final distM = RouteService.calculateDistance(
+        pickupLat.toDouble(),
+        pickupLng.toDouble(),
+        destLat.toDouble(),
+        destLng.toDouble(),
+      );
+      if (distM < 200) {
+        throw Exception('Trajet trop court. Vérifiez les adresses.');
+      }
+      if (draft.lockedPrice == null || (draft.lockedPrice ?? 0) <= 0) {
+        throw Exception('Prix non verrouillé. Recommencez la réservation.');
       }
 
       // Vérifier qu'il n'y a pas déjà une course active

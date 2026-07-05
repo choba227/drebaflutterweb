@@ -450,17 +450,10 @@ class NotificationService {
           final status = (booking?.status ?? '').trim();
           final bookingDriverId = (booking?.driverId ?? '').trim();
 
-          // Logique "grandes apps taxi" côté chauffeur :
-          // - Si la course est encore en attente (nouvelle demande), on ouvre l'onglet "Courses" (liste des demandes).
-          // - Si la course est acceptée/en cours et assignée au chauffeur, on ouvre la course active.
-          // - Sinon fallback dashboard.
           if (status == 'pending' || type == 'new_booking') {
             AppRouter.router.go('/driver-dashboard?tab=1');
-          } else if ((status == 'accepted' ||
-                  status == 'in_progress' ||
-                  status == 'arrived' ||
-                  status == 'en_route' ||
-                  status == 'departed') &&
+          } else if (booking != null &&
+              BookingNavigationHelper.isDriverActiveRidePhase(booking) &&
               (bookingDriverId.isEmpty || bookingDriverId == driverId)) {
             AppRouter.router.go('/driver-active-ride/$bookingId');
           } else if (status == 'completed' || status == 'cancelled') {

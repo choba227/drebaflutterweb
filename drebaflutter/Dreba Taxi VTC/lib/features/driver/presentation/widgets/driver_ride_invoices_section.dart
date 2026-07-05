@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/models/ride_invoice_model.dart';
 import '../../../../core/services/firestore_service.dart';
+import '../../../../core/services/payment_confirmation_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/widgets/driver_ride_amount_display.dart';
@@ -91,7 +92,9 @@ class DriverRideInvoicesSection extends StatelessWidget {
                 ],
               ),
             ),
-            ...invoices.map((inv) => _InvoiceTile(invoice: inv)),
+            ...invoices.map(
+              (inv) => _InvoiceTile(invoice: inv, driverId: driverId),
+            ),
           ],
         );
       },
@@ -99,10 +102,20 @@ class DriverRideInvoicesSection extends StatelessWidget {
   }
 }
 
-class _InvoiceTile extends StatelessWidget {
-  const _InvoiceTile({required this.invoice});
+class _InvoiceTile extends StatefulWidget {
+  const _InvoiceTile({required this.invoice, required this.driverId});
 
   final RideInvoice invoice;
+  final String driverId;
+
+  @override
+  State<_InvoiceTile> createState() => _InvoiceTileState();
+}
+
+class _InvoiceTileState extends State<_InvoiceTile> {
+  bool _isConfirming = false;
+
+  RideInvoice get invoice => widget.invoice;
 
   static String _paymentLabel(String? method) {
     switch (method?.toLowerCase()) {
@@ -116,6 +129,61 @@ class _InvoiceTile extends StatelessWidget {
         return 'Espèces';
       default:
         return method ?? '—';
+    }
+  }
+
+  Future<void> _confirmPayment(BuildContext sheetContext) async {
+    final method = (invoice.paymentMethod ?? '').toLowerCase();
+    if (!{'cash', 'nita', 'amana'}.contains(method)) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Confirmer l\'encaissement',
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          method == 'cash'
+              ? 'Confirmez avoir reçu ${(invoice.clientTotalCharged ?? invoice.finalPrice).toStringAsFixed(0)} FCFA en espèces.'
+              : 'Confirmez avoir reçu le paiement $method.',
+          style: GoogleFonts.poppins(fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirmer'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _isConfirming = true);
+    final success = await PaymentConfirmationService().confirmExternalPayment(
+      bookingId: invoice.bookingId,
+      driverId: widget.driverId,
+      paymentMethod: method,
+    );
+    if (!mounted) return;
+    setState(() => _isConfirming = false);
+    if (success) {
+      Navigator.pop(sheetContext);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Paiement confirmé. Gains crédités si éligibles.'),
+          backgroundColor: AppTheme.primaryGreen,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Impossible de confirmer. Réessayez dans quelques minutes.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
     }
   }
 
@@ -181,6 +249,39 @@ class _InvoiceTile extends StatelessWidget {
                 '+${DriverRideInvoicesSection._numberFormat.format(earnings.round())} FCFA',
                 highlight: true,
               ),
+              if (inv.paymentStatus == 'pending' &&
+                  {'cash', 'nita', 'amana'}
+                      .contains((inv.paymentMethod ?? '').toLowerCase())) ...[
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _isConfirming
+                        ? null
+                        : () => _confirmPayment(ctx),
+                    icon: _isConfirming
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.payments_outlined),
+                    label: Text(
+                      inv.paymentMethod == 'cash'
+                          ? 'Confirmer espèces reçues'
+                          : 'Confirmer paiement ${inv.paymentMethod?.toUpperCase()}',
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryGreen,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
@@ -296,6 +397,20 @@ class _InvoiceTile extends StatelessWidget {
                         color: AppTheme.accentGold,
                       ),
                     ),
+                    if (invoice.paymentStatus == 'pending' &&
+                        {'cash', 'nita', 'amana'}
+                            .contains((invoice.paymentMethod ?? '').toLowerCase()))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Encaissement à confirmer',
+                          style: GoogleFonts.poppins(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.primaryOrange,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),

@@ -21,6 +21,15 @@ class BookingNavigationHelper {
         rs == 'arrived_destination';
   }
 
+  /// Chauffeur en course active (après acceptation, avant clôture).
+  static bool isDriverActiveRidePhase(Booking booking) {
+    final status = (booking.status ?? '').trim();
+    if (status != 'accepted' && status != 'in_progress') return false;
+    final rs = (booking.rideStatus ?? '').trim().toLowerCase();
+    if (rs == 'completed' || rs == 'cancelled') return false;
+    return true;
+  }
+
   /// Route client selon statut booking (null si terminée / annulée).
   static String? clientRouteForBooking(Booking booking) {
     final id = booking.bookingId;

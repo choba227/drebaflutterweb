@@ -31,7 +31,10 @@ import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/services/frequent_places_service.dart';
+import '../../../../core/services/search_history_service.dart';
 import '../../../client/presentation/widgets/frequent_place_suggestion_banner.dart';
+import '../widgets/reservation_quick_places_row.dart';
+import '../widgets/reservation_quote_preview_card.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
 /// Flux de réservation style Uber :
@@ -170,6 +173,27 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _suppressCameraIdle = false;
   bool _ignoreNextCameraMoveStarted = false;
   bool _userIsPanningMap = false;
+  /// Bloque le repli du panneau recherche lors d'un centrage programmé (chip, suggestion).
+  bool _suppressFormCollapse = false;
+
+  /// Carte étape 1 : chargement / fallback web.
+  bool _mapReady = false;
+  bool _mapLoadTimedOut = false;
+  int _mapRetryKey = 0;
+  Timer? _webMapTimeout;
+
+  /// Aperçu devis étape 1 (avant Continuer).
+  double? _previewDistanceKm;
+  int? _previewDurationMin;
+  double? _previewEstimatedPrice;
+  bool _isLoadingQuotePreview = false;
+  Timer? _quotePreviewDebounce;
+
+  List<SavedPlace> _savedPlaces = [];
+  FrequentPlace? _frequentPlaceSuggestion;
+  List<SearchHistoryEntry> _recentSearches = [];
+
+  static const double _kMinTripDistanceMeters = 200.0;
 
   ModalRoute<void>? _currentRoute;
 
@@ -194,6 +218,43 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _applyInitialPickup();
     _applyInitialDestination();
     _initConnectivity();
+    _loadQuickPlaces();
+    _startWebMapTimeout();
+  }
+
+  void _startWebMapTimeout() {
+    _webMapTimeout?.cancel();
+    if (!kIsWeb) return;
+    _webMapTimeout = Timer(const Duration(seconds: 12), () {
+      if (!mounted || _mapReady) return;
+      setState(() => _mapLoadTimedOut = true);
+    });
+  }
+
+  Future<void> _loadQuickPlaces() async {
+    final saved = await SavedPlacesService.getSavedPlaces();
+    final frequent = await FrequentPlacesService.getSuggestion();
+    final recent = await SearchHistoryService.getRecent();
+    if (!mounted) return;
+    setState(() {
+      _savedPlaces = saved;
+      _frequentPlaceSuggestion = frequent;
+      _recentSearches = recent;
+    });
+  }
+
+  Future<void> _recordAddressHistory({
+    required String address,
+    required double latitude,
+    required double longitude,
+  }) async {
+    await SearchHistoryService.record(
+      address: address,
+      latitude: latitude,
+      longitude: longitude,
+    );
+    final recent = await SearchHistoryService.getRecent();
+    if (mounted) setState(() => _recentSearches = recent);
   }
 
   Future<void> _initConnectivity() async {
@@ -249,6 +310,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _priceQuoteLocked = false;
     _quotedRouteKey = null;
     _estimationError = null;
+    _previewDistanceKm = null;
+    _previewDurationMin = null;
+    _previewEstimatedPrice = null;
+    _scheduleQuotePreview();
   }
 
   String? _addressValidationError() {
@@ -259,6 +324,237 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       return 'Choisissez une destination dans les suggestions ou placez le repère sur la carte.';
     }
     return null;
+  }
+
+  String _continueHelperText() {
+    if (!_isPickupExplicitlyChosen) {
+      return 'Choisissez un départ (suggestion ou « Ma position »).';
+    }
+    if (!_isDestinationExplicitlyChosen) {
+      return 'Choisissez une destination (suggestion ou repère sur la carte).';
+    }
+    return 'Adresses confirmées — vous pouvez continuer.';
+  }
+
+  Widget _buildAddressFieldStatus({required bool isLocked}) {
+    return Container(
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        color: isLocked
+            ? AppTheme.primaryGreen.withValues(alpha: 0.15)
+            : AppTheme.primaryOrange.withValues(alpha: 0.12),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        isLocked ? Icons.check_rounded : Icons.more_horiz_rounded,
+        size: 14,
+        color: isLocked ? AppTheme.primaryGreen : AppTheme.primaryOrange,
+      ),
+    );
+  }
+
+  String? _validateTripGeometry() {
+    final pickup = _pickupLocation;
+    final dest = _destinationLocation;
+    if (pickup == null || dest == null) {
+      return 'Adresses incomplètes.';
+    }
+    if (!MapBounds.containsPosition(pickup)) {
+      return 'Le point de départ doit être à Niamey.';
+    }
+    if (!MapBounds.containsPosition(dest)) {
+      return 'La destination doit être à Niamey.';
+    }
+    final distM = RouteService.calculateDistance(
+      pickup.latitude,
+      pickup.longitude,
+      dest.latitude,
+      dest.longitude,
+    );
+    if (distM < _kMinTripDistanceMeters) {
+      return 'Trajet trop court (min. ${_kMinTripDistanceMeters.round()} m). Vérifiez les adresses.';
+    }
+    return null;
+  }
+
+  void _scheduleQuotePreview() {
+    if (!_canProceedToStep2) {
+      setState(() {
+        _previewDistanceKm = null;
+        _previewDurationMin = null;
+        _previewEstimatedPrice = null;
+        _isLoadingQuotePreview = false;
+      });
+      return;
+    }
+    _quotePreviewDebounce?.cancel();
+    _quotePreviewDebounce = Timer(const Duration(milliseconds: 500), () {
+      _loadQuotePreview();
+    });
+  }
+
+  Future<void> _loadQuotePreview() async {
+    if (!_canProceedToStep2 ||
+        _pickupLocation == null ||
+        _destinationLocation == null) {
+      return;
+    }
+    if (mounted) setState(() => _isLoadingQuotePreview = true);
+    try {
+      final result = await RouteService.calculateRoute(
+        startLat: _pickupLocation!.latitude,
+        startLng: _pickupLocation!.longitude,
+        endLat: _destinationLocation!.latitude,
+        endLng: _destinationLocation!.longitude,
+      );
+      if (!mounted) return;
+      double distanceKm = 0;
+      int durationMin = 0;
+      if (result != null) {
+        final distanceM = (result['distance'] as num?)?.toDouble() ?? 0;
+        final durationSec = (result['duration'] as num?)?.toDouble() ?? 0;
+        distanceKm = distanceM / 1000;
+        durationMin = (durationSec / 60).ceil().clamp(1, 999);
+      } else {
+        final distM = RouteService.calculateDistance(
+          _pickupLocation!.latitude,
+          _pickupLocation!.longitude,
+          _destinationLocation!.latitude,
+          _destinationLocation!.longitude,
+        );
+        distanceKm = distM / 1000;
+        durationMin = (distanceKm / 0.45).ceil().clamp(1, 999);
+      }
+      final priceResult = await PricingService.calculatePrice(
+        distanceKm: distanceKm,
+        durationMinutes: durationMin,
+        serviceCategory: 'simple',
+        rideMode: 'solo',
+        isAirportTrip: PricingService.isAirportRideFromAddresses(
+          pickupAddress: _pickupAddress,
+          destinationAddress: _destinationAddress,
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _previewDistanceKm = distanceKm;
+        _previewDurationMin = durationMin;
+        _previewEstimatedPrice = priceResult.finalPrice;
+        _isLoadingQuotePreview = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingQuotePreview = false);
+    }
+  }
+
+  Future<void> _centerOnMyLocationOnly() async {
+    if (_pickupLocation == null) {
+      await _useMyLocationForPickup();
+      return;
+    }
+    await _moveMapTo(_pickupLocation!, programmatic: true);
+  }
+
+  void _applyQuickPlaceSelection({
+    required String address,
+    required double latitude,
+    required double longitude,
+    required bool asPickup,
+  }) {
+    final point = LatLng(latitude, longitude);
+    if (!MapBounds.containsPosition(point)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Ce lieu est hors de la zone de service (Niamey).'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+      return;
+    }
+    HapticFeedbackHelper.light();
+    FocusScope.of(context).unfocus();
+    if (asPickup) {
+      setState(() {
+        _pickupFromMyPosition = false;
+        _pickupLocation = point;
+        _pickupAddress = address;
+        _pickupController.text = address;
+        _pickupCoordsLocked = true;
+        _showPickupSuggestions = false;
+        _showDestinationSuggestions = false;
+        _formCollapsed = false;
+        _invalidatePriceQuote();
+      });
+    } else {
+      setState(() {
+        _destinationLocation = point;
+        _destinationAddress = address;
+        _destinationController.text = address;
+        _destinationCoordsLocked = true;
+        _centerDestination = _sanitizeCenter(point);
+        _showPickupSuggestions = false;
+        _showDestinationSuggestions = false;
+        _formCollapsed = false;
+        _invalidatePriceQuote();
+      });
+      _moveMapTo(_centerDestination, programmatic: true);
+    }
+    _recordAddressHistory(
+      address: address,
+      latitude: latitude,
+      longitude: longitude,
+    );
+    _scheduleRoutePolyline();
+    _scheduleQuotePreview();
+  }
+
+  Widget? _buildWalletEarlyWarning() {
+    if (!_isDestinationExplicitlyChosen || _walletBalance == null) {
+      return null;
+    }
+    final est = _previewEstimatedPrice ?? _estimatedPrice;
+    if (est == null) return null;
+    final totalDue = est + _outstandingAmount;
+    if (_walletBalance! >= totalDue) return null;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.errorRed.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.errorRed.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.account_balance_wallet_outlined,
+              size: 18, color: AppTheme.errorRed),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _outstandingAmount > 0
+                  ? 'Solde ${_walletBalance!.toStringAsFixed(0)} F — course ~${est.toStringAsFixed(0)} F + régularisation ${_outstandingAmount.toStringAsFixed(0)} F requis.'
+                  : 'Solde insuffisant (${_walletBalance!.toStringAsFixed(0)} F) pour une course wallet (~${est.toStringAsFixed(0)} F).',
+              style: GoogleFonts.poppins(
+                fontSize: 11,
+                color: AppTheme.errorRed,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _retryMapLoad() {
+    setState(() {
+      _mapLoadTimedOut = false;
+      _mapReady = false;
+      _mapRetryKey++;
+    });
+    _startWebMapTimeout();
   }
 
   void _applyInitialPickup() {
@@ -509,6 +805,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _routeDebounce?.cancel();
     _pickupRefinementTimer?.cancel();
     _connectivitySubscription?.cancel();
+    _webMapTimeout?.cancel();
+    _quotePreviewDebounce?.cancel();
     _destinationFocusNode.dispose();
     _pickupFocusNode.dispose();
     _destinationController.dispose();
@@ -678,7 +976,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _lastCameraZoom = position.zoom;
     final keepExpanded = _isAddressFieldFocused ||
         _showPickupSuggestions ||
-        _showDestinationSuggestions;
+        _showDestinationSuggestions ||
+        _suppressFormCollapse;
     if (!_formCollapsed && !keepExpanded) {
       _formReappearTimer?.cancel();
       setState(() => _formCollapsed = true);
@@ -688,6 +987,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   void _onCameraIdle() {
     if (_suppressCameraIdle) {
       _suppressCameraIdle = false;
+      _suppressFormCollapse = false;
       return;
     }
     if (_lastCameraTarget == null) return;
@@ -849,7 +1149,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _invalidatePriceQuote();
     });
     FocusScope.of(context).unfocus();
-    _moveMapTo(_centerDestination);
+    _moveMapTo(_centerDestination, programmatic: true);
+    _recordAddressHistory(
+      address: s.address,
+      latitude: s.latitude,
+      longitude: s.longitude,
+    );
     _scheduleRoutePolyline();
   }
 
@@ -894,7 +1199,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _isLoadingAddress = false;
           _invalidatePriceQuote();
         });
-        _moveMapTo(_centerDestination);
+        _moveMapTo(_centerDestination, programmatic: true);
         _scheduleRoutePolyline();
       } else if (mounted) {
         setState(() => _isLoadingAddress = false);
@@ -927,10 +1232,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _invalidatePriceQuote();
     });
     FocusScope.of(context).unfocus();
+    _recordAddressHistory(
+      address: s.address,
+      latitude: s.latitude,
+      longitude: s.longitude,
+    );
     _scheduleRoutePolyline();
   }
-
-  /// Marqueurs étape 1 : point bleu au départ (position client).
   Set<Marker> _buildStep1Markers() {
     final pickup = _pickupLocation;
     if (pickup == null) return const {};
@@ -997,6 +1305,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (programmatic) {
       _suppressCameraIdle = true;
       _ignoreNextCameraMoveStarted = true;
+      _suppressFormCollapse = true;
     }
     try {
       final ctrl = await _mapCompleter.future;
@@ -1006,7 +1315,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ),
       );
     } catch (_) {
-      if (programmatic) _suppressCameraIdle = false;
+      if (programmatic) {
+        _suppressCameraIdle = false;
+        _suppressFormCollapse = false;
+      }
     }
   }
 
@@ -1185,6 +1497,18 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(validationError),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+      }
+      return;
+    }
+    final geometryError = _validateTripGeometry();
+    if (geometryError != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(geometryError),
             backgroundColor: AppTheme.errorRed,
           ),
         );
@@ -1592,6 +1916,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final isDark = theme.brightness == Brightness.dark;
     final sheetBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
+    final secondaryColor =
+        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
 
     // Carte et panneau de recherche séparés (pas de superposition) :
     // sur le web, la couche HTML Google Maps capte les clics à travers les widgets Flutter.
@@ -1603,7 +1929,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             fit: StackFit.expand,
             children: [
               GoogleMap(
-                key: const ValueKey('reservation_map_step1'),
+                key: ValueKey('reservation_map_step1_$_mapRetryKey'),
                 initialCameraPosition: CameraPosition(
                   target: _centerDestination,
                   zoom: 13.0,
@@ -1632,6 +1958,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   if (!_mapCompleter.isCompleted) {
                     _mapCompleter.complete(ctrl);
                   }
+                  if (mounted) {
+                    setState(() {
+                      _mapReady = true;
+                      _mapLoadTimedOut = false;
+                    });
+                  }
+                  _webMapTimeout?.cancel();
                 },
                 onTap: _onMapTap,
                 onCameraMoveStarted: _onCameraMoveStarted,
@@ -1645,6 +1978,101 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   right: 0,
                   child: FrequentPlaceSuggestionBanner(),
                 ),
+              if (!_mapReady)
+                Positioned.fill(
+                  child: Container(
+                    color: theme.colorScheme.surfaceContainerLow,
+                    child: Center(
+                      child: _mapLoadTimedOut
+                          ? Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.map_outlined,
+                                      size: 40, color: secondaryColor),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Carte indisponible',
+                                    style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.w600,
+                                      color: theme.colorScheme.onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Vérifiez votre connexion ou réessayez.',
+                                    textAlign: TextAlign.center,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      color: secondaryColor,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  OutlinedButton.icon(
+                                    onPressed: _retryMapLoad,
+                                    icon: const Icon(Icons.refresh_rounded),
+                                    label: const Text('Réessayer'),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : const CircularProgressIndicator(
+                              color: AppTheme.primaryOrange,
+                            ),
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: 12,
+                top: widget.embeddedInDashboard ? 52 : 12,
+                child: Material(
+                  elevation: 2,
+                  borderRadius: BorderRadius.circular(10),
+                  color: cardBg.withValues(alpha: 0.94),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF2196F3),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Départ',
+                          style: GoogleFonts.poppins(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: secondaryColor,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Icon(Icons.arrow_forward_rounded,
+                            size: 12, color: secondaryColor),
+                        const SizedBox(width: 6),
+                        Icon(Icons.place_rounded,
+                            size: 14, color: AppTheme.accentGold),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Destination',
+                          style: GoogleFonts.poppins(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: secondaryColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
               Align(
                 alignment: Alignment.center,
                 child: IgnorePointer(
@@ -1686,6 +2114,28 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      Material(
+                        elevation: 2,
+                        borderRadius: BorderRadius.circular(8),
+                        color: cardBg,
+                        child: InkWell(
+                          onTap: () {
+                            HapticFeedbackHelper.light();
+                            _centerOnMyLocationOnly();
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: Icon(
+                              Icons.my_location_rounded,
+                              color: AppTheme.primaryOrange,
+                              size: 20,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
                       Material(
                         elevation: 2,
                         borderRadius: BorderRadius.circular(8),
@@ -1777,21 +2227,30 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       ),
                     ],
             ),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: _formCollapsed
-                  ? KeyedSubtree(
-                      key: const ValueKey('collapsed'),
-                      child: _buildCollapsedForm(),
-                    )
-                  : KeyedSubtree(
-                      key: const ValueKey('expanded'),
-                      child: SingleChildScrollView(
-                        child: _buildExpandedForm(),
+            child: Material(
+              color: sheetBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(20)),
+              clipBehavior: Clip.antiAlias,
+              elevation: isDark ? 0 : 6,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: _formCollapsed
+                    ? KeyedSubtree(
+                        key: const ValueKey('collapsed'),
+                        child: _buildCollapsedForm(),
+                      )
+                    : KeyedSubtree(
+                        key: const ValueKey('expanded'),
+                        child: SingleChildScrollView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          child: _buildExpandedForm(),
+                        ),
                       ),
-                    ),
+              ),
             ),
           ),
         ),
@@ -1869,6 +2328,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final bodySize = ResponsiveHelper.bodyFontSize(context);
     final br = ResponsiveHelper.borderRadius(context);
     final iconSize = ResponsiveHelper.iconSize(context);
+    final walletWarning = _buildWalletEarlyWarning();
     return Padding(
       padding: EdgeInsets.fromLTRB(
         hp,
@@ -1934,6 +2394,19 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             ),
             child: Column(
               children: [
+                if (_savedPlaces.isNotEmpty ||
+                    _frequentPlaceSuggestion != null ||
+                    _recentSearches.isNotEmpty) ...[
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(hp, sp * 0.75, hp, 0),
+                    child: ReservationQuickPlacesRow(
+                      savedPlaces: _savedPlaces,
+                      frequentPlace: _frequentPlaceSuggestion,
+                      recentSearches: _recentSearches,
+                      onSelect: _applyQuickPlaceSelection,
+                    ),
+                  ),
+                ],
                 Padding(
                   padding: EdgeInsets.fromLTRB(hp, 4, hp * 0.5, 4),
                   child: Row(
@@ -1942,20 +2415,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       SizedBox(
                         width: iconSize + 2,
                         child: Center(
-                          child: Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryOrange,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color:
-                                      AppTheme.primaryOrange.withOpacity(0.3),
-                                  blurRadius: 4,
-                                ),
-                              ],
-                            ),
+                          child: _buildAddressFieldStatus(
+                            isLocked: _isPickupExplicitlyChosen,
                           ),
                         ),
                       ),
@@ -2014,13 +2475,29 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                   color: AppTheme.primaryOrange,
                                 ),
                               )
-                            : Text(
-                                'Ma position',
-                                style: GoogleFonts.poppins(
-                                  fontSize: bodySize,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.primaryOrange,
-                                ),
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    'Ma position',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: bodySize,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.primaryOrange,
+                                    ),
+                                  ),
+                                  if (_pickupFromMyPosition &&
+                                      _lastPickupAccuracy != null)
+                                    Text(
+                                      '±${_lastPickupAccuracy!.round()} m',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w500,
+                                        color: AppTheme.grey600,
+                                      ),
+                                    ),
+                                ],
                               ),
                       ),
                     ],
@@ -2041,10 +2518,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       SizedBox(
                         width: iconSize + 2,
                         child: Center(
-                          child: Icon(
-                            Icons.place_rounded,
-                            size: iconSize,
-                            color: AppTheme.accentGold,
+                          child: _buildAddressFieldStatus(
+                            isLocked: _isDestinationExplicitlyChosen,
                           ),
                         ),
                       ),
@@ -2215,7 +2690,37 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 },
               ),
             ),
+          if (_canProceedToStep2) ...[
+            SizedBox(height: sp),
+            ReservationQuotePreviewCard(
+              pickupLabel: _pickupFromMyPosition
+                  ? 'Ma position'
+                  : (_pickupAddress.isNotEmpty
+                      ? _pickupAddress
+                      : 'Départ'),
+              destinationLabel: _destinationAddress.isNotEmpty
+                  ? _destinationAddress
+                  : 'Destination',
+              distanceKm: _previewDistanceKm,
+              durationMin: _previewDurationMin,
+              estimatedPrice: _previewEstimatedPrice,
+              isLoading: _isLoadingQuotePreview,
+            ),
+            if (walletWarning != null) walletWarning,
+          ],
           SizedBox(height: sp),
+          Text(
+            _continueHelperText(),
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: 11,
+              color: _canProceedToStep2
+                  ? AppTheme.primaryGreen
+                  : AppTheme.primaryOrange,
+              height: 1.3,
+            ),
+          ),
+          SizedBox(height: sp * 0.75),
           SizedBox(
             height: ResponsiveHelper.primaryButtonHeight(context),
             width: double.infinity,
@@ -3306,12 +3811,19 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         TextButton(
                           onPressed: () => setState(() => _step = 2),
                           child: const Text('Modifier'),
-                        ),
-                      ],
                     ),
-                  ),
-                  SizedBox(height: sp),
-                  Container(
+                  ],
+                ),
+              ),
+            SizedBox(height: sp),
+            ReservationQuickPlacesRow(
+              savedPlaces: _savedPlaces,
+              frequentPlace: _frequentPlaceSuggestion,
+              recentSearches: _recentSearches,
+              onSelect: _applyQuickPlaceSelection,
+            ),
+            SizedBox(height: sp),
+          Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: cardBg,

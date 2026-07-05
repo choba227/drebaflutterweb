@@ -1,0 +1,79 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// Messages utilisateur pour les erreurs Firestore (web et mobile).
+class FirestoreErrorHelper {
+  FirestoreErrorHelper._();
+
+  static String userFriendlyMessage(Object error) {
+    if (error is FirebaseException) {
+      return _fromFirebaseException(error);
+    }
+
+    final raw = error.toString();
+    if (raw.contains('converted Future') ||
+        raw.contains('ERR_NAME_NOT_RESOLVED') ||
+        raw.contains('name_not_resolved')) {
+      return 'Connexion au serveur impossible. Vérifiez votre internet et réessayez.';
+    }
+
+    final cleaned = raw
+        .replaceAll('Exception: ', '')
+        .replaceAll('FirebaseException: ', '')
+        .trim();
+    if (cleaned.isEmpty) {
+      return 'Impossible d\'enregistrer la réservation. Réessayez.';
+    }
+
+    final lower = cleaned.toLowerCase();
+    if (lower.contains('unavailable') ||
+        lower.contains('network') ||
+        lower.contains('timeout') ||
+        lower.contains('failed host lookup')) {
+      return 'Connexion au serveur impossible. Vérifiez votre internet et réessayez.';
+    }
+    if (lower.contains('permission-denied') || lower.contains('permission denied')) {
+      return 'Accès refusé. Reconnectez-vous puis réessayez.';
+    }
+    if (lower.contains('firebase') ||
+        lower.contains('platformexception') ||
+        lower.contains('assertion') ||
+        cleaned.length > 120) {
+      return 'Impossible d\'enregistrer la réservation. Réessayez dans quelques instants.';
+    }
+
+    return cleaned;
+  }
+
+  static String _fromFirebaseException(FirebaseException e) {
+    switch (e.code) {
+      case 'unavailable':
+      case 'deadline-exceeded':
+      case 'aborted':
+      case 'cancelled':
+        return 'Connexion au serveur impossible. Vérifiez votre internet et réessayez.';
+      case 'permission-denied':
+        return 'Accès refusé. Reconnectez-vous puis réessayez.';
+      case 'failed-precondition':
+        return 'Opération temporairement indisponible. Réessayez.';
+      case 'already-exists':
+        return 'Une réservation similaire existe déjà.';
+      default:
+        final msg = (e.message ?? '').trim();
+        if (msg.isNotEmpty && msg.length <= 120 && !msg.toLowerCase().contains('firebase')) {
+          return msg;
+        }
+        return 'Impossible d\'enregistrer la réservation. Réessayez.';
+    }
+  }
+
+  static bool isTransient(FirebaseException e) {
+    const transient = {
+      'unavailable',
+      'deadline-exceeded',
+      'aborted',
+      'internal',
+      'cancelled',
+    };
+    return transient.contains(e.code);
+  }
+}

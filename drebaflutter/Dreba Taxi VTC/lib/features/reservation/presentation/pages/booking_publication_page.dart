@@ -22,6 +22,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/firestore_error_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
@@ -310,7 +311,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString().replaceAll('Exception: ', '');
+        _error = FirestoreErrorHelper.userFriendlyMessage(e);
         _isPublishing = false;
         _statusMessage = 'Erreur lors de la publication';
       });
@@ -454,7 +455,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       onError: (error) {
         if (!mounted) return;
         setState(() {
-          _error = error.toString();
+          _error = FirestoreErrorHelper.userFriendlyMessage(error);
           _isSearching = false;
         });
       },

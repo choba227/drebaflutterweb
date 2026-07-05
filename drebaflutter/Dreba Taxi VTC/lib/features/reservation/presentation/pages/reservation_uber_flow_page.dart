@@ -166,7 +166,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _isWeakConnection = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
-  ModalRoute<void>? _currentRoute;
+  /// Évite de géocoder / déplacer la destination lors d'un recentrage programmé (GPS, retour page).
+  bool _suppressCameraIdle = false;
 
   @override
   void didChangeDependencies() {
@@ -318,9 +319,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             _loadAddressForCenter();
           } else if (widget.initialPickup != null) {
             _centerDestination = _defaultMapCenter;
-          } else {
-            _centerDestination = _sanitizeCenter(_pickupLocation ?? pickup);
-            _loadAddressForCenter();
+          } else if (wasPickupNull) {
+            // Centrer la carte une fois sur l'utilisateur sans pré-remplir la destination.
+            final userPoint = _sanitizeCenter(_pickupLocation ?? pickup);
+            _centerDestination = userPoint;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _pickupLocation != null) {
+                _moveMapTo(_pickupLocation!, programmatic: true);
+              }
+            });
           }
         }
       });
@@ -630,6 +637,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   void _onCameraIdle() {
+    if (_suppressCameraIdle) {
+      _suppressCameraIdle = false;
+      return;
+    }
     if (_lastCameraTarget == null) return;
     if (!MapBounds.containsPosition(_lastCameraTarget!)) return;
     if (_destinationCoordsLocked || _pickupFocusNode.hasFocus) return;
@@ -872,6 +883,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final pickup = _pickupLocation;
     final dest = _destinationLocation;
     if (pickup == null || dest == null || _samePoint(pickup, dest)) return;
+    // Ne pas bouger la carte tant que la destination n'est pas choisie explicitement.
+    if (!_destinationCoordsLocked &&
+        _destinationController.text.trim().isEmpty) {
+      return;
+    }
     try {
       final ctrl = await _mapCompleter.future;
       final southLat = pickup.latitude < dest.latitude
@@ -898,7 +914,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     } catch (_) {}
   }
 
-  Future<void> _moveMapTo(LatLng target) async {
+  Future<void> _moveMapTo(LatLng target, {bool programmatic = false}) async {
+    if (programmatic) _suppressCameraIdle = true;
     try {
       final ctrl = await _mapCompleter.future;
       await ctrl.animateCamera(
@@ -906,7 +923,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           CameraPosition(target: target, zoom: 17),
         ),
       );
-    } catch (_) {}
+    } catch (_) {
+      if (programmatic) _suppressCameraIdle = false;
+    }
   }
 
   @override
@@ -948,15 +967,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _centerDestination = _sanitizeCenter(_pickupLocation!);
       }
     });
-    _moveMapTo(_centerDestination);
+    _moveMapTo(_centerDestination, programmatic: true);
   }
 
   /// Recentre la carte au retour d'une autre page (recharge, annulation, etc.)
   Future<void> _restoreMapCamera() async {
     if (_destinationLocation != null) {
-      _moveMapTo(_destinationLocation!);
+      _moveMapTo(_destinationLocation!, programmatic: true);
     } else if (_pickupLocation != null) {
-      _moveMapTo(_pickupLocation!);
+      _moveMapTo(_pickupLocation!, programmatic: true);
     }
   }
 
@@ -1008,20 +1027,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       }
       _lastPickupAccuracy = acc;
       final latLng = LatLng(pos.latitude, pos.longitude);
-      String addr = _pickupAddress;
-      try {
-        addr = await LocationService.getAddressFromCoordinates(
-          pos.latitude,
-          pos.longitude,
-        );
-      } catch (_) {}
       if (!mounted || !_pickupFromMyPosition) return false;
+      // Raffinement silencieux : met à jour le point bleu sans bouger la carte ni la recherche.
       setState(() {
         _pickupLocation = latLng;
-        _pickupAddress = addr;
-        _pickupController.text = addr;
       });
-      _scheduleRoutePolyline();
+      if (_destinationCoordsLocked ||
+          _destinationController.text.trim().isNotEmpty) {
+        _scheduleRoutePolyline();
+      }
       return acc > _goodAccuracyMeters &&
           _pickupRefinementCount < _maxPickupRefinements;
     } catch (_) {

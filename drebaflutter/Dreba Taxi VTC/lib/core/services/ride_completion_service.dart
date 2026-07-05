@@ -41,6 +41,11 @@ class RideCompletionService {
       return RideCompletionResult(
           success: false, error: 'Course déjà terminée');
     }
+    if (booking.status == 'completing') {
+      return RideCompletionResult(
+          success: false,
+          error: 'Clôture déjà en cours. Patientez quelques secondes.');
+    }
 
     final bookingRef = firestore.collection('bookings').doc(bookingId);
     String? transactionAbort;
@@ -162,6 +167,12 @@ class RideCompletionService {
               'Cette course ne peut pas être clôturée (statut: $currentStatus).';
           return;
         }
+
+        // Verrou anti double-clôture (chauffeur + client en parallèle).
+        tx.update(bookingRef, {
+          'status': 'completing',
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
 
         tx.set(invoiceRef, _invoiceToMap(invoice));
 

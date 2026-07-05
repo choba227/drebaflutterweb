@@ -2203,6 +2203,8 @@ class FirestoreService {
           'withdrawalScope': 'wallet_earnings_only',
           'balanceBefore': balance,
           'balanceAfter': newBalance,
+          'withdrawableBefore': withdrawableEarnings,
+          'withdrawableAfter': newWithdrawable,
           'createdAt': FieldValue.serverTimestamp(),
           'timestamp': FieldValue.serverTimestamp(),
         });

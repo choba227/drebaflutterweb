@@ -1,7 +1,8 @@
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:url_launcher/url_launcher.dart';
 
 /// Service de Partage de Trajet - Sécurité Anti-Kidnapping
 /// Permet aux clients de partager leur trajet en temps réel avec des contacts de confiance
@@ -41,7 +42,7 @@ class RideSharingService {
     try {
       final shareRef = await _firestore.collection('rideSharing').add(shareData);
       
-      // Notifier les contacts si présents (SMS/WhatsApp optionnel avec API tierce)
+      // Notifier les contacts (SMS / WhatsApp via deep links)
       if (contacts.isNotEmpty) {
         await _notifyContacts(contacts, shareCode, bookingId);
         await shareRef.update({
@@ -69,26 +70,52 @@ class RideSharingService {
     return List.generate(6, (_) => chars[random.nextInt(chars.length)]).join();
   }
 
-  /// Notifie les contacts par SMS/WhatsApp
+  /// Notifie les contacts par SMS/WhatsApp (liens natifs + trace Firestore).
   Future<void> _notifyContacts(
     List<Map<String, String>> contacts,
     String shareCode,
     String bookingId,
   ) async {
-    // Enregistrer les notifications dans Firestore
+    final trackUrl =
+        'https://app.dreba.ne/track-ride/$bookingId?code=$shareCode';
+    final message =
+        'Suivez ma course Taxi Dreba en direct. Code: $shareCode — $trackUrl';
+
     for (final contact in contacts) {
+      final phone = (contact['phone'] ?? '').replaceAll(RegExp(r'\D'), '');
+      if (phone.isEmpty) continue;
+      final e164 = phone.startsWith('227') ? '+$phone' : '+227$phone';
+
       try {
         await _firestore.collection('rideShareNotifications').add({
           'contactName': contact['name'] ?? 'Contact',
-          'contactPhone': contact['phone'] ?? '',
+          'contactPhone': e164,
           'shareCode': shareCode,
           'bookingId': bookingId,
           'shareUrl': 'dreba://dreba.vtc/track/$bookingId?code=$shareCode',
           'notifiedAt': FieldValue.serverTimestamp(),
-          'notificationMethod': 'sms',
+          'notificationMethod': contact['channel'] ?? 'sms',
         });
 
-        debugPrint('📱 Notification envoyée à ${contact['name']} (${contact['phone']})');
+        if (!kIsWeb) {
+          final channel = contact['channel'] ?? 'sms';
+          if (channel == 'whatsapp') {
+            final waPhone = e164.replaceAll('+', '');
+            final uri = Uri.parse(
+              'https://wa.me/$waPhone?text=${Uri.encodeComponent(message)}',
+            );
+            if (await canLaunchUrl(uri)) {
+              await launchUrl(uri, mode: LaunchMode.externalApplication);
+            }
+          } else {
+            final uri = Uri.parse(
+              'sms:$e164?body=${Uri.encodeComponent(message)}',
+            );
+            if (await canLaunchUrl(uri)) {
+              await launchUrl(uri, mode: LaunchMode.externalApplication);
+            }
+          }
+        }
       } catch (error) {
         debugPrint('❌ Erreur notification ${contact['phone']}: $error');
       }

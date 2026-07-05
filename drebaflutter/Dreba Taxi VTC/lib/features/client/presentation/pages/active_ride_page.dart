@@ -11,6 +11,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/models/booking_model.dart';
@@ -28,6 +29,9 @@ import '../../../../core/services/route_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/security_service.dart';
 import '../../../../core/services/ride_sharing_service.dart';
+import '../../../../core/services/client_favorite_drivers_service.dart';
+import '../../../../core/services/growth_campaign_service.dart';
+import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/deep_link_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/booking_estimate_helper.dart';
@@ -688,6 +692,40 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
   void _onSharePosition() async {
     if (_booking == null) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.share),
+              title: const Text('Partager le lien de suivi'),
+              onTap: () => Navigator.pop(ctx, 'link'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.sms_outlined),
+              title: const Text('Prévenir un contact par SMS'),
+              onTap: () => Navigator.pop(ctx, 'sms'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.chat),
+              title: const Text('Prévenir un contact par WhatsApp'),
+              onTap: () => Navigator.pop(ctx, 'whatsapp'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == 'sms' || choice == 'whatsapp') {
+      await _shareWithContact(channel: choice!);
+    } else {
+      await _shareRideLink();
+    }
+  }
+
+  Future<void> _shareRideLink() async {
+    if (_booking == null) return;
 
     try {
       // Obtenir position actuelle
@@ -770,6 +808,73 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             content: Text('Erreur partage: ${e.toString()}'),
             backgroundColor: AppTheme.errorRed,
           ),
+        );
+      }
+    }
+  }
+
+  Future<void> _shareWithContact({required String channel}) async {
+    if (_booking == null) return;
+    try {
+      if (!await FlutterContacts.requestPermission(readonly: true)) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Autorisez l\'accès aux contacts')),
+          );
+        }
+        return;
+      }
+      final contacts = await FlutterContacts.getContacts(withProperties: true);
+      if (!mounted || contacts.isEmpty) return;
+      final picked = await showModalBottomSheet<Contact>(
+        context: context,
+        builder: (ctx) => ListView.builder(
+          itemCount: contacts.length.clamp(0, 80),
+          itemBuilder: (context, i) {
+            final c = contacts[i];
+            final phone = c.phones.isNotEmpty ? c.phones.first.number : '';
+            return ListTile(
+              title: Text(c.displayName),
+              subtitle: Text(phone),
+              onTap: () => Navigator.pop(ctx, c),
+            );
+          },
+        ),
+      );
+      if (picked == null || picked.phones.isEmpty) return;
+
+      String? clientId = _booking?.clientId;
+      if (clientId == null || clientId.isEmpty) {
+        clientId = await SessionService.getClientId();
+      }
+      if (clientId == null || clientId.isEmpty) return;
+
+      await _rideSharingService.createRideShare(
+        bookingId: _booking!.bookingId ?? '',
+        clientId: clientId,
+        contacts: [
+          {
+            'name': picked.displayName,
+            'phone': picked.phones.first.number,
+            'channel': channel,
+          },
+        ],
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              channel == 'whatsapp'
+                  ? 'Ouverture WhatsApp…'
+                  : 'Ouverture SMS…',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erreur: $e')),
         );
       }
     }
@@ -3280,6 +3385,14 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 ? null
                 : _successCommentController.text.trim(),
           );
+          if (_rating! >= 4 &&
+              (booking.driverId ?? '').isNotEmpty &&
+              (booking.clientId ?? '').isNotEmpty) {
+            await ClientFavoriteDriversService.addFavorite(
+              clientId: booking.clientId!,
+              driverId: booking.driverId!,
+            );
+          }
         }
       } catch (_) {}
     }

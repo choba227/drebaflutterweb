@@ -267,6 +267,23 @@ class _DriverSettingsPageState extends State<DriverSettingsPage> {
                     ),
                   ),
                   SizedBox(height: padding * 2),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.push('/driver-training'),
+                      icon: const Icon(Icons.school_outlined),
+                      label: Text(
+                        'Formation chauffeur',
+                        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.primaryOrange,
+                        side: const BorderSide(color: AppTheme.primaryOrange),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: padding * 2),
                 ],
               ),
             ),

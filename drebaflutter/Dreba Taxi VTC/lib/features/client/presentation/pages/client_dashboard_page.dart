@@ -13,6 +13,8 @@ import '../../../../core/models/driver_model.dart';
 import '../../../../core/models/client_model.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/providers/session_provider.dart';
+import '../../../../core/services/pricing_service.dart';
+import '../../../../core/services/growth_campaign_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/notification_service.dart';
@@ -196,6 +198,30 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     _bindFirestoreStreams();
     _bindClientProfileStream();
     _bindActiveBookingGuard();
+    if (resolvedClientId != null) {
+      unawaited(_deliverGrowthCampaigns(resolvedClientId, phone));
+    }
+  }
+
+  Future<void> _deliverGrowthCampaigns(String clientId, String? phone) async {
+    var hasAirport = false;
+    final bookings = _cachedBookings;
+    if (bookings != null) {
+      for (final b in bookings) {
+        if (PricingService.isAirportRideFromAddresses(
+          pickupAddress: b.pickupAddress,
+          destinationAddress: b.destinationAddress,
+        )) {
+          hasAirport = true;
+          break;
+        }
+      }
+    }
+    await GrowthCampaignService.deliverEligibleCampaigns(
+      clientId: clientId,
+      clientPhone: phone,
+      hasAirportHistory: hasAirport,
+    );
   }
 
   void _bindActiveBookingGuard() {

@@ -28,6 +28,7 @@ import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
+import '../../../../core/widgets/driver/client_reliability_badge.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/widgets/ride_contact_card.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
@@ -903,6 +904,15 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                     ? 'Client DREBA'
                     : null,
                 avatarUrl: _clientDetails?.profilePhotoUrl,
+              ),
+            ),
+          if ((_booking?.clientId ?? '').isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+              child: ClientReliabilityBadge(
+                clientId: _booking?.clientId,
+                clientName: _booking?.clientName,
+                compact: true,
               ),
             ),
           Padding(

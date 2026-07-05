@@ -12,7 +12,7 @@ import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/providers/theme_provider.dart';
-import '../../../../core/services/session_logout_service.dart';
+import '../../../../core/services/admin_access_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/account_identity_service.dart';
@@ -37,12 +37,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _isDriver = false;
   bool _biometricEnabled = false;
   bool _biometricAvailable = false;
+  bool _isAdmin = false;
 
   @override
   void initState() {
     super.initState();
     _checkUserType();
     _loadPreferences();
+    _checkAdminAccess();
+  }
+
+  Future<void> _checkAdminAccess() async {
+    final ok = await AdminAccessService.currentUserIsAdmin();
+    if (mounted) setState(() => _isAdmin = ok);
   }
 
   Future<void> _loadPreferences() async {
@@ -322,6 +329,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       color: Theme.of(context).colorScheme.onSurfaceVariant),
                   onTap: () => context.push('/legal-notice'),
                 ),
+                if (_isAdmin)
+                  _buildListTile(
+                    context,
+                    title: 'Administration',
+                    subtitle: 'Signalements et exports CSV',
+                    trailing: Icon(Icons.chevron_right,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    onTap: () => context.push('/admin-dashboard'),
+                  ),
               ],
             ),
 

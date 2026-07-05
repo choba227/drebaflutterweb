@@ -21,6 +21,7 @@ import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
+import '../../../../core/widgets/driver/navigation_app_picker_sheet.dart';
 import '../../../../core/widgets/ride_phase_status_banner.dart';
 import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
@@ -355,18 +356,14 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   Future<void> _openNavigation(LatLng target) async {
     final pos = _driverPositionNotifier.value;
     final origin = pos != null
-        ? '${pos.latitude},${pos.longitude}'
-        : (_getPickupLatLng() != null
-            ? '${_getPickupLatLng()!.latitude},${_getPickupLatLng()!.longitude}'
-            : null);
-    final dest = '${target.latitude},${target.longitude}';
-    final url = origin != null
-        ? 'https://www.google.com/maps/dir/?api=1&origin=$origin&destination=$dest&travelmode=driving'
-        : 'https://www.google.com/maps/dir/?api=1&destination=$dest&travelmode=driving';
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+        ? LatLng(pos.latitude, pos.longitude)
+        : _getPickupLatLng();
+    if (!mounted || _isDisposed) return;
+    await showNavigationAppPicker(
+      context,
+      target: target,
+      origin: origin,
+    );
   }
 
   void _showNavOfferDialog(LatLng target) {

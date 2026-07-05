@@ -10,7 +10,7 @@ class PickupWaitCountdownBanner extends StatelessWidget {
   const PickupWaitCountdownBanner({
     super.key,
     required this.arrivedAt,
-    this.freeWaitDuration = const Duration(minutes: 3),
+    this.freeWaitDuration = const Duration(minutes: 5),
     this.prominent = false,
   });
 

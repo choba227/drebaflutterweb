@@ -51,7 +51,9 @@ import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../reservation/presentation/widgets/rate_ride_dialog.dart';
 import '../../../reservation/presentation/widgets/report_driver_dialog.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
+import '../../../../core/utils/locked_price_helper.dart';
 import '../../../../core/utils/booking_navigation_helper.dart';
+import '../../../../core/services/app_analytics_service.dart';
 import 'client_driver_waiting_page.dart';
 
 /// Étapes fin de course : arrivée → paiement → remerciement.
@@ -201,6 +203,47 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     setState(() => _tripRoutePoints = RouteService.latLngPolyline(result));
   }
 
+  /// Prix contractuel (verrouillé à l'acceptation) — identique à la clôture.
+  double _contractRideFare() {
+    final booking = _booking;
+    if (booking == null) return 0;
+    return LockedPriceHelper.contractPrice(booking) ??
+        booking.estimatedPrice ??
+        0;
+  }
+
+  Widget _buildLockedPriceAssuranceBanner() {
+    final booking = _booking;
+    if (booking == null) return const SizedBox.shrink();
+    final contract = LockedPriceHelper.contractPrice(booking);
+    if (contract == null) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.successGreen.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.successGreen.withValues(alpha: 0.28)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.lock_outline, size: 18, color: AppTheme.successGreen),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Prix confirmé : ${contract.toStringAsFixed(0)} FCFA — inchangé à la fin de course',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.successGreen,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _onBookingUpdate(Booking? booking) {
     if (_isDisposed || !mounted) return;
     if (booking == null) {
@@ -251,6 +294,16 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     }
     if (prevStatus != newStatus) {
       _previousRideStatus = newStatus;
+      AppAnalyticsService.logRidePhase(
+        phase: newStatus,
+        bookingId: widget.bookingId,
+      );
+      if (newStatus == 'arrived_destination') {
+        AppAnalyticsService.logEndOfRideStep(
+          step: 'summary',
+          bookingId: widget.bookingId,
+        );
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_isDisposed || !mounted) return;
         if (newStatus == 'arrived' || newStatus == 'driver_arrived') {
@@ -607,7 +660,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
   RideInvoice _previewInvoiceForEndOfRide() {
     final b = _booking!;
-    final rideFare = b.estimatedPrice ?? 0.0;
+    final rideFare = _contractRideFare();
     final distKm = b.estimatedDistance != null
         ? (BookingEstimateHelper.distanceKmFromStored(b.estimatedDistance) ?? 0.0)
         : 0.0;
@@ -1277,6 +1330,16 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         _completedFinalPrice = result.finalPrice;
         _endOfRideStage = _EndOfRideStage.thanks;
       });
+      AppAnalyticsService.logRideCompleted(bookingId: widget.bookingId);
+      AppAnalyticsService.logPaymentCompleted(
+        role: 'client',
+        method: effectiveMethod,
+        value: result.finalPrice,
+      );
+      AppAnalyticsService.logEndOfRideStep(
+        step: 'thanks',
+        bookingId: widget.bookingId,
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2368,6 +2431,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             const SizedBox(height: 16),
             _buildEndOfRideStepIndicator(activeStep: 1),
             const SizedBox(height: 16),
+            _buildLockedPriceAssuranceBanner(),
             if (_booking != null)
               RideInvoiceBreakdownWidget(
                 invoice: _previewInvoiceForEndOfRide(),
@@ -2467,8 +2531,16 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
-                      onTap: () => setState(
-                          () => _tipAmount = selected ? null : v.toDouble()),
+                      onTap: () {
+                        final nextTip = selected ? null : v.toDouble();
+                        setState(() => _tipAmount = nextTip);
+                        if (nextTip != null && nextTip > 0) {
+                          AppAnalyticsService.logTipSelected(
+                            amount: nextTip,
+                            bookingId: widget.bookingId,
+                          );
+                        }
+                      },
                       borderRadius: BorderRadius.circular(12),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
@@ -2574,7 +2646,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final isDark = theme.brightness == Brightness.dark;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final price = booking?.estimatedPrice ?? 0.0;
+    final price = _contractRideFare();
     final paymentLabel = _effectivePaymentMethod().toUpperCase();
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -2660,6 +2732,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                           ),
                         ),
                         const SizedBox(height: 10),
+                        if (booking != null) _buildLockedPriceAssuranceBanner(),
                         Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
@@ -2814,8 +2887,14 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                         ),
                         const SizedBox(height: 18),
                         FilledButton.icon(
-                          onPressed: () => setState(
-                              () => _endOfRideStage = _EndOfRideStage.payment),
+                          onPressed: () {
+                            setState(
+                                () => _endOfRideStage = _EndOfRideStage.payment);
+                            AppAnalyticsService.logEndOfRideStep(
+                              step: 'payment',
+                              bookingId: widget.bookingId,
+                            );
+                          },
                           style: FilledButton.styleFrom(
                             backgroundColor: AppTheme.primaryOrange,
                             foregroundColor: AppTheme.primaryBlack,
@@ -2880,7 +2959,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final booking = _booking;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final amount = _completedFinalPrice ?? booking?.estimatedPrice ?? 0.0;
+    final amount = _completedFinalPrice ?? _contractRideFare();
     final paymentLabel = _effectivePaymentMethod().toUpperCase();
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -3121,6 +3200,21 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 ),
               ),
               const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () {
+                  AppAnalyticsService.logReferralPromptTapped(
+                    source: 'ride_thanks',
+                  );
+                  context.push('/client-referral');
+                },
+                icon: const Icon(Icons.card_giftcard_outlined),
+                label: const Text('Parrainer un ami et gagner'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.primaryOrange,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
               FilledButton(
                 onPressed: _saveRatingAndExit,
                 style: FilledButton.styleFrom(

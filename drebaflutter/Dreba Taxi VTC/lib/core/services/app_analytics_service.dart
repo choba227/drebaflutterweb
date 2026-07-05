@@ -46,6 +46,64 @@ class AppAnalyticsService {
     );
   }
 
+  /// Chauffeur a accepté la course
+  static Future<void> logDriverAccepted({String? bookingId}) async {
+    await _analytics.logEvent(
+      name: 'driver_accepted',
+      parameters: {if (bookingId != null) 'booking_id': bookingId},
+    );
+  }
+
+  /// Changement de phase course (funnel)
+  static Future<void> logRidePhase({
+    required String phase,
+    String? bookingId,
+  }) async {
+    await _analytics.logEvent(
+      name: 'ride_phase',
+      parameters: {
+        'phase': phase,
+        if (bookingId != null) 'booking_id': bookingId,
+      },
+    );
+  }
+
+  /// Étape fin de course (summary / payment / thanks)
+  static Future<void> logEndOfRideStep({
+    required String step,
+    String? bookingId,
+  }) async {
+    await _analytics.logEvent(
+      name: 'end_of_ride_step',
+      parameters: {
+        'step': step,
+        if (bookingId != null) 'booking_id': bookingId,
+      },
+    );
+  }
+
+  /// Pourboire sélectionné
+  static Future<void> logTipSelected({
+    required double amount,
+    String? bookingId,
+  }) async {
+    await _analytics.logEvent(
+      name: 'tip_selected',
+      parameters: {
+        'amount': amount.round(),
+        if (bookingId != null) 'booking_id': bookingId,
+      },
+    );
+  }
+
+  /// Parrainage — lien partagé ou page ouverte post-course
+  static Future<void> logReferralPromptTapped({String? source}) async {
+    await _analytics.logEvent(
+      name: 'referral_prompt_tapped',
+      parameters: {if (source != null) 'source': source},
+    );
+  }
+
   /// Paiement terminé (client ou chauffeur)
   static Future<void> logPaymentCompleted({
     String? role,

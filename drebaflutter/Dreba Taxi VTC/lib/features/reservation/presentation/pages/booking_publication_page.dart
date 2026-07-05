@@ -495,6 +495,13 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   }
 
   void _onDriverAccepted() {
+    if (_bookingId != null) {
+      AppAnalyticsService.logDriverAccepted(bookingId: _bookingId);
+      AppAnalyticsService.logRidePhase(
+        phase: 'driver_accepted',
+        bookingId: _bookingId,
+      );
+    }
     if (_navigatedToActiveRide) return;
     _navigatedToActiveRide = true;
     _timer?.cancel();
@@ -507,7 +514,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     if (mounted) setState(() => _showFoundOverlay = true);
     Future.delayed(const Duration(milliseconds: 1400), () {
       if (!mounted) return;
-      context.go('${BookingNavigationHelper.waitingDriverPrefix}/$bookingId');
+      context.go('${BookingNavigationHelper.activeRidePrefix}/$bookingId');
     });
   }
 

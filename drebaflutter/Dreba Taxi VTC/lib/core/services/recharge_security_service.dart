@@ -178,34 +178,47 @@ class RechargeSecurityService {
     }
   }
 
-  /// Vérifie les limites de taux (rate limiting)
+  /// Vérifie les limites de taux (rate limiting).
+  /// Les codes pré-générés admin (DREBA) ne sont pas soumis à cette limite.
   Future<Map<String, dynamic>> checkRateLimit({
     required String userId,
     required String userType,
+    bool skipForPreGeneratedCode = false,
   }) async {
+    if (skipForPreGeneratedCode) {
+      return {'allowed': true};
+    }
+
     try {
       final now = DateTime.now();
       final oneHourAgo = now.subtract(const Duration(hours: 1));
       final oneDayAgo = now.subtract(const Duration(days: 1));
 
+      final collection =
+          userType == 'client' ? 'clientTransactions' : 'transactions';
+      final userField = userType == 'client' ? 'clientId' : 'driverId';
+
       // Limite par heure : 5 recharges
       final hourlyRecharges = await _firestore
-          .collection('rechargeReceipts')
-          .where(userType == 'client' ? 'clientId' : 'driverId', isEqualTo: userId)
+          .collection(collection)
+          .where(userField, isEqualTo: userId)
+          .where('type', isEqualTo: 'recharge')
           .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(oneHourAgo))
           .get();
 
       if (hourlyRecharges.docs.length >= 5) {
         return {
           'allowed': false,
-          'reason': 'Limite de 5 recharges par heure atteinte. Veuillez réessayer plus tard.',
+          'reason':
+              'Limite de 5 recharges par heure atteinte. Veuillez réessayer plus tard.',
         };
       }
 
       // Limite par jour : 500 000 FCFA
       final dailyRecharges = await _firestore
-          .collection('rechargeReceipts')
-          .where(userType == 'client' ? 'clientId' : 'driverId', isEqualTo: userId)
+          .collection(collection)
+          .where(userField, isEqualTo: userId)
+          .where('type', isEqualTo: 'recharge')
           .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(oneDayAgo))
           .get();
 
@@ -217,14 +230,18 @@ class RechargeSecurityService {
       if (dailyTotal >= 500000) {
         return {
           'allowed': false,
-          'reason': 'Limite de 500 000 FCFA par jour atteinte. Veuillez réessayer demain.',
+          'reason':
+              'Limite de 500 000 FCFA par jour atteinte. Veuillez réessayer demain.',
         };
       }
 
       return {'allowed': true};
     } catch (error) {
       debugPrint('❌ Erreur vérification rate limit: $error');
-      return {'allowed': false, 'reason': 'Erreur lors de la vérification des limites'};
+      return {
+        'allowed': false,
+        'reason': 'Erreur lors de la vérification des limites',
+      };
     }
   }
 }

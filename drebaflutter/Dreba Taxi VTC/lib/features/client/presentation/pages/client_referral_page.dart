@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:share_plus/share_plus.dart';
+
 import '../../../../core/models/client_model.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
@@ -92,6 +94,15 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
         ),
       );
     }
+  }
+
+  Future<void> _shareCode() async {
+    if (_referralCode == null || _referralCode!.isEmpty) return;
+    await Share.share(
+      'Rejoins Taxi Dreba avec mon code parrain ${_referralCode!} '
+      'et gagne des crédits sur ta première course !',
+    );
+    HapticFeedbackHelper.light();
   }
 
   static const int _maxReferralCodeLength = 20;
@@ -226,6 +237,12 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
                             foregroundColor: Colors.white,
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: _referralCode != null ? _shareCode : null,
+                          icon: const Icon(Icons.share, size: 20),
+                          label: const Text('Partager'),
+                        ),
                       ],
                     ),
                   ),
@@ -310,6 +327,11 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        _statRow(
+                          'Parrainages en attente (1ère course)',
+                          '${_client?.referralInvites ?? 0}',
+                        ),
+                        const SizedBox(height: 12),
                         _statRow(
                           'Personnes parrainées (1ère course faite)',
                           '${_client?.referralConversions ?? 0}',

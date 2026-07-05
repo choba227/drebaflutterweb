@@ -38,6 +38,12 @@ class DrebaNavigationService {
 
   static bool get sessionInitialized => _sessionInitialized;
 
+  /// Sur Android, la navigation intégrée Dreba est obligatoire (pas de repli Maps/Waze).
+  static bool get allowsExternalNavigationFallback {
+    if (kIsWeb) return true;
+    return defaultTargetPlatform != TargetPlatform.android;
+  }
+
   /// Disponible uniquement sur Android et iOS (pas web/desktop).
   static bool get isPlatformSupported {
     if (kIsWeb) return false;

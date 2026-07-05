@@ -377,14 +377,26 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       return;
     }
 
-    await showExternalNavigationPicker(
-      context,
-      target: target,
-      origin: origin,
-    );
+    if (DrebaNavigationService.allowsExternalNavigationFallback) {
+      await showExternalNavigationPicker(
+        context,
+        target: target,
+        origin: origin,
+      );
+      return;
+    }
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Navigation intégrée indisponible sur cet appareil.'),
+        ),
+      );
+    }
   }
 
   Future<void> _openExternalNavigation(LatLng target) async {
+    if (!DrebaNavigationService.allowsExternalNavigationFallback) return;
     final pos = _driverPositionNotifier.value;
     final origin = pos != null
         ? LatLng(pos.latitude, pos.longitude)
@@ -423,6 +435,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
 
   void _showNavOfferDialog(LatLng target) {
     final useInApp = DrebaNavigationService.isPlatformSupported;
+    final allowExternal = DrebaNavigationService.allowsExternalNavigationFallback;
     showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -437,7 +450,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Non'),
           ),
-          if (useInApp)
+          if (useInApp && allowExternal)
             TextButton(
               onPressed: () {
                 Navigator.pop(ctx, false);
@@ -1070,7 +1083,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                         onPressed: _isUpdating
                             ? null
                             : () => _openNavigation(nextTarget),
-                        onLongPress: _isUpdating
+                        onLongPress: _isUpdating ||
+                                !DrebaNavigationService
+                                    .allowsExternalNavigationFallback
                             ? null
                             : () => _openExternalNavigation(nextTarget),
                         icon: Icon(Icons.navigation, size: iconSize + 2),
@@ -1143,7 +1158,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                           onPressed: _isUpdating
                               ? null
                               : () => _openNavigation(nextTarget),
-                          onLongPress: _isUpdating
+                          onLongPress: _isUpdating ||
+                                  !DrebaNavigationService
+                                      .allowsExternalNavigationFallback
                               ? null
                               : () => _openExternalNavigation(nextTarget),
                           icon: Icon(Icons.navigation, size: iconSize + 2),

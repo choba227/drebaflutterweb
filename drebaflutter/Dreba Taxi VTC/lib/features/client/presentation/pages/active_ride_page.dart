@@ -23,6 +23,7 @@ import '../../../../core/models/ride_invoice_model.dart';
 import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/ride_completion_service.dart';
 import '../../../../core/widgets/ride_invoice_breakdown_widget.dart';
+import '../../../../core/widgets/ride_receipt_export.dart';
 import '../../../../core/services/route_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/security_service.dart';
@@ -3201,6 +3202,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
+                onPressed: _downloadRideReceipt,
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('Télécharger le reçu PDF'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
                 onPressed: () {
                   AppAnalyticsService.logReferralPromptTapped(
                     source: 'ride_thanks',
@@ -3233,6 +3243,25 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         ),
       ),
     );
+  }
+
+  Future<void> _downloadRideReceipt() async {
+    final booking = _booking;
+    if (booking == null) return;
+    try {
+      await RideReceiptExport.exportPdf(
+        invoice: _previewInvoiceForEndOfRide(),
+        pickupAddress: booking.pickupAddress ?? '—',
+        destinationAddress: booking.destinationAddress ?? '—',
+        driverName: _driverName(),
+        clientName: booking.clientName,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Impossible de générer le reçu : $e')),
+      );
+    }
   }
 
   Future<void> _saveRatingAndExit() async {

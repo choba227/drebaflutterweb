@@ -121,6 +121,7 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
   }
 
   Future<void> _openExternalNavigation() async {
+    if (!DrebaNavigationService.allowsExternalNavigationFallback) return;
     await showExternalNavigationPicker(
       context,
       target: widget.target,
@@ -142,6 +143,8 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
   @override
   Widget build(BuildContext context) {
     final topPadding = MediaQuery.of(context).padding.top;
+    final allowExternal =
+        DrebaNavigationService.allowsExternalNavigationFallback;
 
     return PopScope(
       canPop: false,
@@ -201,7 +204,7 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
                 left: 16,
                 right: 16,
                 bottom: 32,
-                child: _buildErrorCard(context),
+                child: _buildErrorCard(context, allowExternal: allowExternal),
               ),
           ],
         ),
@@ -246,18 +249,19 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
                 ],
               ),
             ),
-            IconButton(
-              tooltip: 'Autre application',
-              onPressed: _openExternalNavigation,
-              icon: const Icon(Icons.open_in_new),
-            ),
+            if (allowExternal)
+              IconButton(
+                tooltip: 'Autre application',
+                onPressed: _openExternalNavigation,
+                icon: const Icon(Icons.open_in_new),
+              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildErrorCard(BuildContext context) {
+  Widget _buildErrorCard(BuildContext context, {required bool allowExternal}) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -278,16 +282,18 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
                     child: const Text('Réessayer'),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: _openExternalNavigation,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.accentGold,
+                if (allowExternal) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _openExternalNavigation,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.accentGold,
+                      ),
+                      child: const Text('Maps / Waze'),
                     ),
-                    child: const Text('Maps / Waze'),
                   ),
-                ),
+                ],
               ],
             ),
           ],

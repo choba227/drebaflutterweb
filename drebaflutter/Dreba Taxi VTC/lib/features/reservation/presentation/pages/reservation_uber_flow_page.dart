@@ -32,6 +32,7 @@ import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/services/frequent_places_service.dart';
 import '../../../client/presentation/widgets/frequent_place_suggestion_banner.dart';
+import '../../../client/presentation/widgets/home_work_shortcut_chips.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
 /// Flux de réservation style Uber :
@@ -324,6 +325,23 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
     setState(() {});
     _scheduleRoutePolyline();
+  }
+
+  void _applyShortcutDestination(SavedPlace place) {
+    final point = LatLng(place.latitude, place.longitude);
+    _centerDestination = _sanitizeCenter(point);
+    _destinationAddress = place.address;
+    _destinationController.text = place.address;
+    _destinationLocation = point;
+    _destinationCoordsLocked = true;
+    _invalidatePriceQuote();
+    setState(() {});
+    _scheduleRoutePolyline();
+  }
+
+  void _onAddHomeWorkPlace(PlaceType type) {
+    HapticFeedbackHelper.light();
+    context.push('/favorites');
   }
 
   Future<void> _loadSessionAndLocation() async {
@@ -2005,6 +2023,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 },
               ),
             ],
+          ),
+          SizedBox(height: sp),
+          HomeWorkShortcutChips(
+            onPlaceSelected: _applyShortcutDestination,
+            onAddPlace: _onAddHomeWorkPlace,
           ),
           SizedBox(height: sp),
           Container(

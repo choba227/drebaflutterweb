@@ -2,6 +2,8 @@ import '../models/booking_model.dart';
 import '../services/pricing_service.dart';
 
 /// Montants chauffeur : brut course (TTC client) vs net (après commission Dréba).
+enum DriverEarningsPeriod { all, today, week, month }
+
 class DriverBookingEarningsHelper {
   DriverBookingEarningsHelper._();
 
@@ -54,5 +56,53 @@ class DriverBookingEarningsHelper {
       0.0,
       (sum, b) => sum + (netEarnings(b) ?? 0),
     );
+  }
+
+  static DateTime? completionDate(Booking booking) {
+    return booking.updatedAt ?? booking.createdAt;
+  }
+
+  static bool isInPeriod(Booking booking, DriverEarningsPeriod period) {
+    if (booking.status != 'completed') return false;
+    if (period == DriverEarningsPeriod.all) return true;
+    final date = completionDate(booking);
+    if (date == null) return false;
+    final now = DateTime.now();
+    switch (period) {
+      case DriverEarningsPeriod.all:
+        return true;
+      case DriverEarningsPeriod.today:
+        return date.year == now.year &&
+            date.month == now.month &&
+            date.day == now.day;
+      case DriverEarningsPeriod.week:
+        final start = DateTime(now.year, now.month, now.day)
+            .subtract(Duration(days: now.weekday - 1));
+        return !date.isBefore(start);
+      case DriverEarningsPeriod.month:
+        return date.year == now.year && date.month == now.month;
+    }
+  }
+
+  static double sumNetEarningsForPeriod(
+    Iterable<Booking> bookings,
+    DriverEarningsPeriod period,
+  ) {
+    return sumNetEarnings(
+      bookings.where((b) => isInPeriod(b, period)),
+    );
+  }
+
+  static String periodLabel(DriverEarningsPeriod period) {
+    switch (period) {
+      case DriverEarningsPeriod.all:
+        return 'Total';
+      case DriverEarningsPeriod.today:
+        return 'Aujourd\'hui';
+      case DriverEarningsPeriod.week:
+        return 'Cette semaine';
+      case DriverEarningsPeriod.month:
+        return 'Ce mois';
+    }
   }
 }

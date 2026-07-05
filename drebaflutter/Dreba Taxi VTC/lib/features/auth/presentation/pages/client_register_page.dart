@@ -33,6 +33,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
   bool _obscurePin = true;
   bool _obscureConfirmPin = true;
   bool _showEmailField = false;
+  bool _acceptTerms = false;
 
   @override
   void initState() {
@@ -67,6 +68,16 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
   }
 
   Future<void> _handleRegister() async {
+    if (!_acceptTerms) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Veuillez accepter les conditions d\'utilisation et la politique de confidentialité.',
+          ),
+        ),
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
@@ -379,6 +390,54 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                         validator: (v) => LocalPasswordHelper.validateConfirmation(
                           v,
                           _pinController.text,
+                        ),
+                      ),
+                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
+                      CheckboxListTile(
+                        value: _acceptTerms,
+                        onChanged: (v) => setState(() => _acceptTerms = v ?? false),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                        title: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'J\'accepte les ',
+                              style: GoogleFonts.poppins(fontSize: 13),
+                            ),
+                            GestureDetector(
+                              onTap: () => context.push('/terms'),
+                              child: Text(
+                                'CGU',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryOrange,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              ' et la ',
+                              style: GoogleFonts.poppins(fontSize: 13),
+                            ),
+                            GestureDetector(
+                              onTap: () => context.push('/privacy-policy'),
+                              child: Text(
+                                'politique de confidentialité',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryOrange,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '.',
+                              style: GoogleFonts.poppins(fontSize: 13),
+                            ),
+                          ],
                         ),
                       ),
                       SizedBox(height: ResponsiveHelper.verticalPadding(context) * 2),

@@ -137,6 +137,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
   int _financesSegment = 0;
+  DriverEarningsPeriod _earningsPeriod = DriverEarningsPeriod.today;
   int _nearbyPendingCount = 0;
   double _commissionPercentOnAccept = PricingService.commissionPercentCached;
   bool _isWithdrawing = false;
@@ -1152,9 +1153,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       stream: _firestore.watchDriverBookings(_driverId!),
       builder: (context, snapshot) {
         final bookings = snapshot.data ?? [];
-        final netRevenue = DriverBookingEarningsHelper.sumNetEarnings(
-          bookings.where((b) => b.status == 'completed'),
+        final netRevenue = DriverBookingEarningsHelper.sumNetEarningsForPeriod(
+          bookings,
+          _earningsPeriod,
         );
+        final periodLabel =
+            DriverBookingEarningsHelper.periodLabel(_earningsPeriod);
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -1177,7 +1181,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ),
             ],
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
@@ -1185,7 +1192,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                          'Revenu net',
+                          'Revenu net · $periodLabel',
                       style: GoogleFonts.poppins(
                             fontSize: 13,
                         fontWeight: FontWeight.w500,
@@ -1219,6 +1226,38 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                   ),
                                 ],
                               ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: DriverEarningsPeriod.values.map((period) {
+                    final selected = _earningsPeriod == period;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: FilterChip(
+                        label: Text(
+                          DriverBookingEarningsHelper.periodLabel(period),
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            color: selected ? AppTheme.primaryBlack : Colors.white,
+                          ),
+                        ),
+                        selected: selected,
+                        onSelected: (_) {
+                          setState(() => _earningsPeriod = period);
+                        },
+                        selectedColor: Colors.white,
+                        backgroundColor: Colors.white.withOpacity(0.2),
+                        checkmarkColor: AppTheme.primaryBlack,
+                        side: BorderSide.none,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
                             ),
                           ),
         );

@@ -51,8 +51,13 @@ import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../reservation/presentation/widgets/rate_ride_dialog.dart';
 import '../../../reservation/presentation/widgets/report_driver_dialog.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
+import '../../../../core/utils/booking_navigation_helper.dart';
+import 'client_driver_waiting_page.dart';
 
-/// Page "Course en cours" côté client : carte live, états, sécurité, fin de course.
+/// Étapes fin de course : arrivée → paiement → remerciement.
+enum _EndOfRideStage { summary, payment, thanks }
+
+/// Page course client unifiée : pré-pickup, en course, fin de course.
 class ActiveRidePage extends StatefulWidget {
   final String bookingId;
 
@@ -77,8 +82,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   double? _tipAmount;
   int? _rating;
   bool _ratingDialogShown = false;
-  bool _showArrivalSummaryBeforePayment = true;
-  bool _showCompletionSuccessStage = false;
+  _EndOfRideStage _endOfRideStage = _EndOfRideStage.summary;
   double? _completedFinalPrice;
   double _outstandingTotal = 0;
   List<Map<String, dynamic>> _outstandingLines = [];
@@ -232,14 +236,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     setState(() {
       _booking = booking;
       if (newStatus == 'arrived_destination') {
-        _showArrivalSummaryBeforePayment = true;
+        _endOfRideStage = _EndOfRideStage.summary;
       } else if (newStatus == 'en_route' ||
           newStatus == 'departed' ||
           newStatus == 'driver_approaching') {
-        _showArrivalSummaryBeforePayment = false;
-      }
-      if (booking.status != 'completed') {
-        _showCompletionSuccessStage = false;
+        _endOfRideStage = _EndOfRideStage.summary;
       }
     });
     unawaited(_ensureTripRoutePolyline());
@@ -1274,8 +1275,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       if (!mounted) return;
       setState(() {
         _completedFinalPrice = result.finalPrice;
-        _showCompletionSuccessStage = true;
-        _showArrivalSummaryBeforePayment = false;
+        _endOfRideStage = _EndOfRideStage.thanks;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -1314,6 +1314,14 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             }
             final rideStatus = booking.rideStatus ?? 'driver_approaching';
             if (_previousRideStatus == null) _previousRideStatus = rideStatus;
+
+            if (BookingNavigationHelper.isPrePickupPhaseFromStatus(rideStatus)) {
+              return ClientDriverWaitingPage(
+                bookingId: widget.bookingId,
+                embeddedInUnifiedRide: true,
+              );
+            }
+
             if (rideStatus == 'driver_approaching' ||
                 rideStatus == 'en_route' ||
                 rideStatus == 'departed') {
@@ -1335,7 +1343,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             if (booking.status == 'completed' ||
                 booking.status == 'cancelled') {
               if (booking.status == 'completed' &&
-                  _showCompletionSuccessStage) {
+                  _endOfRideStage == _EndOfRideStage.thanks) {
                 return _buildCompletionSuccessStage();
               }
               if (!_ratingDialogShown && booking.status == 'completed') {
@@ -1361,8 +1369,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             }
 
             final showEndOfRide = rideStatus == 'arrived_destination';
-            if (showEndOfRide && _showArrivalSummaryBeforePayment) {
+            if (showEndOfRide && _endOfRideStage == _EndOfRideStage.summary) {
               return _buildArrivedDestinationSummary();
+            }
+            if (showEndOfRide && _endOfRideStage == _EndOfRideStage.thanks) {
+              return _buildCompletionSuccessStage();
             }
 
             return Stack(
@@ -2232,6 +2243,62 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     );
   }
 
+  Widget _buildEndOfRideStepIndicator({required int activeStep}) {
+    const labels = ['Arrivée', 'Paiement', 'Merci'];
+    return Row(
+      children: List.generate(labels.length, (index) {
+        final isActive = index == activeStep;
+        final isDone = index < activeStep;
+        final color = isActive || isDone
+            ? AppTheme.primaryOrange
+            : AppTheme.grey300;
+        return Expanded(
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    Container(
+                      width: isActive ? 12 : 10,
+                      height: isActive ? 12 : 10,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: color,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      labels[index],
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        fontSize: 10,
+                        fontWeight:
+                            isActive ? FontWeight.w700 : FontWeight.w500,
+                        color: isActive
+                            ? AppTheme.primaryOrange
+                            : AppTheme.grey600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (index < labels.length - 1)
+                Expanded(
+                  child: Container(
+                    height: 2,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    color: index < activeStep
+                        ? AppTheme.primaryOrange
+                        : AppTheme.grey300,
+                  ),
+                ),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+
   Widget _buildEndOfRidePanel() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -2262,7 +2329,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Fin de course',
+                  'Paiement',
                   style: GoogleFonts.poppins(
                     fontSize: 19,
                     fontWeight: FontWeight.w700,
@@ -2298,6 +2365,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+            _buildEndOfRideStepIndicator(activeStep: 1),
             const SizedBox(height: 16),
             if (_booking != null)
               RideInvoiceBreakdownWidget(
@@ -2435,27 +2504,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               }).toList(),
             ),
             const SizedBox(height: 16),
-            Text(
-              'Notez votre chauffeur',
-              style: GoogleFonts.poppins(
-                  fontSize: 14, fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(5, (i) {
-                final star = i + 1;
-                return IconButton(
-                  onPressed: () => setState(() => _rating = star),
-                  icon: Icon(
-                    _rating != null && star <= _rating!
-                        ? Icons.star
-                        : Icons.star_border,
-                    color: AppTheme.primaryOrange,
-                    size: 36,
-                  ),
-                );
-              }),
+            TextButton(
+              onPressed: () =>
+                  setState(() => _endOfRideStage = _EndOfRideStage.summary),
+              child: const Text('Retour au résumé'),
             ),
             if (_isOffline)
               Padding(
@@ -2494,7 +2546,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       ),
                     )
                   : Text(
-                      _isOffline ? 'Connexion requise' : 'Terminer la course',
+                      _isOffline
+                          ? 'Connexion requise'
+                          : 'Payer · ${(_previewInvoiceForEndOfRide().clientTotalCharged ?? _previewInvoiceForEndOfRide().finalPrice).toStringAsFixed(0)} FCFA',
                       style: GoogleFonts.poppins(
                           fontWeight: FontWeight.w600, fontSize: 16),
                     ),
@@ -2594,6 +2648,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                             const SizedBox(width: 48),
                           ],
                         ),
+                        const SizedBox(height: 12),
+                        _buildEndOfRideStepIndicator(activeStep: 0),
                         const SizedBox(height: 12),
                         Text(
                           'Destination atteinte',
@@ -2759,7 +2815,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                         const SizedBox(height: 18),
                         FilledButton.icon(
                           onPressed: () => setState(
-                              () => _showArrivalSummaryBeforePayment = false),
+                              () => _endOfRideStage = _EndOfRideStage.payment),
                           style: FilledButton.styleFrom(
                             backgroundColor: AppTheme.primaryOrange,
                             foregroundColor: AppTheme.primaryBlack,
@@ -2854,6 +2910,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 ],
               ),
               const SizedBox(height: 8),
+              _buildEndOfRideStepIndicator(activeStep: 2),
+              const SizedBox(height: 16),
               Center(
                 child: Container(
                   width: 88,

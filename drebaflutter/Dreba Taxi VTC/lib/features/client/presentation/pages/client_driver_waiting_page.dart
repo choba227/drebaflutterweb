@@ -28,6 +28,7 @@ import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/client_booking_fare_display.dart';
+import '../../../../core/widgets/pickup_wait_countdown_banner.dart';
 import '../../../../core/widgets/ride_phase_status_banner.dart';
 import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
@@ -36,9 +37,16 @@ import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 /// - statut d'arrivée chauffeur en direct
 /// - bascule automatique vers la page legacy quand la course démarre.
 class ClientDriverWaitingPage extends StatefulWidget {
-  const ClientDriverWaitingPage({super.key, required this.bookingId});
+  const ClientDriverWaitingPage({
+    super.key,
+    required this.bookingId,
+    this.embeddedInUnifiedRide = false,
+  });
 
   final String bookingId;
+
+  /// Intégré dans [ActiveRidePage] : pas de redirection vers /active-ride.
+  final bool embeddedInUnifiedRide;
 
   @override
   State<ClientDriverWaitingPage> createState() =>
@@ -108,6 +116,13 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
         setState(() => _chatUnreadCount += delta);
       },
     )..start();
+    if (!widget.embeddedInUnifiedRide) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_isDisposed && mounted) {
+          context.go('/active-ride/${widget.bookingId}');
+        }
+      });
+    }
   }
 
   @override
@@ -204,6 +219,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     if (rideStatus == 'en_route' ||
         rideStatus == 'departed' ||
         rideStatus == 'arrived_destination') {
+      if (widget.embeddedInUnifiedRide) return;
       if (_redirectedToLegacy) return;
       _redirectedToLegacy = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1236,6 +1252,11 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
+                      PickupWaitCountdownBanner(
+                        arrivedAt: booking.arrivedAt,
+                        prominent: true,
+                      ),
+                      const SizedBox(height: 12),
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(

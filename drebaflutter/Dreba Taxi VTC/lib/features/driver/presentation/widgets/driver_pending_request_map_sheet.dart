@@ -12,6 +12,7 @@ import '../../../../core/utils/driver_booking_earnings_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/widgets/driver_ride_amount_display.dart';
+import '../../../../core/widgets/driver/client_reliability_badge.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 
 /// Aperçu carte d'une demande : trajet chauffeur → pickup → destination.
@@ -333,6 +334,11 @@ class _DriverPendingRequestMapSheetState
                           netFontSize: 22,
                         ),
                       ),
+                    const SizedBox(height: 12),
+                    ClientReliabilityBadge(
+                      clientId: widget.booking.clientId,
+                      clientName: widget.booking.clientName,
+                    ),
                     const SizedBox(height: 12),
                     _addressTile(
                       Icons.my_location_rounded,

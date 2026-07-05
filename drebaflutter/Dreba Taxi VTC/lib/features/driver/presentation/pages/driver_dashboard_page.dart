@@ -36,6 +36,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/background_location_disclosure_dialog.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_ride_amount_display.dart';
+import '../../../../core/widgets/driver/client_reliability_badge.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/widgets/transaction_receipt_widget.dart';
@@ -2232,6 +2233,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ],
             ),
             const SizedBox(height: 12),
+            ClientReliabilityBadge(
+              clientId: b.clientId,
+              clientName: b.clientName,
+              compact: true,
+            ),
+            const SizedBox(height: 8),
             _buildRequestInfoRow(Icons.trip_origin, b.pickupAddress,
                 maxLines: 2),
             const SizedBox(height: 6),

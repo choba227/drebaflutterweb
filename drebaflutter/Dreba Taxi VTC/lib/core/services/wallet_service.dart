@@ -124,16 +124,20 @@ class WalletService {
     return watchClientWalletSnapshot(clientId).map((s) => s.balance);
   }
 
-  /// Créer/mettre à jour portefeuille client
+  /// Créer le portefeuille client s'il n'existe pas encore.
+  /// Ne modifie jamais un solde existant (évite d'écraser les recharges).
   static Future<void> ensureClientWallet(String clientId) async {
+    if (clientId.trim().isEmpty) return;
     try {
-      await FirebaseFirestore.instance
+      final ref = FirebaseFirestore.instance
           .collection(_clientWalletsCollection)
-          .doc(clientId)
-          .set({
+          .doc(clientId.trim());
+      final snap = await ref.get();
+      if (snap.exists) return;
+      await ref.set({
         'balance': 0.0,
         'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      });
     } catch (e) {
       debugPrint('WalletService ensureClientWallet: $e');
     }

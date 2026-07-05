@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show FontFeature;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -23,6 +24,7 @@ import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/firestore_error_helper.dart';
+import '../../../../core/utils/firestore_payload_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
@@ -184,26 +186,48 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         throw Exception('Coordonnées de départ invalides');
       }
 
-      // Vérifier qu'il n'y a pas déjà une course active
+      // Vérifier qu'il n'y a pas déjà une course active (non bloquant si réseau instable)
       final clientId = draft.clientId;
       if (clientId != null && clientId.isNotEmpty) {
-        final active = await _firestoreService.getActiveClientBooking(clientId);
-        if (active != null && active.bookingId != null) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Vous avez déjà une course en cours.'),
-              backgroundColor: AppTheme.primaryOrange,
-            ),
-          );
-          context.go('/driver-selection/${active.bookingId}');
-          return;
+        try {
+          final active = await _firestoreService.getActiveClientBooking(clientId);
+          if (active != null && active.bookingId != null) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Vous avez déjà une course en cours.'),
+                backgroundColor: AppTheme.primaryOrange,
+              ),
+            );
+            context.go('/driver-selection/${active.bookingId}');
+            return;
+          }
+        } catch (e) {
+          debugPrint('getActiveClientBooking ignoré (publication): $e');
         }
       }
 
-      // Obtenir la position actuelle du client si nécessaire
+      // Réutiliser les données de l'étape confirmation — pas de re-fetch Google Maps
+      final normalizedPickup = FirestorePayloadHelper.normalizeLocationMap(
+        draft.pickupLocation,
+      );
+      final normalizedDestination = draft.destinationLocation != null
+          ? FirestorePayloadHelper.normalizeLocationMap(
+              draft.destinationLocation,
+            )
+          : null;
+
+      // Position client : draft d'abord, sinon pickup (évite GPS bloquant sur web)
       Map<String, dynamic>? clientLocationMap = draft.clientLocation;
       if (clientLocationMap == null || clientLocationMap.isEmpty) {
+        clientLocationMap = normalizedPickup;
+      } else {
+        clientLocationMap =
+            FirestorePayloadHelper.normalizeLocationMap(clientLocationMap);
+      }
+      if (!kIsWeb &&
+          (clientLocationMap.isEmpty ||
+              clientLocationMap['latitude'] == null)) {
         try {
           final pos = await LocationService.getCurrentPosition();
           if (pos != null) {
@@ -217,13 +241,17 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         } catch (_) {}
       }
 
-      // Créer le booking complet
+      final normalizedRoute = FirestorePayloadHelper.normalizeRouteCoordinates(
+        draft.routeCoordinates,
+      );
+
+      // Créer le booking complet à partir du draft confirmé
       final bookingToCreate = Booking(
         status: 'pending',
         pickupAddress: draft.pickupAddress,
-        pickupLocation: draft.pickupLocation,
+        pickupLocation: normalizedPickup,
         destinationAddress: draft.destinationAddress,
-        destinationLocation: draft.destinationLocation,
+        destinationLocation: normalizedDestination,
         stops: draft.stops,
         clientId: draft.clientId,
         clientName: draft.clientName,
@@ -241,7 +269,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         priceQuoteSnapshot: draft.priceQuoteSnapshot,
         estimatedDistance: draft.estimatedDistance,
         estimatedDuration: draft.estimatedDuration,
-        routeCoordinates: draft.routeCoordinates,
+        routeCoordinates: normalizedRoute,
         payerName: draft.payerName,
         payerPhone: draft.payerPhone,
         passengerName: draft.passengerName,
@@ -305,8 +333,13 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
       if (!mounted) return;
 
-      // URL canonique : évite perte d'état au refresh et garde-fous routeur.
-      context.go('/driver-selection/$_bookingId');
+      // Enchaîner directement la recherche chauffeur (sans rechargement de page)
+      await _afterBookingPublished(
+        bookingId: _bookingId!,
+        publishedBooking: bookingToCreate,
+        pickupLat: pickupLat,
+        pickupLng: pickupLng,
+      );
       return;
     } catch (e) {
       if (!mounted) return;
@@ -317,6 +350,66 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       });
       HapticFeedbackHelper.error();
     }
+  }
+
+  /// Après création Firestore : démarre le matching sans recharger la page
+  /// (évite un second appel Firestore immédiat qui échouait parfois sur le web).
+  Future<void> _afterBookingPublished({
+    required String bookingId,
+    required Booking publishedBooking,
+    required double pickupLat,
+    required double pickupLng,
+  }) async {
+    _bookingId = bookingId;
+    _loadedBooking = Booking(
+      bookingId: bookingId,
+      status: publishedBooking.status,
+      pickupAddress: publishedBooking.pickupAddress,
+      pickupLocation: publishedBooking.pickupLocation,
+      destinationAddress: publishedBooking.destinationAddress,
+      destinationLocation: publishedBooking.destinationLocation,
+      stops: publishedBooking.stops,
+      clientId: publishedBooking.clientId,
+      clientName: publishedBooking.clientName,
+      clientPhone: publishedBooking.clientPhone,
+      clientLocation: publishedBooking.clientLocation,
+      serviceType: publishedBooking.serviceType,
+      taxiCategory: publishedBooking.taxiCategory,
+      rideMode: publishedBooking.rideMode,
+      seatsRequested: publishedBooking.seatsRequested,
+      paymentMethod: publishedBooking.paymentMethod,
+      paymentTiming: publishedBooking.paymentTiming,
+      estimatedPrice: publishedBooking.estimatedPrice,
+      lockedPrice: publishedBooking.lockedPrice,
+      quotedPrice: publishedBooking.quotedPrice,
+      priceQuoteSnapshot: publishedBooking.priceQuoteSnapshot,
+      estimatedDistance: publishedBooking.estimatedDistance,
+      estimatedDuration: publishedBooking.estimatedDuration,
+      routeCoordinates: publishedBooking.routeCoordinates,
+      payerName: publishedBooking.payerName,
+      payerPhone: publishedBooking.payerPhone,
+      passengerName: publishedBooking.passengerName,
+      passengerPhone: publishedBooking.passengerPhone,
+      isPaidForSomeoneElse: publishedBooking.isPaidForSomeoneElse,
+      scheduledDateTime: publishedBooking.scheduledDateTime,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isPublished = true;
+      _isPublishing = false;
+      _isSearching = true;
+      _error = null;
+      _statusMessage = 'Recherche d\'un chauffeur près de vous…';
+    });
+
+    _startBookingStatusWatch(bookingId);
+    _startBatchMatching(
+      bookingId: bookingId,
+      pickupLat: pickupLat,
+      pickupLng: pickupLng,
+      existingBooking: _loadedBooking,
+    );
   }
 
   Future<void> _loadExistingBooking() async {
@@ -685,6 +778,19 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         '${pickup.latitude}_${pickup.longitude}_${destination.latitude}_${destination.longitude}';
     if (_routeCacheKey == cacheKey && _routePoints != null) return;
     _routeCacheKey = cacheKey;
+
+    // Réutiliser la polyline déjà calculée à l'étape confirmation
+    final stored = booking.routeCoordinates;
+    if (stored != null && stored.length >= 2) {
+      final points = stored
+          .where((p) => p.length >= 2)
+          .map((p) => LatLng(p[0], p[1]))
+          .toList();
+      if (points.length >= 2 && mounted) {
+        setState(() => _routePoints = points);
+        return;
+      }
+    }
 
     final route = await RouteService.calculateRoute(
       startLat: pickup.latitude,

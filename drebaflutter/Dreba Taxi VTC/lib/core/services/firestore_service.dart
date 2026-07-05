@@ -32,21 +32,36 @@ class FirestoreService {
   // S'assurer d'être authentifié avant toute opération Firestore
   Future<void> _ensureAuth() async {
     if (_auth.currentUser != null) return;
-    try {
-      await _auth.signInAnonymously();
-    } catch (e) {
-      debugPrint('⚠️ Échec Auth Anonyme FirestoreService: $e');
-      if (kIsWeb) {
-        throw Exception(
-          'Connexion Firebase impossible sur le web. Ajoutez dreba.vercel.app '
-          'dans Firebase Auth → domaines autorisés, puis rechargez la page.',
-        );
+
+    const maxAttempts = 3;
+    Object? lastError;
+
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await _auth.signInAnonymously();
+        if (_auth.currentUser != null) return;
+      } catch (e) {
+        lastError = e;
+        debugPrint('⚠️ Échec Auth Anonyme FirestoreService (tentative $attempt): $e');
+        if (attempt < maxAttempts) {
+          await Future<void>.delayed(Duration(milliseconds: 600 * attempt));
+          continue;
+        }
+        if (kIsWeb) {
+          throw Exception(
+            'Connexion Firebase impossible sur le web. Vérifiez votre internet, '
+            'ajoutez dreba.vercel.app dans Firebase Auth → domaines autorisés, '
+            'puis rechargez la page.',
+          );
+        }
+        rethrow;
       }
-      rethrow;
     }
+
     if (_auth.currentUser == null) {
       throw Exception(
-        'Authentification Firebase indisponible. Vérifiez la configuration Firebase de la version installée.',
+        lastError ??
+            'Authentification Firebase indisponible. Vérifiez la configuration Firebase de la version installée.',
       );
     }
   }
@@ -60,6 +75,92 @@ class FirestoreService {
   // Bookings — référence du type N°1-130125 (N° du jour + DDMMYY)
   Future<String> createBooking(Booking booking) async {
     await _ensureAuth();
+    if (kIsWeb) {
+      return _createBookingWeb(booking);
+    }
+    return _createBookingTransactional(booking);
+  }
+
+  Map<String, dynamic> _buildBookingCreatePayload(
+    Booking booking,
+    String referenceCode,
+  ) {
+    final raw = booking.toFirestore(isUpdate: false);
+    raw['referenceCode'] = referenceCode;
+    raw['rideMode'] = 'solo';
+    raw['seatsRequested'] = 1;
+    final est = raw['estimatedPrice'];
+    if (est != null && est is num && est.toDouble() > 0) {
+      raw['quotedPrice'] = est.toDouble();
+      raw['lockedPrice'] = est.toDouble();
+    }
+    return FirestorePayloadHelper.prepareBookingCreatePayload(raw);
+  }
+
+  /// Web : écriture directe sans `runTransaction` (évite TypeError interop JS).
+  Future<String> _createBookingWeb(Booking booking) async {
+    final now = DateTime.now();
+    final yyyy = now.year;
+    final mm = now.month;
+    final dd = now.day;
+    final dateKey =
+        '$yyyy${mm.toString().padLeft(2, '0')}${dd.toString().padLeft(2, '0')}';
+    final ddMmYy =
+        '${dd.toString().padLeft(2, '0')}${mm.toString().padLeft(2, '0')}${(yyyy % 100).toString().padLeft(2, '0')}';
+
+    final refCounter = _firestore.collection('bookingCounters').doc(dateKey);
+    final refBooking = _firestore.collection('bookings').doc();
+
+    const maxAttempts = 3;
+    Object? lastError;
+    StackTrace? lastStack;
+
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        var n = 1;
+        try {
+          final snap = await refCounter.get();
+          n = ((snap.data()?['count'] as num?)?.toInt() ?? 0) + 1;
+          await refCounter.set(
+            {
+              'count': n,
+              'updatedAt': Timestamp.now(),
+            },
+            SetOptions(merge: true),
+          );
+        } catch (e) {
+          debugPrint('createBooking web: compteur non mis à jour ($e), ref fallback');
+          n = (now.millisecondsSinceEpoch % 9000) + 1;
+        }
+
+        final referenceCode = 'N°$n-$ddMmYy';
+        final data = _buildBookingCreatePayload(booking, referenceCode);
+        await refBooking.set(data);
+        return refBooking.id;
+      } on FirebaseException catch (e, st) {
+        lastError = e;
+        lastStack = st;
+        final retryable =
+            attempt < maxAttempts && _isTransientFirestoreError(e);
+        debugPrint(
+          'createBooking web tentative $attempt/$maxAttempts échouée (${e.code}): ${e.message}',
+        );
+        if (!retryable) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 450 * attempt));
+      } catch (e, st) {
+        lastError = e;
+        lastStack = st;
+        rethrow;
+      }
+    }
+
+    Error.throwWithStackTrace(
+      lastError ?? Exception('Échec création réservation'),
+      lastStack ?? StackTrace.current,
+    );
+  }
+
+  Future<String> _createBookingTransactional(Booking booking) async {
     final now = DateTime.now();
     final yyyy = now.year;
     final mm = now.month;
@@ -87,16 +188,7 @@ class FirestoreService {
             'updatedAt': FirestorePayloadHelper.counterUpdatedAt(),
           });
           final referenceCode = 'N°$n-$ddMmYy';
-          final raw = booking.toFirestore(isUpdate: false);
-          raw['referenceCode'] = referenceCode;
-          raw['rideMode'] = 'solo';
-          raw['seatsRequested'] = 1;
-          final est = raw['estimatedPrice'];
-          if (est != null && est is num && est.toDouble() > 0) {
-            raw['quotedPrice'] = est.toDouble();
-            raw['lockedPrice'] = est.toDouble();
-          }
-          final data = FirestorePayloadHelper.prepareBookingCreatePayload(raw);
+          final data = _buildBookingCreatePayload(booking, referenceCode);
           tx.set(refBooking, data);
         });
         return refBooking.id;
@@ -138,8 +230,8 @@ class FirestoreService {
       String bookingId, Map<String, dynamic> data) async {
     await _ensureAuth();
     await _firestore.collection('bookings').doc(bookingId).update({
-      ...data,
-      'updatedAt': FieldValue.serverTimestamp(),
+      ...FirestorePayloadHelper.sanitizeForWrite(data),
+      'updatedAt': FirestorePayloadHelper.writeUpdatedAt(),
     });
   }
 

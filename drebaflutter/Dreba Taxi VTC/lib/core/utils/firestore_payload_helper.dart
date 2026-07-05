@@ -42,6 +42,9 @@ class FirestorePayloadHelper {
     return kIsWeb ? Timestamp.now() : FieldValue.serverTimestamp();
   }
 
+  /// Alias pour les mises à jour (`updateBooking`, etc.).
+  static Object writeUpdatedAt() => counterUpdatedAt();
+
   /// Normalise une map lat/lng en doubles JSON-safe.
   static Map<String, dynamic> normalizeLocationMap(Map<String, dynamic>? location) {
     if (location == null || location.isEmpty) return const {};

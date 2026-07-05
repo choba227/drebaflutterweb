@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/services/firestore_service.dart';
@@ -21,7 +20,6 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/recharge_receipt_widget.dart';
-import '../../../../core/widgets/skeleton_loading.dart';
 
 const String _kDrebaWhatsAppNumber = '+22787776776';
 
@@ -507,43 +505,48 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
     return true;
   }
 
-  String _rechargeStatusLabel(String status) {
-    switch (status.toLowerCase()) {
-      case 'approved':
-        return 'Approuvée';
-      case 'rejected':
-        return 'Rejetée';
-      case 'revoked':
-        return 'Révoquée';
-      case 'pending':
-      default:
-        return 'En attente';
-    }
-  }
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final surfaceColor = isDark ? AppTheme.darkScaffold : Colors.white;
 
-  Color _rechargeStatusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'approved':
-        return AppTheme.successGreen;
-      case 'rejected':
-        return AppTheme.errorRed;
-      case 'revoked':
-        return AppTheme.primaryBlack;
-      case 'pending':
-      default:
-        return AppTheme.accentGold;
-    }
+    return Scaffold(
+      resizeToAvoidBottomInset: true,
+      backgroundColor: surfaceColor,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildHeader(),
+            if (widget.bannerReason == 'commission')
+              _buildCommissionRechargeBanner(),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(
+                    ResponsiveHelper.horizontalPadding(context)),
+                child: RepaintBoundary(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 16),
+                      _buildBalanceCard(),
+                      const SizedBox(height: 20),
+                      _buildOption3Receipt(),
+                      const SizedBox(height: 16),
+                      _buildOption2Code(),
+                      const SizedBox(height: 16),
+                      _buildOption1WhatsApp(),
+                      const SizedBox(height: 24),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
-
-  String _formatDateTime(DateTime? dt) {
-    if (dt == null) return '—';
-    try {
-      return DateFormat('dd/MM/yyyy HH:mm', 'fr').format(dt);
-    } catch (_) {
-      return DateFormat('dd/MM/yyyy HH:mm').format(dt);
-    }
-  }
-
   Widget _buildCommissionRechargeBanner() {
     final shortfall = widget.shortfallAmount?.round() ?? 0;
     final required = widget.requiredCommission?.round();
@@ -575,72 +578,6 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor = isDark ? AppTheme.darkScaffold : Colors.white;
-    final onSurface = theme.colorScheme.onSurface;
-
-    return Scaffold(
-      resizeToAvoidBottomInset: true,
-      backgroundColor: surfaceColor,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(),
-            if (widget.bannerReason == 'commission')
-              _buildCommissionRechargeBanner(),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(
-                    ResponsiveHelper.horizontalPadding(context)),
-                child: RepaintBoundary(
-                  child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 20),
-                    _buildBalanceCard(),
-                    const SizedBox(height: 28),
-                    Text(
-                      'Moyens de recharge',
-                      style: GoogleFonts.poppins(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildInstructions(),
-                    const SizedBox(height: 24),
-                    _buildOption3Receipt(),
-                    const SizedBox(height: 28),
-                    _buildOption2Code(),
-                    const SizedBox(height: 24),
-                    _buildOption1WhatsApp(),
-                    const SizedBox(height: 28),
-                    Text(
-                      'Statut des recharges par reçu',
-                      style: GoogleFonts.poppins(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildReceiptStatusList(),
-                    const SizedBox(height: 32),
-                  ],
-                ),
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -770,73 +707,6 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
     );
   }
 
-  Widget _buildInstructions() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : AppTheme.grey50;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildInstructionStep(
-              '1',
-              'Envoyez votre reçu (photo ou PDF) NITA/AMANA — lecture automatique par OCR.'),
-          const SizedBox(height: 12),
-          _buildInstructionStep(
-              '2',
-              'Saisie du code Dréba généré par l\'administration (montant inclus dans le code).'),
-          const SizedBox(height: 12),
-          _buildInstructionStep(
-              '3',
-              'Demande par WhatsApp : choisissez le montant et envoyez un message.'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInstructionStep(String number, String text) {
-    final theme = Theme.of(context);
-    final onSurface = theme.colorScheme.onSurface;
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 24,
-          height: 24,
-          decoration: const BoxDecoration(
-            color: AppTheme.accentGold,
-            shape: BoxShape.circle,
-          ),
-          child: Center(
-            child: Text(
-              number,
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            text,
-            style: GoogleFonts.poppins(
-                fontSize: 14, color: onSurface),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildAmountSelector() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -861,7 +731,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
                 _selectedAmount = isSelected ? null : amount;
               }),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
                   color: isSelected ? AppTheme.accentGold : cardBg,
                   borderRadius: BorderRadius.circular(12),
@@ -891,7 +761,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
                 keyboardType: TextInputType.number,
                 style: GoogleFonts.poppins(color: onSurface),
                 decoration: InputDecoration(
-                  hintText: 'Montant personnalisé (500 - 500 000 FCFA)',
+                  hintText: 'Autre montant (500 - 500 000)',
                   hintStyle: GoogleFonts.poppins(
                     fontSize: 14,
                     color: hintColor,
@@ -941,11 +811,10 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
     final isDark = theme.brightness == Brightness.dark;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
     final onSurface = theme.colorScheme.onSurface;
-    final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(12),
@@ -954,45 +823,17 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppTheme.accentGold.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.chat_rounded,
-                    color: AppTheme.accentGold, size: 24),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                '3. Demande par WhatsApp',
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: onSurface,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           Text(
-            'Choisissez le montant souhaité puis envoyez un message WhatsApp à Dréba. L\'équipe vous enverra un code de recharge.',
-            style: GoogleFonts.poppins(fontSize: 14, color: secondaryColor),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Montant de recharge',
+            '3. WhatsApp',
             style: GoogleFonts.poppins(
-              fontSize: 15,
+              fontSize: 16,
               fontWeight: FontWeight.w600,
               color: onSurface,
             ),
           ),
           const SizedBox(height: 12),
           _buildAmountSelector(),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
@@ -1018,12 +859,11 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
     final isDark = theme.brightness == Brightness.dark;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
     final onSurface = theme.colorScheme.onSurface;
-    final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
     final fillColor = isDark ? AppTheme.darkSurfaceContainer : AppTheme.grey50;
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(12),
@@ -1032,32 +872,13 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: onSurface.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.pin_rounded,
-                    color: onSurface, size: 24),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                '2. Code Dréba',
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: onSurface,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           Text(
-            'Entrez le code Dréba reçu de l\'administration. Le montant est déjà inclus dans le code.',
-            style: GoogleFonts.poppins(fontSize: 14, color: secondaryColor),
+            '2. Code Dréba',
+            style: GoogleFonts.poppins(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: onSurface,
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -1096,7 +917,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
                       ),
                     )
                   : Text(
-                      'Recharger avec le code',
+                      'Recharger',
                       style: GoogleFonts.poppins(
                           fontSize: 16, fontWeight: FontWeight.w600),
                     ),
@@ -1114,11 +935,10 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
 
     final hasFile = _receiptFile != null;
-    final fileLabel = _receiptFileName ?? 'Aucun reçu sélectionné';
-    final fileTypeLabel = _receiptType == 'pdf' ? 'PDF' : 'Photo';
+    final fileLabel = _receiptFileName ?? '';
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(12),
@@ -1127,32 +947,13 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppTheme.accentGold.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.upload_file,
-                    color: AppTheme.accentGold, size: 24),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                '1. Envoyer un reçu',
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           Text(
-            'Ajoutez votre reçu NITA/AMANA (photo ou PDF). Le montant est lu automatiquement.',
-            style: GoogleFonts.poppins(fontSize: 14, color: isDark ? AppTheme.darkTextSecondary : AppTheme.grey600),
+            '1. Reçu NITA/AMANA',
+            style: GoogleFonts.poppins(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: theme.colorScheme.onSurface,
+            ),
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
@@ -1201,35 +1002,38 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isDark ? AppTheme.darkSurfaceContainer : AppTheme.grey50,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: borderColor),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  _receiptType == 'pdf'
-                      ? Icons.picture_as_pdf_outlined
-                      : Icons.image_outlined,
-                  size: 18,
-                  color: isDark ? AppTheme.darkTextSecondary : AppTheme.grey600,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    hasFile ? '$fileLabel ($fileTypeLabel)' : fileLabel,
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      color: isDark ? AppTheme.darkTextSecondary : AppTheme.grey700,
-                    ),
-                    overflow: TextOverflow.ellipsis,
+          if (hasFile) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: isDark ? AppTheme.darkSurfaceContainer : AppTheme.grey50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: borderColor),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _receiptType == 'pdf'
+                        ? Icons.picture_as_pdf_outlined
+                        : Icons.image_outlined,
+                    size: 18,
+                    color:
+                        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600,
                   ),
-                ),
-                if (hasFile)
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      fileLabel,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        color: isDark
+                            ? AppTheme.darkTextSecondary
+                            : AppTheme.grey700,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                   IconButton(
                     onPressed: () => setState(() {
                       _receiptFile = null;
@@ -1237,11 +1041,13 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
                       _receiptType = 'image';
                     }),
                     icon: const Icon(Icons.close, size: 18),
-                    color: isDark ? AppTheme.darkTextTertiary : AppTheme.grey500,
+                    color:
+                        isDark ? AppTheme.darkTextTertiary : AppTheme.grey500,
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
@@ -1273,105 +1079,6 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildReceiptStatusList() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
-    final tertiaryColor = isDark ? AppTheme.darkTextTertiary : AppTheme.grey500;
-    final driverId = _driverId;
-    if (driverId == null) {
-      return Text(
-        'Session introuvable',
-        style: GoogleFonts.poppins(color: tertiaryColor),
-      );
-    }
-    return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: _firestore.watchDriverRechargeRequests(driverId),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SkeletonListLoading(itemCount: 3);
-        }
-        if (snapshot.hasError) {
-          return Text(
-            'Erreur: ${snapshot.error}',
-            style: GoogleFonts.poppins(color: AppTheme.errorRed),
-          );
-        }
-        final items = snapshot.data ?? [];
-        if (items.isEmpty) {
-          return Text(
-            'Aucune recharge par reçu pour le moment.',
-            style: GoogleFonts.poppins(color: tertiaryColor),
-          );
-        }
-        return Column(
-          children: items.map((item) {
-            final status = (item['status'] ?? 'pending').toString();
-            final statusColor = _rechargeStatusColor(status);
-            final method = (item['method'] ?? '').toString().toUpperCase();
-            final amount = (item['amount'] as num?)?.toDouble() ?? 0.0;
-            final createdAt = item['createdAt'] as DateTime?;
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: borderColor),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: statusColor.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      _rechargeStatusLabel(status),
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: statusColor,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$method • ${amount.toStringAsFixed(0)} FCFA',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w600,
-                            color: theme.colorScheme.onSurface,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          createdAt != null
-                              ? _formatDateTime(createdAt)
-                              : '—',
-                          style: GoogleFonts.poppins(
-                            fontSize: 11,
-                            color: tertiaryColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }).toList(),
-        );
-      },
     );
   }
 }

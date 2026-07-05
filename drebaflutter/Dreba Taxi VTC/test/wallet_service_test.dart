@@ -24,8 +24,9 @@ void main() {
       expect(WalletService.debtLimitFCFA, greaterThan(0));
     });
 
-    test('minBalanceToOperateFCFA vaut 2000', () {
+    test('minBalanceToOperateFCFA vaut 2000 par défaut', () {
       expect(WalletService.minBalanceToOperateFCFA, 2000.0);
+      expect(WalletService.defaultMinBalanceToOperateFCFA, 2000.0);
     });
 
     test('canOperateWithBalance exige 2000 FCFA minimum', () {

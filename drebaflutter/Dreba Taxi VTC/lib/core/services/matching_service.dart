@@ -5,6 +5,9 @@ import '../models/driver_model.dart';
 import 'firestore_service.dart';
 import 'driver_scoring_service.dart';
 import 'client_scoring_service.dart';
+import 'wallet_service.dart';
+import 'growth_config_service.dart';
+import 'matching_metrics_service.dart';
 
 /// Modèle pour représenter un match chauffeur-demande
 class DriverMatch {
@@ -124,8 +127,17 @@ class MatchingService {
             clientScore: clientScore,
           );
 
-          // Score final = moyenne pondérée entre compatibilité et score global
-          final matchScore = (compatibilityScore * 0.7) + (driverScore * 0.3);
+          // Score final : compatibilité + score chauffeur + solde wallet
+          final balance = await WalletService.getDriverBalance(driver.driverId);
+          final minBal = GrowthConfigService.config.driverMinBalanceFcfa;
+          final walletScore = balance >= minBal * 1.5
+              ? 1.0
+              : balance >= minBal
+                  ? 0.75
+                  : (balance / minBal).clamp(0.0, 0.4);
+          final matchScore = (compatibilityScore * 0.55) +
+              (driverScore * 0.25) +
+              (walletScore * 0.20);
 
           matches.add(DriverMatch(
             driverId: driver.driverId,
@@ -251,6 +263,7 @@ class MatchingService {
 
       // Notifier explicitement les chauffeurs ciblés (push via Cloud Functions).
       var notified = 0;
+      final notifiedIds = <String>[];
       for (final match in topDrivers) {
         try {
           await _firestoreService.addDriverNotification(
@@ -261,9 +274,17 @@ class MatchingService {
             type: 'new_booking',
           );
           notified++;
+          notifiedIds.add(match.driverId);
         } catch (e) {
           debugPrint('Notification chauffeur ${match.driverId}: $e');
         }
+      }
+
+      if (notifiedIds.isNotEmpty) {
+        await MatchingMetricsService.recordOffersSent(
+          bookingId: bookingId,
+          driverIds: notifiedIds,
+        );
       }
 
       return notified > 0 ? notified : topDrivers.length;

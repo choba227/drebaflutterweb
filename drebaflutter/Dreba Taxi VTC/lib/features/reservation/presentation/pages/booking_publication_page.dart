@@ -423,7 +423,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       pickupLat: pickupLat,
       pickupLng: pickupLng,
       initialRadiusKm: 5.0,
-      timeoutSeconds: 30,
+      timeoutSeconds: BatchMatchingService.defaultTimeoutSeconds,
       maxDriversPerBatch: 10,
     )
         .listen(

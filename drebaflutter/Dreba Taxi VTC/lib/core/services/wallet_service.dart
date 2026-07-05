@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import 'growth_config_service.dart';
+
 import '../models/booking_model.dart';
 import '../models/client_wallet_snapshot.dart';
 import 'client_outstanding_service.dart';
@@ -13,7 +15,10 @@ class WalletService {
   static const String _transactionsCollection = 'transactions';
 
   /// Solde minimum pour passer en ligne et recevoir des demandes de course (chauffeur).
-  static const double minBalanceToOperateFCFA = 2000.0;
+  static const double defaultMinBalanceToOperateFCFA = 2000.0;
+
+  static double get minBalanceToOperateFCFA =>
+      GrowthConfigService.config.driverMinBalanceFcfa;
 
   /// Conservé pour compatibilité chauffeur : solde très négatif (legacy).
   static const double debtLimitFCFA = 2000.0;
@@ -250,26 +255,22 @@ class WalletService {
     required DateTime? acceptedAt,
     required String? rideStatus,
   }) {
-    // Pas de pénalité si pas encore acceptée
+    final cfg = GrowthConfigService.config;
     if (acceptedAt == null) {
       return 0.0;
     }
 
-    // Pénalité de 300 FCFA si le chauffeur est arrivé
     if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
-      return 300.0;
+      return cfg.clientArrivedCancelPenaltyFcfa;
     }
 
-    // Calculer le temps écoulé depuis l'acceptation
-    final now = DateTime.now();
-    final minutesSinceAcceptance = now.difference(acceptedAt).inMinutes;
-
-    // Pénalité de 100 FCFA si annulation après acceptation (< 5 min ou >= 5 min)
-    if (minutesSinceAcceptance >= 0) {
-      return 100.0;
+    final minutesSinceAcceptance =
+        DateTime.now().difference(acceptedAt).inMinutes;
+    if (minutesSinceAcceptance < cfg.clientFreeCancelMinutes) {
+      return 0.0;
     }
 
-    return 0.0;
+    return cfg.clientCancelPenaltyFcfa;
   }
 
   /// Rembourse le prépaiement portefeuille si la course est annulée avant exécution.

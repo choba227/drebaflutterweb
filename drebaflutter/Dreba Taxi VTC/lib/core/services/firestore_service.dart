@@ -21,6 +21,7 @@ import 'driver_account_guard_service.dart';
 import '../utils/locked_price_helper.dart';
 import '../utils/booking_route_guard.dart';
 import 'driver_penalty_service.dart';
+import 'matching_metrics_service.dart';
 import 'account_identity_service.dart';
 
 class FirestoreService {
@@ -738,6 +739,10 @@ class FirestoreService {
     }
 
     // Commission prélevée à l'acceptation (crédit chauffeur)
+    await MatchingMetricsService.recordAccepted(
+      driverId: driverId,
+      bookingId: bookingId,
+    );
   }
 
   Future<void> rejectBooking({
@@ -760,6 +765,10 @@ class FirestoreService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
     }
+    await MatchingMetricsService.recordRejected(
+      driverId: driverId,
+      bookingId: bookingId,
+    );
   }
 
   /// Met à jour le statut détaillé de la course (driver_approaching, arrived, departed, en_route, arrived_destination).

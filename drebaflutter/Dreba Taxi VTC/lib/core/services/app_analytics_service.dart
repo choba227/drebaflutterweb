@@ -132,4 +132,15 @@ class AppAnalyticsService {
   static Future<void> setUserRole(String role) async {
     await _analytics.setUserProperty(name: 'user_role', value: role);
   }
+
+  static Future<void> setUserProperty(String name, String value) async {
+    await _analytics.setUserProperty(name: name, value: value);
+  }
+
+  static Future<void> logEvent({
+    required String name,
+    Map<String, Object>? parameters,
+  }) async {
+    await _analytics.logEvent(name: name, parameters: parameters);
+  }
 }

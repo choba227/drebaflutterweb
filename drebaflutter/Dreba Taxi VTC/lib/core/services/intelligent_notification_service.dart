@@ -12,7 +12,7 @@ class IntelligentNotificationService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final DriverPreferencesService _preferencesService = DriverPreferencesService();
   final FirestoreService _firestoreService = FirestoreService();
-  static const double _kMinBalanceToReceiveRequests =
+  static double get _kMinBalanceToReceiveRequests =>
       WalletService.minBalanceToOperateFCFA;
 
   /// Vérifie si un chauffeur doit recevoir une notification pour une demande

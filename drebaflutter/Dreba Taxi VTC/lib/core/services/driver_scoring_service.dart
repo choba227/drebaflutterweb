@@ -46,6 +46,15 @@ class DriverScoringService {
   /// Récupère les statistiques d'un chauffeur
   Future<Map<String, dynamic>> getDriverStats(String driverId) async {
     try {
+      final driverDoc = await _firestore.collection('drivers').doc(driverId).get();
+      final driverData = driverDoc.data() ?? <String, dynamic>{};
+      final offersReceived =
+          (driverData['matchingOffersReceived'] as num?)?.toInt() ?? 0;
+      final offersAccepted =
+          (driverData['matchingOffersAccepted'] as num?)?.toInt() ?? 0;
+      final offersRejected =
+          (driverData['matchingOffersRejected'] as num?)?.toInt() ?? 0;
+
       // Récupérer toutes les courses complétées du chauffeur
       final completedBookings = await _firestore
           .collection('bookings')
@@ -63,15 +72,18 @@ class DriverScoringService {
           .get();
 
       final totalAccepted = acceptedBookings.docs.length;
-      
-      // Récupérer toutes les demandes envoyées au chauffeur (via notifications ou historique)
-      // Pour simplifier, on utilise le nombre de courses acceptées comme base
-      // Dans un système complet, on devrait tracker les notifications envoyées
-      final totalRequests = totalAccepted; // Approximation
-      
-      // Calculer le taux d'acceptation
-      final acceptanceRate = totalRequests > 0 
-          ? (totalAccepted / totalRequests).clamp(0.0, 1.0)
+
+      // Taux d'acceptation basé sur offres reçues (matching) si disponible
+      final totalRequests = offersReceived > 0
+          ? offersReceived
+          : (offersAccepted + offersRejected > 0
+              ? offersAccepted + offersRejected
+              : totalAccepted);
+      final acceptanceRate = totalRequests > 0
+          ? (offersReceived > 0
+                  ? offersAccepted / offersReceived
+                  : totalAccepted / totalRequests)
+              .clamp(0.0, 1.0)
           : 0.0;
       
       // Calculer la note moyenne (si disponible dans les bookings)
@@ -119,6 +131,8 @@ class DriverScoringService {
         'punctualityRate': punctualityRate,
         'totalAccepted': totalAccepted,
         'totalRequests': totalRequests,
+        'offersReceived': offersReceived,
+        'offersRejected': offersRejected,
       };
     } catch (e) {
       debugPrint('Erreur récupération stats chauffeur: $e');

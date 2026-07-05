@@ -45,6 +45,8 @@ import '../../features/client/presentation/pages/client_recharge_page.dart';
 import '../../features/client/presentation/pages/client_wallet_flux_page.dart';
 import '../../features/client/presentation/pages/ride_track_page.dart';
 import '../../features/client/presentation/pages/client_referral_page.dart';
+import '../../features/admin/presentation/pages/admin_dashboard_page.dart';
+import '../../features/driver/presentation/pages/driver_training_page.dart';
 import '../../features/driver/presentation/pages/driver_settings_page.dart';
 import '../../features/driver/presentation/pages/driver_recharge_page.dart';
 import '../../features/driver/presentation/pages/driver_active_ride_page.dart';
@@ -756,6 +758,18 @@ class AppRouter {
         name: 'client-referral',
         pageBuilder: (context, state) =>
             AppRouter._pageWithTransition(state, const ClientReferralPage()),
+      ),
+      GoRoute(
+        path: '/admin-dashboard',
+        name: 'admin-dashboard',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const AdminDashboardPage()),
+      ),
+      GoRoute(
+        path: '/driver-training',
+        name: 'driver-training',
+        pageBuilder: (context, state) =>
+            AppRouter._pageWithTransition(state, const DriverTrainingPage()),
       ),
       GoRoute(
         path: '/driver-settings',

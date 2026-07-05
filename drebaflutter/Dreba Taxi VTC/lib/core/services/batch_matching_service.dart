@@ -11,6 +11,9 @@ import 'pricing_service.dart';
 
 /// Service pour gérer le batch matching avec timeout et élargissement automatique
 class BatchMatchingService {
+  static const int defaultTimeoutSeconds = 90;
+  static const double defaultInitialRadiusKm = 5.0;
+
   final MatchingService _matchingService = MatchingService();
   final FirestoreService _firestoreService = FirestoreService();
   final IntelligentNotificationService _intelligentNotificationService = IntelligentNotificationService();
@@ -22,8 +25,8 @@ class BatchMatchingService {
     required Booking booking,
     required double pickupLat,
     required double pickupLng,
-    double initialRadiusKm = 5.0,
-    int timeoutSeconds = 30,
+    double initialRadiusKm = defaultInitialRadiusKm,
+    int timeoutSeconds = defaultTimeoutSeconds,
     int maxDriversPerBatch = 10,
   }) async* {
     double currentRadius = initialRadiusKm;
@@ -34,6 +37,21 @@ class BatchMatchingService {
 
     while (attempt <= maxAttempts) {
       debugPrint('Batch matching - Tentative $attempt, rayon: ${currentRadius}km');
+
+      // Rayon initial adaptatif selon la densité chauffeurs
+      if (attempt == 1) {
+        final density = await _calculateSurgePricing(
+          pickupLat: pickupLat,
+          pickupLng: pickupLng,
+          radiusKm: currentRadius,
+          serviceType: booking.serviceType,
+        );
+        if (density >= 1.4) {
+          currentRadius = (currentRadius * 0.8).clamp(3.0, 8.0);
+        } else if (density <= 1.0) {
+          currentRadius = (currentRadius * 1.2).clamp(5.0, 12.0);
+        }
+      }
 
       final existingBookingId = booking.bookingId;
       if (existingBookingId != null && existingBookingId.isNotEmpty) {

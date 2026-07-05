@@ -11,6 +11,7 @@ import 'core/routing/app_router.dart';
 import 'l10n/app_localizations.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/notification_service.dart';
+import 'core/services/growth_config_service.dart';
 import 'core/services/deep_link_service.dart';
 import 'core/services/error_reporting_service.dart';
 import 'core/providers/theme_provider.dart';
@@ -100,6 +101,7 @@ Future<void> _runApp() async {
   // Initialize services
   try {
     await ErrorReportingService.initialize();
+    await GrowthConfigService.initialize();
     await NotificationService.initialize(requestPermission: false);
     await DeepLinkService.initialize();
   } catch (e) {

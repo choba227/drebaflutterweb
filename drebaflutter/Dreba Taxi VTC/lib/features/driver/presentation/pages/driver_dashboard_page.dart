@@ -25,7 +25,10 @@ import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/driver_settings_service.dart';
+import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/notification_service.dart';
+import '../../../../core/services/driver_scoring_service.dart';
+import '../../../../core/services/favorite_driver_notification_service.dart';
 import '../../../../core/utils/booking_estimate_helper.dart';
 import '../../../../core/utils/driver_booking_earnings_helper.dart';
 import '../../../../core/utils/distance_format_helper.dart';
@@ -521,8 +524,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     }
   }
 
-  static const double _kMinCreditToOperate =
-      WalletService.minBalanceToOperateFCFA;
+  static double get _kMinCreditToOperate => WalletService.minBalanceToOperateFCFA;
   static const double _kDebtLimitFCFA = WalletService.debtLimitFCFA;
 
   double _requiredCommissionForBooking(Booking booking) {
@@ -646,6 +648,16 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
       // Mettre à jour le statut en ligne AVANT de mettre à jour la position
       await _firestore.updateDriverOnlineStatus(driverId, true);
+
+      final driverName = await SessionService.getDriverName();
+      unawaited(
+        FavoriteDriverNotificationService.notifyClientsDriverWentOnline(
+          driverId: driverId,
+          driverName: (driverName != null && driverName.trim().isNotEmpty)
+              ? driverName.trim()
+              : 'Votre chauffeur',
+        ),
+      );
 
       if (mounted) {
         setState(() {
@@ -1264,11 +1276,113 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     );
   }
 
+  Widget _buildDriverPerformanceCard() {
+    if (_driverId == null) return const SizedBox.shrink();
+    final scoring = DriverScoringService();
+    return FutureBuilder<Map<String, dynamic>>(
+      future: scoring.getDriverStats(_driverId!),
+      builder: (context, snap) {
+        final stats = snap.data ?? {};
+        final acceptance =
+            ((stats['acceptanceRate'] as num?)?.toDouble() ?? 0) * 100;
+        final rating = (stats['rating'] as num?)?.toDouble() ?? 0;
+        final completed = (stats['completedRides'] as num?)?.toInt() ?? 0;
+        final punctuality =
+            ((stats['punctualityRate'] as num?)?.toDouble() ?? 0) * 100;
+        return Container(
+          padding: ResponsiveHelper.cardPadding(context),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.grey200),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Performance',
+                style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _perfStat(
+                      'Acceptation',
+                      '${acceptance.toStringAsFixed(0)} %',
+                      Icons.thumb_up_alt_outlined,
+                    ),
+                  ),
+                  Expanded(
+                    child: _perfStat(
+                      'Note',
+                      rating > 0 ? rating.toStringAsFixed(1) : '—',
+                      Icons.star_outline,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _perfStat(
+                      'Courses',
+                      '$completed',
+                      Icons.check_circle_outline,
+                    ),
+                  ),
+                  Expanded(
+                    child: _perfStat(
+                      'Ponctualité',
+                      '${punctuality.toStringAsFixed(0)} %',
+                      Icons.schedule,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _perfStat(String label, String value, IconData icon) {
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: AppTheme.accentGold),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: GoogleFonts.poppins(fontSize: 11, color: AppTheme.grey600),
+            ),
+            Text(
+              value,
+              style: GoogleFonts.poppins(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildHomeTab() {
     return ListView(
       padding: ResponsiveHelper.containerPadding(context),
       children: [
         _buildNetRevenueCard(),
+        const SizedBox(height: 16),
+        _buildDriverPerformanceCard(),
         const SizedBox(height: 16),
         StreamBuilder<double>(
           key: ValueKey('driver_balance_online_$_driverId'),

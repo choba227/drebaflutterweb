@@ -30,6 +30,13 @@ import '../widgets/booking_search_experience.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/widgets/ride_timeline_stepper.dart';
 
+double? _locationCoord(dynamic value) {
+  if (value == null) return null;
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value);
+  return null;
+}
+
 /// Page élégante pour la publication de la demande avec batch matching intelligent.
 /// Sert aussi de page d'attente (salle d'attente) quand on ouvre avec un [existingBookingId].
 /// Intègre toutes les améliorations : scoring, batch matching, matching intelligent, surge pricing
@@ -167,10 +174,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         throw Exception('Adresse de départ invalide');
       }
 
-      final pickupLat = (pickupLoc['lat'] ?? pickupLoc['latitude']) as num?;
-      final pickupLng = (pickupLoc['lng'] ??
+      final pickupLat =
+          _locationCoord(pickupLoc['lat'] ?? pickupLoc['latitude']);
+      final pickupLng = _locationCoord(pickupLoc['lng'] ??
           pickupLoc['longitude'] ??
-          pickupLoc['lon']) as num?;
+          pickupLoc['lon']);
 
       if (pickupLat == null || pickupLng == null) {
         throw Exception('Coordonnées de départ invalides');
@@ -343,10 +351,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     _loadedBooking = booking;
     _startBookingStatusWatch(_bookingId!);
     final pickupLoc = booking.pickupLocation;
-    final pickupLat = (pickupLoc['lat'] ?? pickupLoc['latitude']) as num?;
-    final pickupLng = (pickupLoc['lng'] ??
+    final pickupLat =
+        _locationCoord(pickupLoc['lat'] ?? pickupLoc['latitude']);
+    final pickupLng = _locationCoord(pickupLoc['lng'] ??
         pickupLoc['longitude'] ??
-        pickupLoc['lon']) as num?;
+        pickupLoc['lon']);
     if (pickupLat == null || pickupLng == null) {
       setState(() {
         _error = 'Coordonnées de départ invalides';

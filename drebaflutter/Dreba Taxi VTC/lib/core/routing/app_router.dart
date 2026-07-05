@@ -571,9 +571,15 @@ class AppRouter {
         path: '/driver-selection',
         name: 'driver-selection-draft',
         pageBuilder: (context, state) {
-          final booking = state.extra as Booking;
+          final extra = state.extra;
+          if (extra is! Booking) {
+            return AppRouter._pageWithTransition(
+              state,
+              const ReservationUberFlowPage(),
+            );
+          }
           return AppRouter._pageWithTransition(
-              state, BookingPublicationPage(draftBooking: booking));
+              state, BookingPublicationPage(draftBooking: extra));
         },
       ),
       GoRoute(

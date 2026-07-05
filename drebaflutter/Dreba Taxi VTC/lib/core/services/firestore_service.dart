@@ -1823,7 +1823,15 @@ class FirestoreService {
         .where('status', whereIn: _activeClientStatuses)
         .limit(20)
         .get();
-    return snapshot.docs.map(Booking.fromFirestore).toList();
+    final bookings = <Booking>[];
+    for (final doc in snapshot.docs) {
+      try {
+        bookings.add(Booking.fromFirestore(doc));
+      } catch (e, st) {
+        debugPrint('Booking actif ignoré (${doc.id}): $e\n$st');
+      }
+    }
+    return bookings;
   }
 
   /// Courses actives payées pour un proche (payeur = [payerPhoneE164]).

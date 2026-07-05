@@ -13,6 +13,7 @@ import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/providers/theme_provider.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/settings_preferences_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
@@ -360,6 +361,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       // Vérifier si c'est un client ou un chauffeur
                       final clientPhone =
                           await SessionService.getClientPhoneE164();
+                      await FirebaseAuthService().signOut();
                       if (clientPhone != null) {
                         await SessionService.clearClientSession();
                       } else {

@@ -16,6 +16,7 @@ import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/models/client_wallet_snapshot.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/utils/firestore_stream_cache.dart';
@@ -153,7 +154,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     if (!mounted) return;
     FocusManager.instance.primaryFocus?.unfocus();
     _initialLoad();
-    setState(() => _reservationFlowResetKey++);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) FocusManager.instance.primaryFocus?.unfocus();
     });
@@ -169,6 +169,16 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     final resolvedClientId = explicitClientId ??
         (phone8 != null && phone8.isNotEmpty ? phone8 : null);
     if (!mounted) return;
+    final sessionChanged =
+        phone != _clientPhoneE164 || resolvedClientId != _clientId;
+    if (sessionChanged) {
+      _cachedBookings = null;
+      _streamsPhoneKey = null;
+      _streamsClientIdKey = null;
+      _streamsWalletKey = null;
+      _bookingsStream = null;
+      _walletSnapshotStream = null;
+    }
     setState(() {
       _clientPhoneE164 = phone;
       _clientId = resolvedClientId;
@@ -325,7 +335,14 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   Future<void> _logout() async {
+    await FirebaseAuthService().signOut();
     await SessionService.clearClientSession();
+    _cachedBookings = null;
+    _streamsPhoneKey = null;
+    _streamsClientIdKey = null;
+    _streamsWalletKey = null;
+    _bookingsStream = null;
+    _walletSnapshotStream = null;
     notifySessionChanged();
     if (!mounted) return;
     // Rediriger vers Welcome page pour repartir depuis le début
@@ -474,8 +491,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                                 if (!snapshot.hasData &&
                                     snapshot.connectionState ==
                                         ConnectionState.waiting) {
-                                  return const SkeletonListLoading(
-                                      itemCount: 4);
+                                  if (_cachedBookings != null) {
+                                    return _buildTabsContent(_cachedBookings!);
+                                  }
+                                  // Garder l'accueil (carte) visible pendant la reconnexion Firestore.
+                                  return _buildTabsContent(const []);
                                 }
                                 // En reconnexion / refresh : garder le contenu en cache au lieu d'afficher le spinner (évite "retour accueil")
                                 if (snapshot.connectionState ==
@@ -545,7 +565,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   onFavoritesPressed: () => context.push('/favorites'),
                 ),
               ),
-              if (_tabController.index == 1) _buildWalletTab() else const SizedBox.shrink(),
+              _buildWalletTab(),
               _buildBookingsTab(bookings),
               _buildSettingsTab(),
             ],

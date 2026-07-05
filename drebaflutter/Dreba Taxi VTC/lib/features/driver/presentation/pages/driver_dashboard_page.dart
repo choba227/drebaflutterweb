@@ -20,6 +20,7 @@ import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/driver_settings_service.dart';
@@ -511,6 +512,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       ),
     );
     if (shouldLogout == true) {
+      await FirebaseAuthService().signOut();
       await SessionService.clearDriverSession();
       notifySessionChanged();
       if (!mounted) return;
@@ -3063,7 +3065,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final isLoading = fundsSnap.connectionState == ConnectionState.waiting &&
             !fundsSnap.hasData;
         final isNegative = funds.balance < 0;
-        final isDark = Theme.of(context).brightness == Brightness.dark;
 
         return ListView(
           padding: ResponsiveHelper.containerPadding(context),
@@ -3078,114 +3079,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             ),
             const SizedBox(height: 12),
             Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: isNegative
-                    ? LinearGradient(
-                        colors: [
-                          AppTheme.errorRed,
-                          AppTheme.errorRed.withOpacity(0.85),
-                        ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                      )
-                    : null,
-                color: isNegative
-                    ? null
-                    : (isDark ? AppTheme.darkSurfaceContainer : Colors.white),
-                border: isNegative
-                    ? null
-                    : Border.all(
-                        color: isDark
-                            ? AppTheme.darkBorder
-                            : AppTheme.primaryBlack.withValues(alpha: 0.12),
-                        width: 1.5,
-                ),
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: isNegative || isDark
-                    ? null
-                    : [
-                  BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                        Text(
-                          'Solde opérationnel',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: isNegative
-                                ? Colors.white.withOpacity(0.9)
-                                : (isDark
-                                    ? AppTheme.darkTextSecondary
-                                    : AppTheme.primaryBlack),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          isLoading
-                              ? 'Chargement...'
-                              : '${numberFormat.format(funds.balance.round())} FCFA',
-                          style: GoogleFonts.poppins(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            color: isNegative
-                                ? Colors.white
-                                : (isDark
-                                    ? Colors.white
-                                    : AppTheme.primaryBlack),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Crédit pour accepter des courses (recharges + gains)',
-                          style: GoogleFonts.poppins(
-                            fontSize: 11,
-                            color: isNegative
-                                ? Colors.white.withOpacity(0.85)
-                                : (isDark
-                                    ? AppTheme.darkTextSecondary
-                                    : AppTheme.grey700),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Material(
-                    color: isNegative
-                        ? Colors.white.withOpacity(0.2)
-                        : AppTheme.primaryOrange.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      onTap: () => context.push('/driver-recharge'),
-                      borderRadius: BorderRadius.circular(14),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Icon(
-                          Icons.add_rounded,
-                          color: isNegative
-                              ? Colors.white
-                              : AppTheme.primaryOrange,
-                          size: 28,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-                      Container(
               padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                 color: AppTheme.primaryGreen.withOpacity(0.1),
@@ -3264,6 +3157,13 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             ),
                           ],
               ),
+            ),
+            const SizedBox(height: 12),
+            _buildOperationalBalanceCard(
+              balance: funds.balance,
+              isLoading: isLoading,
+              isNegative: isNegative,
+              compact: false,
             ),
             const SizedBox(height: 12),
             Container(

@@ -19,6 +19,7 @@ import '../../../../core/providers/session_provider.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/location_service.dart';
+import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/wallet_service.dart';

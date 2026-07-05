@@ -13,6 +13,8 @@ import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/providers/theme_provider.dart';
 import '../../../../core/services/session_logout_service.dart';
+import '../../../../core/services/session_service.dart';
+import '../../../../core/services/settings_preferences_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/account_identity_service.dart';

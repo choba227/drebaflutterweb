@@ -172,7 +172,7 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
               top: topPadding + 8,
               left: 12,
               right: 12,
-              child: _buildTopBar(context),
+              child: _buildTopBar(context, allowExternal: allowExternal),
             ),
             if (_isStarting)
               const Positioned(
@@ -212,7 +212,7 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
     );
   }
 
-  Widget _buildTopBar(BuildContext context) {
+  Widget _buildTopBar(BuildContext context, {required bool allowExternal}) {
     return Material(
       elevation: 4,
       borderRadius: BorderRadius.circular(14),

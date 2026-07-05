@@ -179,6 +179,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// Évite de géocoder / déplacer la destination lors d'un recentrage programmé (GPS, retour page).
   bool _suppressCameraIdle = false;
   bool _ignoreNextCameraMoveStarted = false;
+  /// Empêche le repli du panneau pendant un zoom/recentrage programmé de la carte.
+  bool _suppressFormCollapse = false;
   bool _userIsPanningMap = false;
   /// L'utilisateur a déplacé la carte manuellement — ne plus recentrer sur le GPS.
   bool _hasUserManuallyMovedMap = false;
@@ -668,6 +670,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _cachedRouteDest = _destinationLocation;
       });
       await _fitMapToRouteIfNeeded();
+      if (mounted && _canProceedToStep2) {
+        setState(() => _formCollapsed = false);
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -713,13 +718,25 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   void _onCameraMove(CameraPosition position) {
     _lastCameraTarget = position.target;
     _lastCameraZoom = position.zoom;
+    if (_suppressFormCollapse) return;
     final keepExpanded = _isAddressFieldFocused ||
         _showPickupSuggestions ||
-        _showDestinationSuggestions;
+        _showDestinationSuggestions ||
+        _canProceedToStep2;
     if (!_formCollapsed && !keepExpanded) {
       _formReappearTimer?.cancel();
       setState(() => _formCollapsed = true);
     }
+  }
+
+  void _releaseFormCollapseSuppression() {
+    Future<void>.delayed(const Duration(milliseconds: 450), () {
+      if (!mounted) return;
+      setState(() {
+        _suppressFormCollapse = false;
+        if (_canProceedToStep2) _formCollapsed = false;
+      });
+    });
   }
 
   void _onCameraIdle() {
@@ -883,8 +900,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _destinationSuggestions = [];
       _showDestinationSuggestions = false;
       if (_formCollapsed) _formCollapsed = false;
+      if (_canProceedToStep2) _formCollapsed = false;
       _invalidatePriceQuote();
     });
+    _formReappearTimer?.cancel();
     FocusScope.of(context).unfocus();
     _moveMapTo(_centerDestination);
     _scheduleRoutePolyline();
@@ -961,8 +980,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _pickupCoordsLocked = true;
       _pickupSuggestions = [];
       _showPickupSuggestions = false;
+      if (_canProceedToStep2) _formCollapsed = false;
       _invalidatePriceQuote();
     });
+    _formReappearTimer?.cancel();
     FocusScope.of(context).unfocus();
     _scheduleRoutePolyline();
   }
@@ -1005,6 +1026,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationController.text.trim().isEmpty) {
       return;
     }
+    _suppressFormCollapse = true;
     try {
       final ctrl = await _mapCompleter.future;
       final southLat = pickup.latitude < dest.latitude
@@ -1029,6 +1051,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ),
       );
     } catch (_) {}
+    _releaseFormCollapseSuppression();
   }
 
   Future<void> _moveMapTo(LatLng target, {bool programmatic = false}) async {
@@ -1036,6 +1059,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _suppressCameraIdle = true;
       _ignoreNextCameraMoveStarted = true;
     }
+    _suppressFormCollapse = true;
     try {
       final ctrl = await _mapCompleter.future;
       await ctrl.animateCamera(
@@ -1046,6 +1070,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     } catch (_) {
       if (programmatic) _suppressCameraIdle = false;
     }
+    _releaseFormCollapseSuppression();
   }
 
   @override
@@ -1882,7 +1907,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             width: double.infinity,
             constraints: BoxConstraints(
               maxHeight: MediaQuery.sizeOf(context).height *
-                  (_formCollapsed ? 0.32 : 0.55),
+                  (_formCollapsed
+                      ? (_canProceedToStep2 ? 0.44 : 0.32)
+                      : 0.55),
             ),
             decoration: BoxDecoration(
               color: sheetBg,
@@ -1931,45 +1958,120 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final bodySize = ResponsiveHelper.bodyFontSize(context);
     final iconSize = ResponsiveHelper.iconSize(context);
     final br = ResponsiveHelper.borderRadius(context);
+    final sp = ResponsiveHelper.spacing(context);
     final dest = _destinationAddress.isNotEmpty
         ? _destinationAddress
         : (_destinationLocation != null
             ? 'Choisir sur la carte'
             : 'Où allez-vous ?');
-    return InkWell(
-      onTap: () {
-        HapticFeedbackHelper.light();
-        setState(() => _formCollapsed = false);
-      },
-      borderRadius: BorderRadius.vertical(top: Radius.circular(br * 1.25)),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          hp,
-          vp,
-          hp,
-          MediaQuery.of(context).padding.bottom + vp,
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.place_rounded,
-                color: AppTheme.accentGold, size: iconSize),
-            SizedBox(width: ResponsiveHelper.spacing(context)),
-            Expanded(
-              child: Text(
-                dest,
-                style: GoogleFonts.poppins(
-                  fontSize: bodySize + 1,
-                  fontWeight: FontWeight.w500,
-                  color: theme.colorScheme.onSurface,
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        hp,
+        vp,
+        hp,
+        MediaQuery.of(context).padding.bottom + vp,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () {
+              HapticFeedbackHelper.light();
+              setState(() => _formCollapsed = false);
+            },
+            borderRadius: BorderRadius.vertical(top: Radius.circular(br * 1.25)),
+            child: Row(
+              children: [
+                Icon(Icons.place_rounded,
+                    color: AppTheme.accentGold, size: iconSize),
+                SizedBox(width: sp),
+                Expanded(
+                  child: Text(
+                    dest,
+                    style: GoogleFonts.poppins(
+                      fontSize: bodySize + 1,
+                      fontWeight: FontWeight.w500,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+                Icon(Icons.keyboard_arrow_up_rounded,
+                    color: secondaryColor, size: iconSize + 4),
+              ],
             ),
-            Icon(Icons.keyboard_arrow_up_rounded,
-                color: secondaryColor, size: iconSize + 4),
+          ),
+          if (_canProceedToStep2) ...[
+            SizedBox(height: sp),
+            _buildVoirEstimationButton(),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVoirEstimationButton() {
+    final hp = ResponsiveHelper.horizontalPadding(context);
+    final vp = ResponsiveHelper.verticalPadding(context);
+    final sp = ResponsiveHelper.spacing(context);
+    final bodySize = ResponsiveHelper.bodyFontSize(context);
+    final br = ResponsiveHelper.borderRadius(context);
+    final iconSize = ResponsiveHelper.iconSize(context);
+
+    return SizedBox(
+      height: ResponsiveHelper.primaryButtonHeight(context),
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: (_isLoadingAddress ||
+                _isCalculatingRoute ||
+                !_canProceedToStep2)
+            ? null
+            : () {
+                HapticFeedbackHelper.medium();
+                _goToStep2();
+              },
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppTheme.primaryOrange,
+          foregroundColor: Colors.white,
+          padding: EdgeInsets.symmetric(horizontal: hp, vertical: vp),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(br),
+          ),
         ),
+        child: _isCalculatingRoute
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: iconSize,
+                    height: iconSize,
+                    child: const CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                  SizedBox(width: sp),
+                  Text(
+                    'Calcul du trajet...',
+                    style: GoogleFonts.poppins(
+                      fontSize: bodySize + 2,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              )
+            : Text(
+                'Voir l\'estimation',
+                style: GoogleFonts.poppins(
+                  fontSize: bodySize + 2,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
       ),
     );
   }
@@ -2342,61 +2444,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               ),
             ),
           SizedBox(height: sp),
-          SizedBox(
-            height: ResponsiveHelper.primaryButtonHeight(context),
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: (_isLoadingAddress ||
-                      _isCalculatingRoute ||
-                      !_canProceedToStep2)
-                  ? null
-                  : () {
-                      HapticFeedbackHelper.medium();
-                      _goToStep2();
-                    },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryOrange,
-                foregroundColor: Colors.white,
-                padding: EdgeInsets.symmetric(horizontal: hp, vertical: vp),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(br),
-                ),
-              ),
-              child: _isCalculatingRoute
-                  ? Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: iconSize,
-                          height: iconSize,
-                          child: const CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(Colors.white),
-                          ),
-                        ),
-                        SizedBox(width: sp),
-                        Text(
-                          'Calcul du trajet...',
-                          style: GoogleFonts.poppins(
-                            fontSize: bodySize + 2,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    )
-                  : Text(
-                      'Voir l\'estimation',
-                      style: GoogleFonts.poppins(
-                        fontSize: bodySize + 2,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-            ),
-          ),
+          _buildVoirEstimationButton(),
         ],
       ),
     );

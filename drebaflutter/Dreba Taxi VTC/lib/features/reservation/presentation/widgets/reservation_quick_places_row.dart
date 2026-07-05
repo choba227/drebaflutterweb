@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -7,6 +8,7 @@ import '../../../../core/services/search_history_service.dart';
 import '../../../../core/theme/app_theme.dart';
 
 /// Pastilles favoris, lieux fréquents et recherches récentes (étape 1 réservation).
+/// Scroll horizontal isolé : ne déclenche pas le repli du panneau ni la carte.
 class ReservationQuickPlacesRow extends StatelessWidget {
   const ReservationQuickPlacesRow({
     super.key,
@@ -77,37 +79,51 @@ class ReservationQuickPlacesRow extends StatelessWidget {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return SizedBox(
-      height: 36,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: chips.length.clamp(0, maxVisible),
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, i) {
-          final c = chips[i];
-          return ActionChip(
-            avatar: Icon(c.icon, size: 16, color: c.tint),
-            label: Text(
-              c.label,
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white : AppTheme.primaryBlack,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-            backgroundColor: isDark
-                ? AppTheme.darkCard
-                : c.tint.withValues(alpha: 0.08),
-            side: BorderSide(color: c.tint.withValues(alpha: 0.28)),
-            onPressed: () => onSelect(
-              address: c.address,
-              latitude: c.lat,
-              longitude: c.lng,
-              asPickup: false,
-            ),
-          );
-        },
+    return NotificationListener<ScrollNotification>(
+      onNotification: (_) => true,
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(
+          dragDevices: {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.trackpad,
+          },
+        ),
+        child: SizedBox(
+          height: 36,
+          child: ListView.separated(
+            primary: false,
+            scrollDirection: Axis.horizontal,
+            physics: const ClampingScrollPhysics(),
+            itemCount: chips.length.clamp(0, maxVisible),
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final c = chips[i];
+              return ActionChip(
+                avatar: Icon(c.icon, size: 16, color: c.tint),
+                label: Text(
+                  c.label,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : AppTheme.primaryBlack,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                backgroundColor: isDark
+                    ? AppTheme.darkCard
+                    : c.tint.withValues(alpha: 0.08),
+                side: BorderSide(color: c.tint.withValues(alpha: 0.28)),
+                onPressed: () => onSelect(
+                  address: c.address,
+                  latitude: c.lat,
+                  longitude: c.lng,
+                  asPickup: false,
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -130,7 +146,9 @@ class ReservationQuickPlacesRow extends StatelessWidget {
         address.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty);
     final list = parts.toList();
     if (list.isEmpty) return address;
-    return list.first.length > 22 ? '${list.first.substring(0, 20)}…' : list.first;
+    return list.first.length > 22
+        ? '${list.first.substring(0, 20)}…'
+        : list.first;
   }
 }
 

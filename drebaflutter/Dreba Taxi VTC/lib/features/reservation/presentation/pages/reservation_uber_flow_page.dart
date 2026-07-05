@@ -173,6 +173,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _suppressCameraIdle = false;
   bool _ignoreNextCameraMoveStarted = false;
   bool _userIsPanningMap = false;
+  /// Bloque le repli du panneau recherche lors d'un centrage programmé (chip, suggestion).
+  bool _suppressFormCollapse = false;
 
   /// Carte étape 1 : chargement / fallback web.
   bool _mapReady = false;
@@ -471,6 +473,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       return;
     }
     HapticFeedbackHelper.light();
+    FocusScope.of(context).unfocus();
     if (asPickup) {
       setState(() {
         _pickupFromMyPosition = false;
@@ -479,6 +482,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _pickupController.text = address;
         _pickupCoordsLocked = true;
         _showPickupSuggestions = false;
+        _showDestinationSuggestions = false;
+        _formCollapsed = false;
         _invalidatePriceQuote();
       });
     } else {
@@ -488,10 +493,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationController.text = address;
         _destinationCoordsLocked = true;
         _centerDestination = _sanitizeCenter(point);
+        _showPickupSuggestions = false;
         _showDestinationSuggestions = false;
+        _formCollapsed = false;
         _invalidatePriceQuote();
       });
-      _moveMapTo(_centerDestination);
+      _moveMapTo(_centerDestination, programmatic: true);
     }
     _recordAddressHistory(
       address: address,
@@ -969,7 +976,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _lastCameraZoom = position.zoom;
     final keepExpanded = _isAddressFieldFocused ||
         _showPickupSuggestions ||
-        _showDestinationSuggestions;
+        _showDestinationSuggestions ||
+        _suppressFormCollapse;
     if (!_formCollapsed && !keepExpanded) {
       _formReappearTimer?.cancel();
       setState(() => _formCollapsed = true);
@@ -979,6 +987,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   void _onCameraIdle() {
     if (_suppressCameraIdle) {
       _suppressCameraIdle = false;
+      _suppressFormCollapse = false;
       return;
     }
     if (_lastCameraTarget == null) return;
@@ -1140,7 +1149,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _invalidatePriceQuote();
     });
     FocusScope.of(context).unfocus();
-    _moveMapTo(_centerDestination);
+    _moveMapTo(_centerDestination, programmatic: true);
     _recordAddressHistory(
       address: s.address,
       latitude: s.latitude,
@@ -1190,7 +1199,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _isLoadingAddress = false;
           _invalidatePriceQuote();
         });
-        _moveMapTo(_centerDestination);
+        _moveMapTo(_centerDestination, programmatic: true);
         _scheduleRoutePolyline();
       } else if (mounted) {
         setState(() => _isLoadingAddress = false);
@@ -1296,6 +1305,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (programmatic) {
       _suppressCameraIdle = true;
       _ignoreNextCameraMoveStarted = true;
+      _suppressFormCollapse = true;
     }
     try {
       final ctrl = await _mapCompleter.future;
@@ -1305,7 +1315,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ),
       );
     } catch (_) {
-      if (programmatic) _suppressCameraIdle = false;
+      if (programmatic) {
+        _suppressCameraIdle = false;
+        _suppressFormCollapse = false;
+      }
     }
   }
 
@@ -2214,21 +2227,30 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       ),
                     ],
             ),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: _formCollapsed
-                  ? KeyedSubtree(
-                      key: const ValueKey('collapsed'),
-                      child: _buildCollapsedForm(),
-                    )
-                  : KeyedSubtree(
-                      key: const ValueKey('expanded'),
-                      child: SingleChildScrollView(
-                        child: _buildExpandedForm(),
+            child: Material(
+              color: sheetBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(20)),
+              clipBehavior: Clip.antiAlias,
+              elevation: isDark ? 0 : 6,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: _formCollapsed
+                    ? KeyedSubtree(
+                        key: const ValueKey('collapsed'),
+                        child: _buildCollapsedForm(),
+                      )
+                    : KeyedSubtree(
+                        key: const ValueKey('expanded'),
+                        child: SingleChildScrollView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          child: _buildExpandedForm(),
+                        ),
                       ),
-                    ),
+              ),
             ),
           ),
         ),
@@ -2355,13 +2377,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             ],
           ),
           SizedBox(height: sp),
-          ReservationQuickPlacesRow(
-            savedPlaces: _savedPlaces,
-            frequentPlace: _frequentPlaceSuggestion,
-            recentSearches: _recentSearches,
-            onSelect: _applyQuickPlaceSelection,
-          ),
-          SizedBox(height: sp),
           Container(
             decoration: BoxDecoration(
               color: cardBg,
@@ -2379,6 +2394,19 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             ),
             child: Column(
               children: [
+                if (_savedPlaces.isNotEmpty ||
+                    _frequentPlaceSuggestion != null ||
+                    _recentSearches.isNotEmpty) ...[
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(hp, sp * 0.75, hp, 0),
+                    child: ReservationQuickPlacesRow(
+                      savedPlaces: _savedPlaces,
+                      frequentPlace: _frequentPlaceSuggestion,
+                      recentSearches: _recentSearches,
+                      onSelect: _applyQuickPlaceSelection,
+                    ),
+                  ),
+                ],
                 Padding(
                   padding: EdgeInsets.fromLTRB(hp, 4, hp * 0.5, 4),
                   child: Row(

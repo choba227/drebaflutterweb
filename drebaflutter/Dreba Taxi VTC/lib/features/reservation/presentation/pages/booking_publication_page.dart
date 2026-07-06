@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show FontFeature;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -23,6 +23,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/booking_publication_draft_store.dart';
 import '../../../../core/utils/firestore_error_helper.dart';
 import '../../../../core/utils/firestore_payload_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -190,7 +191,10 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       final clientId = draft.clientId;
       if (clientId != null && clientId.isNotEmpty) {
         try {
-          final active = await _firestoreService.getActiveClientBooking(clientId);
+          final active = await _firestoreService.findActiveClientBooking(
+            clientId: clientId,
+            clientPhoneE164: draft.clientPhone,
+          );
           if (active != null && active.bookingId != null) {
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
@@ -203,7 +207,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             return;
           }
         } catch (e) {
-          debugPrint('getActiveClientBooking ignoré (publication): $e');
+          debugPrint('findActiveClientBooking ignoré (publication): $e');
         }
       }
 
@@ -280,6 +284,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
       // Créer le booking dans Firestore
       _bookingId = await _firestoreService.createBooking(bookingToCreate);
+      BookingPublicationDraftStore.clear();
       AppAnalyticsService.logBookingCreated(
         paymentMethod: draft.paymentMethod,
         value: draft.estimatedPrice,
@@ -805,15 +810,45 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   }
 
   void _retry() {
+    final existingId = _bookingId;
+    final existingBooking = _loadedBooking;
+
     setState(() {
       _error = null;
       _isMatchingFailure = false;
-      _isSearching = false;
+      _isSearching = existingId != null;
       _showCallDrebaSuggestion = false;
       _currentState = null;
-      _bookingId = null;
-      _isPublished = false;
+      if (existingId == null) {
+        _isPublished = false;
+      }
     });
+
+    if (existingId != null && existingBooking != null) {
+      final pickupLoc = existingBooking.pickupLocation;
+      final pickupLat =
+          _locationCoord(pickupLoc['lat'] ?? pickupLoc['latitude']);
+      final pickupLng = _locationCoord(pickupLoc['lng'] ??
+          pickupLoc['longitude'] ??
+          pickupLoc['lon']);
+      if (pickupLat == null || pickupLng == null) {
+        setState(() {
+          _error = 'Coordonnées de départ invalides';
+          _isSearching = false;
+        });
+        return;
+      }
+      _matchingFailureRetries = 0;
+      _startBatchMatching(
+        bookingId: existingId,
+        pickupLat: pickupLat,
+        pickupLng: pickupLng,
+        existingBooking: existingBooking,
+        restartCycle: true,
+      );
+      return;
+    }
+
     _publishBooking();
   }
 

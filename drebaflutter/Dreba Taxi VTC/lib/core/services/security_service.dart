@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:geolocator/geolocator.dart';
 
+import '../utils/firestore_payload_helper.dart';
 import 'sentry_monitoring_service.dart';
 
 /// Service de Sécurité — alertes SOS et traçage course pour l'admin.
@@ -152,17 +153,8 @@ class SecurityService {
     }
 
     List<List<double>> _normalizeRoute(dynamic raw) {
-      if (raw is! List) return const [];
-      final out = <List<double>>[];
-      for (final item in raw) {
-        if (item is List && item.length >= 2) {
-          out.add([
-            (item[0] as num).toDouble(),
-            (item[1] as num).toDouble(),
-          ]);
-        }
-      }
-      return out;
+      return FirestorePayloadHelper.decodeRouteCoordinatesFromFirestore(raw) ??
+          const [];
     }
 
     final trail = _normalizeTrail(booking['rideLocationTrail']);

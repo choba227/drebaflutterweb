@@ -51,24 +51,26 @@ class _ClientWalletFluxPageState extends State<ClientWalletFluxPage> {
   Future<void> _loadSession() async {
     final clientId = await SessionService.getClientId();
     final phone = await SessionService.getClientPhoneE164();
-    String? phone8;
-    if (phone != null) {
-      phone8 = phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
-      if (phone8.isEmpty) phone8 = null;
-    }
+    await WalletService.prepareClientWalletSession(
+      clientId: clientId,
+      phoneE164: phone,
+    );
+    final walletId = WalletService.canonicalClientWalletId(
+      clientId: clientId,
+      phoneE164: phone,
+    );
     if (mounted) {
       setState(() {
         _firebaseClientId = clientId;
         _phoneE164 = phone;
-        _clientId = phone8 ?? clientId;
+        _clientId = walletId;
       });
     }
   }
 
-  Set<String> get _walletLookupIds => WalletService.clientWalletLookupIds(
-        clientId: _firebaseClientId ?? _clientId,
-        phoneE164: _phoneE164,
-      );
+  Set<String> get _walletLookupIds => {
+        if (_clientId != null && _clientId!.isNotEmpty) _clientId!,
+      };
 
   String _labelForDescription(String? desc) {
     if (desc == null || desc.isEmpty) return 'Transaction';
@@ -150,7 +152,10 @@ class _ClientWalletFluxPageState extends State<ClientWalletFluxPage> {
               child: StreamBuilder<ClientWalletSnapshot>(
                 stream: _walletLookupIds.isEmpty
                     ? const Stream<ClientWalletSnapshot>.empty()
-                    : WalletService.watchClientWalletMerged(_walletLookupIds),
+                    : WalletService.watchClientWalletForSession(
+                        clientId: _firebaseClientId ?? _clientId,
+                        phoneE164: _phoneE164,
+                      ),
                 builder: (context, balanceSnap) {
                   final balance = balanceSnap.data?.balance ?? 0.0;
                   final isNegative = balance < 0;
@@ -214,7 +219,10 @@ class _ClientWalletFluxPageState extends State<ClientWalletFluxPage> {
             Expanded(
               child: StreamBuilder<List<WalletTransaction>>(
                 key: ValueKey('client_flux_${_clientId}_$_fluxRetryKey'),
-                stream: _firestore.watchClientWalletTransactions(_clientId!),
+                stream: _firestore.watchClientWalletTransactionsForSession(
+                  clientId: _firebaseClientId ?? _clientId,
+                  phoneE164: _phoneE164,
+                ),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return ListView(

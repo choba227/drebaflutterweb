@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:geolocator/geolocator.dart';
@@ -26,6 +26,8 @@ import '../../../../core/services/wallet_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/dreba_vehicle_image.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
+import '../../../../core/utils/booking_publication_draft_store.dart';
+import '../../../../core/utils/firestore_error_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
@@ -1480,11 +1482,40 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
+  bool get _canSubmitBooking =>
+      !_isSubmitting &&
+      _estimatedPrice != null &&
+      ((_clientId != null && _clientId!.isNotEmpty) ||
+          (_clientPhone != null && _clientPhone!.length >= 8));
+
   Future<void> _submitBooking() async {
     final effectiveClientId = _clientId ?? _clientPhone;
-    if (effectiveClientId == null ||
-        _pickupLocation == null ||
-        _destinationLocation == null) return;
+    if (effectiveClientId == null || effectiveClientId.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Connectez-vous pour réserver une course.'),
+            backgroundColor: AppTheme.primaryOrange,
+          ),
+        );
+        AppNavigationHelper.openClientLogin(context);
+      }
+      return;
+    }
+    if (_pickupLocation == null || _destinationLocation == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _addressValidationError() ??
+                  'Choisissez un point de départ et une destination.',
+            ),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+      }
+      return;
+    }
     if (_paymentMethod == 'wallet') {
       final balance = await WalletService.getClientBalance(effectiveClientId);
       final outstanding =
@@ -1521,126 +1552,152 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         }
       }
     }
-    final active = await _firestore.getActiveClientBooking(effectiveClientId);
-    if (active != null && active.bookingId != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vous avez déjà une course en cours.'),
-          backgroundColor: AppTheme.primaryOrange,
-        ),
+    try {
+      final active = await _firestore.findActiveClientBooking(
+        clientId: effectiveClientId,
+        clientPhoneE164:
+            _clientPhone != null && _clientPhone!.length >= 8
+                ? '+227$_clientPhone'
+                : null,
       );
-      return;
+      if (active != null && active.bookingId != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Vous avez déjà une course en cours.'),
+            backgroundColor: AppTheme.primaryOrange,
+          ),
+        );
+        context.go('/driver-selection/${active.bookingId}');
+        return;
+      }
+    } catch (e) {
+      debugPrint('findActiveClientBooking ignoré (confirmation): $e');
     }
 
     setState(() => _isSubmitting = true);
-    Map<String, dynamic>? clientLocationMap;
     try {
-      final pos = await LocationService.getCurrentPosition();
-      if (pos != null) {
-        clientLocationMap = {
-          'latitude': pos.latitude,
-          'longitude': pos.longitude,
-          'lat': pos.latitude,
-          'lng': pos.longitude,
-        };
+      Map<String, dynamic>? clientLocationMap;
+      try {
+        final pos = await LocationService.getCurrentPosition();
+        if (pos != null) {
+          clientLocationMap = {
+            'latitude': pos.latitude,
+            'longitude': pos.longitude,
+            'lat': pos.latitude,
+            'lng': pos.longitude,
+          };
+        }
+      } catch (_) {}
+
+      List<List<double>>? routeCoordinates;
+      if (_routePolylines.isNotEmpty) {
+        routeCoordinates = RouteService.latLngListToStorage(
+          _routePolylines.first.points,
+        );
       }
-    } catch (_) {}
+      if (routeCoordinates == null &&
+          _pickupLocation != null &&
+          _destinationLocation != null) {
+        final routeResult = await RouteService.calculateRoute(
+          startLat: _pickupLocation!.latitude,
+          startLng: _pickupLocation!.longitude,
+          endLat: _destinationLocation!.latitude,
+          endLng: _destinationLocation!.longitude,
+        );
+        routeCoordinates = RouteService.coordinatesForStorage(routeResult);
+      }
 
-    List<List<double>>? routeCoordinates;
-    if (_routePolylines.isNotEmpty) {
-      routeCoordinates = RouteService.latLngListToStorage(
-        _routePolylines.first.points,
+      final draftBooking = Booking(
+        status: 'pending',
+        pickupAddress: _pickupController.text.trim().isEmpty
+            ? _pickupAddress
+            : _pickupController.text.trim(),
+        pickupLocation: {
+          'lat': _pickupLocation!.latitude,
+          'lng': _pickupLocation!.longitude,
+          'latitude': _pickupLocation!.latitude,
+          'longitude': _pickupLocation!.longitude,
+        },
+        destinationAddress: _destinationController.text.trim().isEmpty
+            ? _destinationAddress
+            : _destinationController.text.trim(),
+        destinationLocation: {
+          'lat': _destinationLocation!.latitude,
+          'lng': _destinationLocation!.longitude,
+          'latitude': _destinationLocation!.latitude,
+          'longitude': _destinationLocation!.longitude,
+        },
+        clientId: effectiveClientId,
+        clientName: _clientName.isNotEmpty ? _clientName : null,
+        clientPhone: '+227$_clientPhone',
+        clientLocation: clientLocationMap,
+        serviceType: _taxiCategory == 'simple'
+            ? 'SIMPLE'
+            : _taxiCategory == 'standard'
+                ? 'STANDARD'
+                : 'VIP',
+        taxiCategory: _taxiCategory,
+        rideMode: 'solo',
+        seatsRequested: 1,
+        paymentMethod: _paymentMethod,
+        paymentTiming: _paymentTiming,
+        estimatedPrice: _estimatedPrice,
+        quotedPrice: _estimatedPrice,
+        lockedPrice: _estimatedPrice,
+        priceQuoteSnapshot: _lastPriceResult != null
+            ? LockedPriceHelper.snapshotFromPriceResult(_lastPriceResult!)
+            : null,
+        estimatedDistance: _estimatedDistance,
+        estimatedDuration: _estimatedDuration,
+        routeCoordinates: routeCoordinates,
+        payerName: _clientName.isNotEmpty ? _clientName : null,
+        payerPhone: '+227$_clientPhone',
+        isPaidForSomeoneElse: _rideFor == 'other',
+        passengerName: _rideFor == 'other' &&
+                _passengerNameController.text.trim().isNotEmpty
+            ? _passengerNameController.text.trim()
+            : null,
+        passengerPhone: _formatPassengerPhoneForBooking(),
       );
-    }
-    if (routeCoordinates == null &&
-        _pickupLocation != null &&
-        _destinationLocation != null) {
-      final routeResult = await RouteService.calculateRoute(
-        startLat: _pickupLocation!.latitude,
-        startLng: _pickupLocation!.longitude,
-        endLat: _destinationLocation!.latitude,
-        endLng: _destinationLocation!.longitude,
-      );
-      routeCoordinates = RouteService.coordinatesForStorage(routeResult);
-    }
 
-    final draftBooking = Booking(
-      status: 'pending',
-      pickupAddress: _pickupController.text.trim().isEmpty
+      if (!mounted) return;
+
+      final pickupAddr = _pickupController.text.trim().isEmpty
           ? _pickupAddress
-          : _pickupController.text.trim(),
-      pickupLocation: {
-        'lat': _pickupLocation!.latitude,
-        'lng': _pickupLocation!.longitude,
-        'latitude': _pickupLocation!.latitude,
-        'longitude': _pickupLocation!.longitude,
-      },
-      destinationAddress: _destinationController.text.trim().isEmpty
+          : _pickupController.text.trim();
+      final destAddr = _destinationController.text.trim().isEmpty
           ? _destinationAddress
-          : _destinationController.text.trim(),
-      destinationLocation: {
-        'latitude': _destinationLocation!.latitude,
-        'longitude': _destinationLocation!.longitude,
-      },
-      clientId: effectiveClientId,
-      clientName: _clientName.isNotEmpty ? _clientName : null,
-      clientPhone: '+227$_clientPhone',
-      clientLocation: clientLocationMap,
-      serviceType: _taxiCategory == 'simple'
-          ? 'SIMPLE'
-          : _taxiCategory == 'standard'
-              ? 'STANDARD'
-              : 'VIP',
-      taxiCategory: _taxiCategory,
-      rideMode: 'solo',
-      seatsRequested: 1,
-      paymentMethod: _paymentMethod,
-      paymentTiming: _paymentTiming,
-      estimatedPrice: _estimatedPrice,
-      quotedPrice: _estimatedPrice,
-      lockedPrice: _estimatedPrice,
-      priceQuoteSnapshot: _lastPriceResult != null
-          ? LockedPriceHelper.snapshotFromPriceResult(_lastPriceResult!)
-          : null,
-      estimatedDistance: _estimatedDistance,
-      estimatedDuration: _estimatedDuration,
-      routeCoordinates: routeCoordinates,
-      payerName: _clientName.isNotEmpty ? _clientName : null,
-      payerPhone: '+227$_clientPhone',
-      isPaidForSomeoneElse: _rideFor == 'other',
-      passengerName:
-          _rideFor == 'other' && _passengerNameController.text.trim().isNotEmpty
-              ? _passengerNameController.text.trim()
-              : null,
-      passengerPhone: _formatPassengerPhoneForBooking(),
-    );
+          : _destinationController.text.trim();
+      if (_pickupLocation != null) {
+        unawaited(FrequentPlacesService.recordVisit(
+          address: pickupAddr,
+          latitude: _pickupLocation!.latitude,
+          longitude: _pickupLocation!.longitude,
+        ));
+      }
+      if (_destinationLocation != null) {
+        unawaited(FrequentPlacesService.recordVisit(
+          address: destAddr,
+          latitude: _destinationLocation!.latitude,
+          longitude: _destinationLocation!.longitude,
+        ));
+      }
 
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
-
-    final pickupAddr = _pickupController.text.trim().isEmpty
-        ? _pickupAddress
-        : _pickupController.text.trim();
-    final destAddr = _destinationController.text.trim().isEmpty
-        ? _destinationAddress
-        : _destinationController.text.trim();
-    if (_pickupLocation != null) {
-      unawaited(FrequentPlacesService.recordVisit(
-        address: pickupAddr,
-        latitude: _pickupLocation!.latitude,
-        longitude: _pickupLocation!.longitude,
-      ));
+      BookingPublicationDraftStore.set(draftBooking);
+      context.push('/driver-selection', extra: draftBooking);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(FirestoreErrorHelper.userFriendlyMessage(e)),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
     }
-    if (_destinationLocation != null) {
-      unawaited(FrequentPlacesService.recordVisit(
-        address: destAddr,
-        latitude: _destinationLocation!.latitude,
-        longitude: _destinationLocation!.longitude,
-      ));
-    }
-
-    // Passer le draft à BookingPublicationPage (batch matching intelligent)
-    context.push('/driver-selection', extra: draftBooking);
   }
 
   @override
@@ -3494,12 +3551,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   SizedBox(
                     height: 54,
                     child: ElevatedButton(
-                      onPressed: (_isSubmitting || _estimatedPrice == null)
-                          ? null
-                          : () {
+                      onPressed: _canSubmitBooking
+                          ? () {
                               HapticFeedbackHelper.medium();
                               _submitBooking();
-                            },
+                            }
+                          : null,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primaryOrange,
                         foregroundColor: AppTheme.primaryBlack,

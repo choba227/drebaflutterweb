@@ -58,6 +58,7 @@ import '../../core/services/saved_places_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/config/transport_companies_config.dart';
 import '../../core/utils/booking_navigation_helper.dart';
+import '../../core/utils/booking_publication_draft_store.dart';
 import '../../core/utils/booking_route_guard.dart';
 import '../../core/utils/client_session_helper.dart';
 import '../../core/utils/profile_completion_helper.dart';
@@ -572,14 +573,19 @@ class AppRouter {
         name: 'driver-selection-draft',
         pageBuilder: (context, state) {
           final extra = state.extra;
-          if (extra is! Booking) {
+          final draft = extra is Booking
+              ? extra
+              : BookingPublicationDraftStore.take();
+          if (draft == null) {
             return AppRouter._pageWithTransition(
               state,
               const ReservationUberFlowPage(),
             );
           }
           return AppRouter._pageWithTransition(
-              state, BookingPublicationPage(draftBooking: extra));
+            state,
+            BookingPublicationPage(draftBooking: draft),
+          );
         },
       ),
       GoRoute(

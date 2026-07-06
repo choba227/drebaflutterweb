@@ -64,7 +64,7 @@ class FirestorePayloadHelper {
     };
   }
 
-  /// Normalise une polyline [[lat,lng],…] pour Firestore.
+  /// Normalise une polyline [[lat,lng],…] en mémoire (modèle Dart).
   static List<List<double>>? normalizeRouteCoordinates(
     List<List<double>>? coordinates, {
     int maxPoints = maxRouteCoordinatePoints,
@@ -78,6 +78,44 @@ class FirestorePayloadHelper {
       if (lat == null || lng == null) continue;
       out.add([lat, lng]);
       if (out.length >= maxPoints) break;
+    }
+    return out.isEmpty ? null : out;
+  }
+
+  /// Encode une polyline pour Firestore : [{lat,lng},…].
+  /// Firestore refuse les tableaux imbriqués ([[lat,lng],…] → invalid-argument).
+  static List<Map<String, double>>? encodeRouteCoordinatesForFirestore(
+    List<List<double>>? coordinates, {
+    int maxPoints = maxRouteCoordinatePoints,
+  }) {
+    final normalized = normalizeRouteCoordinates(
+      coordinates,
+      maxPoints: maxPoints,
+    );
+    if (normalized == null) return null;
+    return normalized
+        .map((point) => {'lat': point[0], 'lng': point[1]})
+        .toList(growable: false);
+  }
+
+  /// Décode une polyline Firestore (format maps ou legacy [[lat,lng],…]).
+  static List<List<double>>? decodeRouteCoordinatesFromFirestore(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is! List || raw.isEmpty) return null;
+
+    final out = <List<double>>[];
+    for (final entry in raw) {
+      double? lat;
+      double? lng;
+      if (entry is Map) {
+        lat = _coord(entry['lat'] ?? entry['latitude']);
+        lng = _coord(entry['lng'] ?? entry['longitude'] ?? entry['lon']);
+      } else if (entry is List && entry.length >= 2) {
+        lat = _coord(entry[0]);
+        lng = _coord(entry[1]);
+      }
+      if (lat == null || lng == null) continue;
+      out.add([lat, lng]);
     }
     return out.isEmpty ? null : out;
   }
@@ -111,9 +149,8 @@ class FirestorePayloadHelper {
       );
     }
     if (data['routeCoordinates'] is List) {
-      data['routeCoordinates'] = normalizeRouteCoordinates(
-        _routeFromDynamic(data['routeCoordinates']),
-      );
+      final decoded = decodeRouteCoordinatesFromFirestore(data['routeCoordinates']);
+      data['routeCoordinates'] = encodeRouteCoordinatesForFirestore(decoded);
     }
     if (data['scheduledDateTime'] is DateTime) {
       data['scheduledDateTime'] =
@@ -123,19 +160,6 @@ class FirestorePayloadHelper {
     final sanitized = sanitizeForWrite(data);
     applyWriteTimestamps(sanitized, isCreate: true);
     return sanitized;
-  }
-
-  static List<List<double>>? _routeFromDynamic(dynamic raw) {
-    if (raw is! List) return null;
-    final out = <List<double>>[];
-    for (final entry in raw) {
-      if (entry is! List || entry.length < 2) continue;
-      final lat = _coord(entry[0]);
-      final lng = _coord(entry[1]);
-      if (lat == null || lng == null) continue;
-      out.add([lat, lng]);
-    }
-    return out.isEmpty ? null : out;
   }
 
   static double? _coord(dynamic value) {
@@ -177,6 +201,8 @@ class FirestorePayloadHelper {
     }
     if (value is List) {
       if (depth > 8) return null;
+      // Tableaux imbriqués interdits par Firestore — ne pas les laisser passer.
+      if (value.isNotEmpty && value.first is List) return null;
       final list = <dynamic>[];
       for (final item in value) {
         final sanitized = _sanitizeValue(item, depth: depth + 1);

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../utils/firestore_payload_helper.dart';
 import '../utils/ride_mode_helper.dart';
 
 class Booking {
@@ -161,7 +162,9 @@ class Booking {
       estimatedDistance: (data['estimatedDistance'] as num?)?.toDouble(),
       estimatedDuration: _intFromFirestore(data['estimatedDuration']),
       surgeMultiplier: (data['surgeMultiplier'] as num?)?.toDouble(),
-      routeCoordinates: _routeCoordinatesFromFirestore(data['routeCoordinates']),
+      routeCoordinates: FirestorePayloadHelper.decodeRouteCoordinatesFromFirestore(
+        data['routeCoordinates'],
+      ),
       payerName: data['payerName'],
       payerPhone: data['payerPhone'],
       passengerName: data['passengerName'],
@@ -221,7 +224,11 @@ class Booking {
       if (estimatedDuration != null) 'estimatedDuration': estimatedDuration,
       if (surgeMultiplier != null && surgeMultiplier! > 0)
         'surgeMultiplier': surgeMultiplier,
-      if (routeCoordinates != null) 'routeCoordinates': routeCoordinates,
+      if (routeCoordinates != null)
+        'routeCoordinates':
+            FirestorePayloadHelper.encodeRouteCoordinatesForFirestore(
+          routeCoordinates,
+        ),
       if (payerName != null) 'payerName': payerName,
       if (payerPhone != null) 'payerPhone': payerPhone,
       if (passengerName != null) 'passengerName': passengerName,
@@ -282,25 +289,5 @@ class Booking {
       if (normalized == 'false' || normalized == '0') return false;
     }
     return null;
-  }
-
-  static List<List<double>>? _routeCoordinatesFromFirestore(dynamic value) {
-    if (value == null) return null;
-    if (value is! List) return null;
-    final coordinates = <List<double>>[];
-    for (final entry in value) {
-      if (entry is! List) continue;
-      final point = <double>[];
-      for (final coordinate in entry) {
-        if (coordinate is num) {
-          point.add(coordinate.toDouble());
-        } else if (coordinate is String) {
-          final parsed = double.tryParse(coordinate);
-          if (parsed != null) point.add(parsed);
-        }
-      }
-      if (point.length >= 2) coordinates.add(point);
-    }
-    return coordinates.isEmpty ? null : coordinates;
   }
 }

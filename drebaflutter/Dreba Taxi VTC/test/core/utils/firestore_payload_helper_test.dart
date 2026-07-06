@@ -70,13 +70,61 @@ void main() {
       expect(payload['status'], 'pending');
       expect(payload['pickupLocation'], isA<Map>());
       expect(payload['destinationLocation'], isA<Map>());
-      expect(payload['routeCoordinates'], isA<List>());
+      final route = payload['routeCoordinates'] as List;
+      expect(route, isA<List>());
+      expect(route.first, isA<Map>());
+      expect((route.first as Map)['lat'], 13.5);
       expect(payload['estimatedDuration'], 12.0);
       expect(payload.containsKey('createdAt'), isTrue);
       expect(payload.containsKey('updatedAt'), isTrue);
       _assertJsonSafe(payload);
+      _assertNoNestedArrays(payload);
     });
   });
+
+  group('FirestorePayloadHelper route encode/decode', () {
+    test('encode évite les tableaux imbriqués', () {
+      final encoded = FirestorePayloadHelper.encodeRouteCoordinatesForFirestore([
+        [13.5, 2.1],
+        [13.6, 2.2],
+      ]);
+      expect(encoded, isNotNull);
+      expect(encoded!.first.containsKey('lat'), isTrue);
+      expect(
+        FirestorePayloadHelper.decodeRouteCoordinatesFromFirestore(encoded),
+        [
+          [13.5, 2.1],
+          [13.6, 2.2],
+        ],
+      );
+    });
+
+    test('decode le format legacy [[lat,lng],…]', () {
+      expect(
+        FirestorePayloadHelper.decodeRouteCoordinatesFromFirestore([
+          [13.5, 2.1],
+        ]),
+        [
+          [13.5, 2.1],
+        ],
+      );
+    });
+  });
+}
+
+void _assertNoNestedArrays(dynamic value) {
+  if (value is List) {
+    for (final item in value) {
+      expect(item is! List, true, reason: 'tableau imbriqué interdit Firestore');
+      _assertNoNestedArrays(item);
+    }
+    return;
+  }
+  if (value is Map) {
+    for (final entry in value.values) {
+      _assertNoNestedArrays(entry);
+    }
+  }
 }
 
 void _assertJsonSafe(dynamic value) {

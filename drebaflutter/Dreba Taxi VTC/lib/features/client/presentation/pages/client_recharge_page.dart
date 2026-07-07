@@ -116,10 +116,6 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
     }
   }
 
-  Set<String> get _walletLookupIds => {
-        if (_clientId != null && _clientId!.isNotEmpty) _clientId!,
-      };
-
   Future<void> _loadBalance() async {
     if (_clientId == null) return;
     try {

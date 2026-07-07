@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -33,6 +31,7 @@ import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/locked_price_helper.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../../../core/utils/firestore_error_helper.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/background_location_disclosure_dialog.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
@@ -893,11 +892,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       }
     } catch (e, st) {
       debugPrint('acceptBooking error: $e\n$st');
-      final errorText = e is FirebaseException
-          ? (e.message ?? e.code)
-          : e.toString().contains('converted future')
-              ? 'Connexion ou permissions Firebase indisponibles. Rechargez la page ou vérifiez votre session.'
-              : e.toString().replaceAll('Exception: ', '');
+      final errorText = FirestoreErrorHelper.userFriendlyMessage(e);
       final lowerError = errorText.toLowerCase();
       final insufficientCommissionError =
           lowerError.contains('solde crédit insuffisant') ||

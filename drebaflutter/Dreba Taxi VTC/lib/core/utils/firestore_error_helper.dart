@@ -10,9 +10,12 @@ class FirestoreErrorHelper {
     }
 
     final raw = error.toString();
-    if (raw.contains('converted Future') ||
-        raw.contains('ERR_NAME_NOT_RESOLVED') ||
-        raw.contains('name_not_resolved')) {
+    final lowerRaw = raw.toLowerCase();
+    if (lowerRaw.contains('converted future') ||
+        lowerRaw.contains('err_name_not_resolved') ||
+        lowerRaw.contains('name_not_resolved') ||
+        lowerRaw.contains('dart exception thrown from converted future') ||
+        lowerRaw.contains("use the properties 'error'")) {
       return 'Connexion au serveur impossible. Vérifiez votre internet et réessayez.';
     }
     if (raw.contains('minified:') ||

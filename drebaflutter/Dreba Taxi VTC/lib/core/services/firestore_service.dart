@@ -702,38 +702,64 @@ class FirestoreService {
 
     final pricingConfig = await PricingService.getPricingConfig();
     final commissionPercent = pricingConfig.commissionPercent;
+    String? businessError;
 
     await _firestore.runTransaction((transaction) async {
       final bookingRef = _firestore.collection('bookings').doc(bookingId);
       final bookingSnap = await transaction.get(bookingRef);
       if (!bookingSnap.exists) {
-        throw Exception('Réservation introuvable');
+        businessError = 'Réservation introuvable';
+        return;
       }
       final booking = Booking.fromFirestore(bookingSnap);
       if (booking.status != 'pending') {
-        throw Exception(
-          'Cette course a déjà été acceptée par un autre chauffeur.',
-        );
+        businessError = 'Cette course a déjà été acceptée par un autre chauffeur.';
+        return;
       }
       if (booking.driverId != null && booking.driverId!.trim().isNotEmpty) {
-        throw Exception(
-          'Cette course a déjà été acceptée par un autre chauffeur.',
-        );
+        businessError = 'Cette course a déjà été acceptée par un autre chauffeur.';
+        return;
       }
 
       final driverRef = _firestore.collection('drivers').doc(driverId);
       final driverSnap = await transaction.get(driverRef);
-      final driverData = driverSnap.data() ?? {};
-      if (driverData['isOccupied'] == true) {
-        throw Exception(
-          'Vous avez déjà une course en cours. Terminez-la avant d\'en accepter une autre.',
-        );
+      if (!driverSnap.exists) {
+        businessError =
+            'Profil chauffeur introuvable. Déconnectez-vous puis reconnectez-vous.';
+        return;
       }
+      final driverData = driverSnap.data() ?? {};
       final currentBookingId = driverData['currentBookingId']?.toString().trim();
-      if (currentBookingId != null && currentBookingId.isNotEmpty) {
-        throw Exception(
-          'Vous avez déjà une course en cours. Terminez-la avant d\'en accepter une autre.',
-        );
+      if (driverData['isOccupied'] == true ||
+          (currentBookingId != null && currentBookingId.isNotEmpty)) {
+        var hasActiveRide = driverData['isOccupied'] == true;
+        if (currentBookingId != null &&
+            currentBookingId.isNotEmpty &&
+            currentBookingId != bookingId) {
+          final activeBookingRef =
+              _firestore.collection('bookings').doc(currentBookingId);
+          final activeBookingSnap = await transaction.get(activeBookingRef);
+          if (activeBookingSnap.exists) {
+            final activeStatus =
+                (activeBookingSnap.data()?['status'] as String?)
+                    ?.toLowerCase()
+                    .trim();
+            hasActiveRide = const {
+              'pending',
+              'accepted',
+              'driver_approaching',
+              'driver_arrived',
+              'in_progress',
+            }.contains(activeStatus);
+          } else {
+            hasActiveRide = false;
+          }
+        }
+        if (hasActiveRide) {
+          businessError =
+              'Vous avez déjà une course en cours. Terminez-la avant d\'en accepter une autre.';
+          return;
+        }
       }
 
       final ridePrice = LockedPriceHelper.contractPrice(booking) ??
@@ -820,6 +846,9 @@ class FirestoreService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
     });
+    if (businessError != null) {
+      throw Exception(businessError!);
+    }
 
     // Données booking/ridePrice hors transaction : relecture pour sécurité financière
     final bookingSnapAfter =

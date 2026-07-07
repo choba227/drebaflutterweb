@@ -2209,6 +2209,44 @@ class FirestoreService {
     })();
   }
 
+  /// Dernières transactions portefeuille client (tous les IDs session connus).
+  Stream<List<WalletTransaction>> watchClientWalletTransactionsForSession({
+    String? clientId,
+    String? phoneE164,
+  }) {
+    final ids = WalletService.clientWalletLookupIds(
+      clientId: clientId,
+      phoneE164: phoneE164,
+    ).where((id) => id.isNotEmpty).toList();
+    if (ids.isEmpty) {
+      return Stream.value(const []);
+    }
+    if (ids.length == 1) {
+      return watchClientWalletTransactions(ids.first);
+    }
+    return (() async* {
+      await _ensureAuth();
+      yield* _firestore
+          .collection('walletTransactions')
+          .where('clientId', whereIn: ids.take(10).toList())
+          .orderBy('timestamp', descending: true)
+          .limit(150)
+          .snapshots()
+          .map((snapshot) {
+        final list = <WalletTransaction>[];
+        for (final doc in snapshot.docs) {
+          try {
+            list.add(WalletTransaction.fromFirestore(doc));
+          } catch (e) {
+            debugPrint(
+                'watchClientWalletTransactionsForSession: skip ${doc.id} — $e');
+          }
+        }
+        return list;
+      });
+    })();
+  }
+
   /// Dernières transactions portefeuille client (flux monétaire). Limité à 150 pour perf.
   Stream<List<WalletTransaction>> watchClientWalletTransactions(
       String clientId) {

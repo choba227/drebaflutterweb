@@ -13,6 +13,7 @@ import '../../../../core/config/google_maps_config.dart';
 import '../../../../core/constants/map_bounds.dart';
 import '../../../../core/routing/route_observer.dart';
 import '../../../../core/models/booking_model.dart';
+import '../../../../core/models/client_wallet_snapshot.dart';
 import '../../../../core/services/address_search_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
@@ -90,6 +91,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   int _step = 1;
   String? _clientPhone;
+  String? _clientPhoneE164;
 
   /// ID client Firestore (uid pour Google/email, phone8 pour connexion téléphone).
   String? _clientId;
@@ -172,6 +174,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// Mode économie : connexion faible → style léger + polyline fine (aucun impact sur précision).
   bool _isWeakConnection = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  StreamSubscription<ClientWalletSnapshot>? _walletSubscription;
 
   /// Évite de géocoder / déplacer la destination lors d'un recentrage programmé (GPS, retour page).
   bool _suppressCameraIdle = false;
@@ -357,11 +360,33 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             ?.replaceAll('+227', '')
             .replaceAll(RegExp(r'\D'), '') ??
         '';
-    final effectiveClientId = clientId ?? (phone8.length >= 8 ? phone8 : null);
+    final effectiveClientId = WalletService.canonicalClientWalletId(
+          clientId: clientId,
+          phoneE164: phoneE164,
+        ) ??
+        (phone8.length >= 8 ? phone8 : null);
     if (effectiveClientId == null || effectiveClientId.isEmpty) {
       if (mounted) AppNavigationHelper.openClientLogin(context);
       return;
     }
+
+    await WalletService.prepareClientWalletSession(
+      clientId: clientId,
+      phoneE164: phoneE164,
+    );
+    _walletSubscription?.cancel();
+    _walletSubscription =
+        WalletService.watchClientWalletForSession(
+      clientId: clientId,
+      phoneE164: phoneE164,
+    ).listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _walletBalance = snapshot.balance;
+        _outstandingAmount = snapshot.outstandingAmount;
+        _isLoadingWalletBalance = false;
+      });
+    });
 
     Position? pos = await LocationService.getLastKnownPosition();
     if (pos == null) pos = await LocationService.getCurrentPosition();
@@ -372,6 +397,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       setState(() {
         _isMyLocationLayerEnabled = true;
         _clientPhone = phone8;
+        _clientPhoneE164 = phoneE164;
         _clientId = effectiveClientId;
         _clientName = name ?? '';
         if (_pickupLocation == null) {
@@ -410,6 +436,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       if (mounted) {
         setState(() {
           _clientPhone = phone8;
+          _clientPhoneE164 = phoneE164;
           _clientId = effectiveClientId;
           _clientName = name ?? '';
         });
@@ -424,16 +451,17 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       setState(() => _isLoadingWalletBalance = true);
     }
     try {
-      final balance = await WalletService.getClientBalance(clientId);
-      final outstanding =
-          await ClientOutstandingService.getOutstandingAmount(clientId);
+      final snapshot = await WalletService.getClientWalletMerged(
+        clientId: clientId,
+        phoneE164: _clientPhoneE164,
+      );
       if (!mounted) return;
       setState(() {
-        _walletBalance = balance;
-        _outstandingAmount = outstanding;
+        _walletBalance = snapshot.balance;
+        _outstandingAmount = snapshot.outstandingAmount;
       });
     } catch (_) {
-      // Le flux reste fonctionnel même si le solde n'est pas récupéré.
+      // Le flux stream reste la source de vérité.
     } finally {
       if (mounted) {
         setState(() => _isLoadingWalletBalance = false);
@@ -540,6 +568,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _routeDebounce?.cancel();
     _pickupRefinementTimer?.cancel();
     _connectivitySubscription?.cancel();
+    _walletSubscription?.cancel();
     _destinationFocusNode.dispose();
     _pickupFocusNode.dispose();
     _destinationController.dispose();
@@ -1517,7 +1546,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       return;
     }
     if (_paymentMethod == 'wallet') {
-      final balance = await WalletService.getClientBalance(effectiveClientId);
+      final balance = _walletBalance ??
+          await WalletService.getClientBalanceForSession(
+            clientId: effectiveClientId,
+            phoneE164: _clientPhoneE164,
+          );
       final outstanding =
           await ClientOutstandingService.getOutstandingAmount(effectiveClientId);
       final price = _estimatedPrice ?? 0.0;

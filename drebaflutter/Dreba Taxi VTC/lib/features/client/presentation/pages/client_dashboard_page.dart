@@ -193,6 +193,12 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         clientId: resolvedClientId,
       );
     }
+    if (resolvedClientId != null || (phone != null && phone.isNotEmpty)) {
+      unawaited(WalletService.prepareClientWalletSession(
+        clientId: resolvedClientId,
+        phoneE164: phone,
+      ));
+    }
     _bindFirestoreStreams();
     _bindClientProfileStream();
     _bindActiveBookingGuard();
@@ -340,16 +346,19 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       );
     }
 
-    final walletIds = WalletService.clientWalletLookupIds(
+    final walletCanonical = WalletService.canonicalClientWalletId(
       clientId: clientId ?? resolvedClientId,
       phoneE164: phone,
     );
-    final walletKey = walletIds.join('|');
+    final walletKey = walletCanonical ?? '';
     if (walletKey.isNotEmpty && _streamsWalletKey != walletKey) {
       _streamsWalletKey = walletKey;
       _walletSnapshotStream = FirestoreStreamCache.getOrCreate(
         'client_wallet:$walletKey',
-        () => WalletService.watchClientWalletMerged(walletIds),
+        () => WalletService.watchClientWalletForSession(
+          clientId: clientId ?? resolvedClientId,
+          phoneE164: phone,
+        ),
       );
     }
   }
@@ -2639,16 +2648,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   Widget _buildWalletTab() {
-    final phone8 = _clientPhoneE164 != null
-        ? _clientPhoneE164!
-            .replaceAll('+227', '')
-            .replaceAll(RegExp(r'\D'), '')
-        : null;
-    final walletIds = WalletService.clientWalletLookupIds(
-      clientId: _clientId ?? phone8,
-      phoneE164: _clientPhoneE164,
-    );
-    if (walletIds.isEmpty) {
+    if (_clientId == null || _clientId!.isEmpty) {
       return Center(
         child: Text(
           'Connectez-vous pour voir votre portefeuille',
@@ -2657,12 +2657,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       );
     }
 
-    for (final id in walletIds) {
-      WalletService.ensureClientWallet(id);
-    }
-
     final walletStream = _walletSnapshotStream ??
-        WalletService.watchClientWalletMerged(walletIds);
+        WalletService.watchClientWalletForSession(
+          clientId: _clientId,
+          phoneE164: _clientPhoneE164,
+        );
 
     return RepaintBoundary(
       child: StreamBuilder<ClientWalletSnapshot>(

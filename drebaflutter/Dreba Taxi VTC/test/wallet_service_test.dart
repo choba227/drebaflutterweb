@@ -35,13 +35,21 @@ void main() {
       expect(WalletService.canOperateWithBalance(5000), isTrue);
     });
 
-    test('clientWalletLookupIds regroupe UID et téléphone 8 chiffres', () {
-      final ids = WalletService.clientWalletLookupIds(
-        clientId: 'firebaseUid123',
-        phoneE164: '+22790123456',
+    test('canonicalClientWalletId préfère l\'UID session', () {
+      expect(
+        WalletService.canonicalClientWalletId(
+          clientId: 'firebaseUid123',
+          phoneE164: '+22790123456',
+        ),
+        'firebaseUid123',
       );
-      expect(ids, contains('firebaseUid123'));
-      expect(ids, contains('90123456'));
+    });
+
+    test('canonicalClientWalletId retombe sur le téléphone', () {
+      expect(
+        WalletService.canonicalClientWalletId(phoneE164: '+22790123456'),
+        '90123456',
+      );
     });
   });
 }

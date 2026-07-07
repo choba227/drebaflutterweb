@@ -100,14 +100,27 @@ class RideCompletionService {
     final clientTotalCharged = rideFare + outstandingTotal + tip;
 
     if (effectivePaymentMethod == 'wallet' && clientId != null) {
-      final balance = await WalletService.getClientBalance(clientId);
-      if (balance < clientTotalCharged) {
-        return RideCompletionResult(
-          success: false,
-          error:
-              'Solde insuffisant (${balance.toStringAsFixed(0)} FCFA). Total à payer : ${clientTotalCharged.toStringAsFixed(0)} FCFA'
-              '${outstandingTotal > 0 ? ' (dont ${outstandingTotal.toStringAsFixed(0)} F à régulariser)' : ''}.',
+      final bookingSnapPre = await bookingRef.get();
+      final prepaid = (bookingSnapPre.data()?['walletPrepaidAmount'] as num?)
+              ?.toDouble() ??
+          0.0;
+      final walletAmountDue = prepaid > 0
+          ? (clientTotalCharged - prepaid).clamp(0.0, double.infinity)
+          : clientTotalCharged;
+
+      if (walletAmountDue > 0) {
+        final balance = await WalletService.getClientBalanceForSession(
+          clientId: clientId,
+          phoneE164: booking.clientPhone,
         );
+        if (balance < walletAmountDue) {
+          return RideCompletionResult(
+            success: false,
+            error:
+                'Solde insuffisant (${balance.toStringAsFixed(0)} FCFA). Total à payer : ${walletAmountDue.toStringAsFixed(0)} FCFA'
+                '${outstandingTotal > 0 ? ' (dont ${outstandingTotal.toStringAsFixed(0)} F à régulariser)' : ''}.',
+          );
+        }
       }
     }
 
@@ -223,29 +236,41 @@ class RideCompletionService {
 
       if (clientId != null && driverId != null) {
         if (paymentMethodNorm == 'wallet') {
-          final debitDesc = outstandingTotal > 0
-              ? 'Course + régularisation (${outstandingTotal.toStringAsFixed(0)} F)'
-              : 'Paiement ${RideLabelHelper.rideNameFromId(bookingId)}';
-          final debited = await WalletService.debitClientWallet(
-            clientId: clientId,
-            amount: clientTotalCharged,
-            bookingId: bookingId,
-            description: debitDesc,
-          );
-          if (!debited) {
-            await _updateInvoicePaymentStatus(bookingId, 'failed',
-                invoiceId: invoiceRef.id);
-            await _recordFailedPaymentAlert(
+          final bookingSnap = await bookingRef.get();
+          final prepaid = (bookingSnap.data()?['walletPrepaidAmount'] as num?)
+                  ?.toDouble() ??
+              0.0;
+          final amountToDebit = prepaid > 0
+              ? (clientTotalCharged - prepaid).clamp(0.0, double.infinity)
+              : clientTotalCharged;
+
+          if (amountToDebit > 0) {
+            final debitDesc = outstandingTotal > 0
+                ? 'Course + régularisation (${outstandingTotal.toStringAsFixed(0)} F)'
+                : 'Paiement ${RideLabelHelper.rideNameFromId(bookingId)}';
+            final debited = await WalletService.debitClientWallet(
+              clientId: clientId,
+              amount: amountToDebit,
               bookingId: bookingId,
-              invoiceId: invoiceRef.id,
-              reason: 'wallet_debit_failed',
-              detail: 'Solde insuffisant après marquage course terminée',
+              description: prepaid > 0
+                  ? '$debitDesc (complément après prépaiement)'
+                  : debitDesc,
             );
-            return RideCompletionResult(
-              success: false,
-              error:
-                  'Solde portefeuille insuffisant pour le total (${clientTotalCharged.toStringAsFixed(0)} FCFA). Rechargez puis réessayez.',
-            );
+            if (!debited) {
+              await _updateInvoicePaymentStatus(bookingId, 'failed',
+                  invoiceId: invoiceRef.id);
+              await _recordFailedPaymentAlert(
+                bookingId: bookingId,
+                invoiceId: invoiceRef.id,
+                reason: 'wallet_debit_failed',
+                detail: 'Solde insuffisant après marquage course terminée',
+              );
+              return RideCompletionResult(
+                success: false,
+                error:
+                    'Solde portefeuille insuffisant pour le total (${clientTotalCharged.toStringAsFixed(0)} FCFA). Rechargez puis réessayez.',
+              );
+            }
           }
           if (outstandingTotal > 0) {
             await ClientOutstandingService.settleAllPendingForClient(

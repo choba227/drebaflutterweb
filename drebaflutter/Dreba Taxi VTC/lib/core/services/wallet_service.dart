@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
@@ -40,7 +42,7 @@ class WalletService {
     return 0.0;
   }
 
-  /// Solde portefeuille client
+  /// Solde portefeuille client (un seul document — préférer [getClientWalletMerged]).
   static Future<double> getClientBalance(String clientId) async {
     try {
       final doc = await FirebaseFirestore.instance
@@ -52,6 +54,18 @@ class WalletService {
       debugPrint('WalletService getClientBalance: $e');
       return 0.0;
     }
+  }
+
+  /// Solde portefeuille sur l'ID canonique de session.
+  static Future<double> getClientBalanceForSession({
+    String? clientId,
+    String? phoneE164,
+  }) async {
+    final snapshot = await getClientWalletMerged(
+      clientId: clientId,
+      phoneE164: phoneE164,
+    );
+    return snapshot.balance;
   }
 
   /// Identifiants possibles du portefeuille client (UID Firebase + téléphone 8 chiffres).
@@ -70,6 +84,170 @@ class WalletService {
       ids.add(digits);
     }
     return ids;
+  }
+
+  /// ID unique du portefeuille (comme [driverId] côté chauffeur).
+  /// Priorité : identifiant session Firestore, sinon téléphone 8 chiffres.
+  static String? canonicalClientWalletId({
+    String? clientId,
+    String? phoneE164,
+  }) {
+    final trimmed = clientId?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+    final digits = phoneE164?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (digits.length >= 8) return digits.substring(digits.length - 8);
+    if (digits.isNotEmpty) return digits;
+    return null;
+  }
+
+  static final Set<String> _clientWalletConsolidationAttempted = {};
+
+  static double _outstandingFromData(Map<String, dynamic>? data) {
+    return (data?['outstandingAmount'] as num?)?.toDouble() ?? 0.0;
+  }
+
+  /// Prépare le portefeuille client à la connexion : création + fusion des doublons.
+  static Future<void> prepareClientWalletSession({
+    String? clientId,
+    String? phoneE164,
+  }) async {
+    final canonical = canonicalClientWalletId(
+      clientId: clientId,
+      phoneE164: phoneE164,
+    );
+    if (canonical == null || canonical.isEmpty) return;
+
+    await ensureClientWallet(canonical);
+
+    final lookupIds = clientWalletLookupIds(
+      clientId: clientId,
+      phoneE164: phoneE164,
+    );
+    if (lookupIds.length <= 1) return;
+
+    final consolidationKey = lookupIds.join('|');
+    if (_clientWalletConsolidationAttempted.contains(consolidationKey)) return;
+    _clientWalletConsolidationAttempted.add(consolidationKey);
+
+    try {
+      await _consolidateClientWallets(
+        canonicalId: canonical,
+        lookupIds: lookupIds,
+      );
+    } catch (e) {
+      debugPrint('WalletService prepareClientWalletSession: $e');
+    }
+  }
+
+  /// Fusionne les soldes éparpillés (ex. recharge sur phone8, débit sur UID) vers l'ID canonique.
+  static Future<void> _consolidateClientWallets({
+    required String canonicalId,
+    required Set<String> lookupIds,
+  }) async {
+    final others = lookupIds.where((id) => id != canonicalId).toList();
+    if (others.isEmpty) return;
+
+    final firestore = FirebaseFirestore.instance;
+    final canonicalRef =
+        firestore.collection(_clientWalletsCollection).doc(canonicalId);
+
+    await firestore.runTransaction((tx) async {
+      final canonicalSnap = await tx.get(canonicalRef);
+      var balance = _balanceFromData(canonicalSnap.data());
+      var outstanding = _outstandingFromData(canonicalSnap.data());
+      var moved = false;
+
+      for (final otherId in others) {
+        final otherRef =
+            firestore.collection(_clientWalletsCollection).doc(otherId);
+        final otherSnap = await tx.get(otherRef);
+        if (!otherSnap.exists) continue;
+
+        final otherBalance = _balanceFromData(otherSnap.data());
+        final otherOutstanding = _outstandingFromData(otherSnap.data());
+        if (otherBalance == 0 && otherOutstanding == 0) continue;
+
+        balance += otherBalance;
+        outstanding += otherOutstanding;
+        moved = true;
+
+        tx.set(
+          otherRef,
+          {
+            'balance': 0.0,
+            'outstandingAmount': 0.0,
+            'mergedInto': canonicalId,
+            'mergedAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+      }
+
+      if (!moved && canonicalSnap.exists) return;
+
+      tx.set(
+        canonicalRef,
+        {
+          'balance': balance,
+          'outstandingAmount': outstanding,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    });
+  }
+
+  /// Solde agrégé (tous les documents portefeuille connus pour cette session).
+  static Future<ClientWalletSnapshot> getClientWalletMerged({
+    String? clientId,
+    String? phoneE164,
+  }) async {
+    await prepareClientWalletSession(clientId: clientId, phoneE164: phoneE164);
+    final ids = clientWalletLookupIds(
+      clientId: clientId,
+      phoneE164: phoneE164,
+    );
+    if (ids.isEmpty) return const ClientWalletSnapshot();
+
+    if (ids.length == 1) {
+      final id = ids.first;
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection(_clientWalletsCollection)
+            .doc(id)
+            .get();
+        final data = doc.data();
+        return ClientWalletSnapshot(
+          balance: _balanceFromData(data),
+          outstandingAmount: _outstandingFromData(data),
+        );
+      } catch (e) {
+        debugPrint('WalletService getClientWalletMerged: $e');
+        return const ClientWalletSnapshot();
+      }
+    }
+
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection(_clientWalletsCollection)
+          .where(FieldPath.documentId, whereIn: ids.take(10).toList())
+          .get();
+      double balance = 0;
+      double outstanding = 0;
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        balance += _balanceFromData(data);
+        outstanding += _outstandingFromData(data);
+      }
+      return ClientWalletSnapshot(
+        balance: balance,
+        outstandingAmount: outstanding,
+      );
+    } catch (e) {
+      debugPrint('WalletService getClientWalletMerged: $e');
+      return const ClientWalletSnapshot();
+    }
   }
 
   /// Agrège les soldes si plusieurs documents portefeuille existent (ex. admin vs app).
@@ -100,7 +278,7 @@ class WalletService {
     });
   }
 
-  /// Solde + montant à régulariser (un seul listener Firestore par client).
+  /// Stream solde + montant à régulariser (un seul listener Firestore par client).
   static Stream<ClientWalletSnapshot> watchClientWalletSnapshot(String clientId) {
     if (clientId.isEmpty) {
       return Stream.value(const ClientWalletSnapshot());
@@ -113,10 +291,28 @@ class WalletService {
       final data = doc.data();
       return ClientWalletSnapshot(
         balance: _balanceFromData(data),
-        outstandingAmount:
-            (data?['outstandingAmount'] as num?)?.toDouble() ?? 0.0,
+        outstandingAmount: _outstandingFromData(data),
       );
     });
+  }
+
+  /// Temps réel sur l'ID canonique (modèle chauffeur : un doc, un stream).
+  static Stream<ClientWalletSnapshot> watchClientWalletForSession({
+    String? clientId,
+    String? phoneE164,
+  }) {
+    final canonical = canonicalClientWalletId(
+      clientId: clientId,
+      phoneE164: phoneE164,
+    );
+    if (canonical == null || canonical.isEmpty) {
+      return Stream.value(const ClientWalletSnapshot());
+    }
+    unawaited(prepareClientWalletSession(
+      clientId: clientId,
+      phoneE164: phoneE164,
+    ));
+    return watchClientWalletSnapshot(canonical);
   }
 
   /// Stream solde client (temps réel)

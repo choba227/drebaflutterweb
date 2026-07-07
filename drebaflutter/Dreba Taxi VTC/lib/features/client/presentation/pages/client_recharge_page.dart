@@ -93,31 +93,40 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
     }
     final name = await SessionService.getClientName();
     final firebaseClientId = await SessionService.getClientId();
+    final walletId = WalletService.canonicalClientWalletId(
+      clientId: firebaseClientId,
+      phoneE164: phoneE164,
+    );
+    if (walletId == null) {
+      if (mounted) AppNavigationHelper.openClientLogin(context);
+      return;
+    }
+    await WalletService.prepareClientWalletSession(
+      clientId: firebaseClientId,
+      phoneE164: phoneE164,
+    );
     if (mounted) {
       setState(() {
-        _clientId = phone8;
+        _clientId = walletId;
         _clientName = name ?? 'Client';
         _clientPhone = phone8;
         _phoneE164 = phoneE164;
         _firebaseClientId = firebaseClientId;
       });
-      await _loadBalance();
     }
   }
 
-  Set<String> get _walletLookupIds => WalletService.clientWalletLookupIds(
+  Set<String> get _walletLookupIds => {
+        if (_clientId != null && _clientId!.isNotEmpty) _clientId!,
+      };
+
+  Future<void> _loadBalance() async {
+    if (_clientId == null) return;
+    try {
+      final snapshot = await WalletService.getClientWalletMerged(
         clientId: _firebaseClientId ?? _clientId,
         phoneE164: _phoneE164,
       );
-
-  Future<void> _loadBalance() async {
-    final ids = _walletLookupIds;
-    if (ids.isEmpty) return;
-    try {
-      for (final id in ids) {
-        await WalletService.ensureClientWallet(id);
-      }
-      final snapshot = await WalletService.watchClientWalletMerged(ids).first;
       if (mounted) setState(() => _currentBalance = snapshot.balance);
     } catch (e) {
       debugPrint('Erreur chargement solde client: $e');
@@ -609,8 +618,7 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
   }
 
   Widget _buildBalanceCard() {
-    final walletIds = _walletLookupIds;
-    if (walletIds.isEmpty) {
+    if (_clientId == null || _clientId!.isEmpty) {
       return const RechargeBalanceCard(
         label: 'Solde',
         amountText: '...',
@@ -618,20 +626,23 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
       );
     }
     return StreamBuilder<ClientWalletSnapshot>(
-      stream: WalletService.watchClientWalletMerged(walletIds),
+      stream: WalletService.watchClientWalletForSession(
+        clientId: _firebaseClientId ?? _clientId,
+        phoneE164: _phoneE164,
+      ),
       builder: (context, snapshot) {
-        final balance = snapshot.data?.balance ?? 0.0;
-        final isLoading =
-            snapshot.connectionState == ConnectionState.waiting &&
-                !snapshot.hasData;
-        final isNegative = balance < 0;
+        final balance = snapshot.data?.balance;
+        final isLoading = balance == null &&
+            snapshot.connectionState == ConnectionState.waiting;
+        final displayBalance = balance ?? _currentBalance;
+        final isNegative = displayBalance < 0;
         final accentColor =
             isNegative ? AppTheme.errorRed : AppTheme.accentGold;
         return RechargeBalanceCard(
           label: isNegative ? 'Montant dû' : 'Solde',
           amountText: isLoading
               ? '...'
-              : '${isNegative ? '-' : ''}${balance.abs().toStringAsFixed(0)} FCFA',
+              : '${isNegative ? '-' : ''}${displayBalance.abs().toStringAsFixed(0)} FCFA',
           isLoading: isLoading,
           accentColor: accentColor,
           trailing: IconButton(

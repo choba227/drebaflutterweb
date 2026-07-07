@@ -82,8 +82,8 @@ if [ -f web/index.html ]; then
   sed -i "s|__GOOGLE_MAPS_API_KEY__|${GOOGLE_MAPS_API_KEY}|g" web/index.html || true
 fi
 
-echo ">> flutter build web --release --base-href / --pwa-strategy=none"
-flutter build web --release --base-href / --pwa-strategy=none "${DART_DEFINES[@]}"
+echo ">> flutter build web --release --base-href /"
+flutter build web --release --base-href / "${DART_DEFINES[@]}"
 
 # Vérifier que la clé Maps injectée n'est pas une clé Firebase
 if [ -f build/web/index.html ]; then

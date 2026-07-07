@@ -11,11 +11,12 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    # Ne pas faire échouer main si les secrets testvtc ne sont pas configurés.
+    if: ${{ secrets.TESTVTC_REPO_URL != '' && secrets.TESTVTC_GITHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Sync et push sw.js
-        if: ${{ secrets.TESTVTC_REPO_URL != '' && secrets.TESTVTC_GITHUB_TOKEN != '' }}
         env:
           TESTVTC_REPO_URL: ${{ secrets.TESTVTC_REPO_URL }}
           GIT_TOKEN: ${{ secrets.TESTVTC_GITHUB_TOKEN }}

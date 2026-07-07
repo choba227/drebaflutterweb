@@ -60,13 +60,17 @@ class AuthOptionButton extends StatelessWidget {
                 color: iconColor ?? iconDefaultColor,
               ),
               const SizedBox(width: 12),
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: onSurface,
-                  letterSpacing: 0.2,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: onSurface,
+                    letterSpacing: 0.2,
+                  ),
                 ),
               ),
             ],

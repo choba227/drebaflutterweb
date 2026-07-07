@@ -24,9 +24,15 @@ import '../widgets/connection_status_chip.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
 
-enum _DriverLoginMode { welcome, pinLogin }
-
-/// Page de connexion chauffeur — alignée sur le design client Dreba.
+/// Page de connexion chauffeur — numéro Niger + mot de passe affichés ensemble.
+///
+/// Le numéro et le mot de passe sont demandés en une seule étape : on ne
+/// dépend plus d'une vérification préalable « ce numéro existe-t-il ? » pour
+/// décider d'afficher le mot de passe ou de rediriger vers l'inscription.
+/// Cette vérification pouvait échouer silencieusement (réseau, Firestore) et
+/// envoyer par erreur vers l'inscription un chauffeur qui avait déjà un compte.
+/// Désormais, on tente directement la connexion ; seule une réponse explicite
+/// « aucun compte pour ce numéro » propose l'inscription.
 class DriverLoginPage extends StatefulWidget {
   const DriverLoginPage({super.key});
 
@@ -38,14 +44,12 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _pinController = TextEditingController();
-  final _pinFocusNode = FocusNode();
   final _authService = FirebaseAuthService();
   final _biometricService = BiometricAuthService();
   bool _isLoading = false;
   bool _obscurePin = true;
   bool _showBiometricButton = false;
   String _biometricLabel = 'Empreinte';
-  _DriverLoginMode _mode = _DriverLoginMode.welcome;
   /// État de connexion affiché à l'utilisateur (aucun effet sur la logique ou le mode offline).
   bool? _isConnected;
 
@@ -154,15 +158,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   void dispose() {
     _phoneController.dispose();
     _pinController.dispose();
-    _pinFocusNode.dispose();
     super.dispose();
-  }
-
-  void _switchToPinLogin() {
-    setState(() => _mode = _DriverLoginMode.pinLogin);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _pinFocusNode.requestFocus();
-    });
   }
 
   String? _validatePhoneDigits(String? value) {
@@ -175,29 +171,42 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   String _phoneDigits() =>
       _phoneController.text.replaceAll(RegExp(r'\D'), '');
 
-  Future<void> _handleContinue() async {
-    if (!_formKey.currentState!.validate()) return;
+  void _goToRegisterWithCurrentPhone() {
+    final phone = _phoneDigits();
+    context.push(
+      phone.length == 8
+          ? '/driver-register?phone=${Uri.encodeComponent(phone)}'
+          : '/driver-register',
+    );
+  }
+
+  /// Propose l'inscription lorsque la connexion échoue explicitement parce
+  /// qu'aucun compte n'existe pour ce numéro (et non à cause d'une erreur
+  /// réseau/technique, qui affiche un message d'erreur classique).
+  Future<void> _offerRegistrationForUnknownPhone() async {
     if (!mounted) return;
-    setState(() => _isLoading = true);
-    HapticFeedbackHelper.medium();
-    try {
-      final exists =
-          await _authService.driverPhoneAccountExists(_phoneController.text);
-      if (!mounted) return;
-      if (exists) {
-        _switchToPinLogin();
-        return;
-      }
-      final phone8 = _authService.normalizePhone(_phoneController.text);
-      context.push('/driver-register?phone=${Uri.encodeComponent(phone8)}');
-    } catch (e) {
-      if (mounted) {
-        _showError(AuthErrorHelper.userFriendlyAuthError(
-          e.toString().replaceFirst('Exception: ', ''),
-        ));
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+    final goRegister = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Compte chauffeur introuvable'),
+        content: const Text(
+          'Aucun compte chauffeur n\'existe pour ce numéro. '
+          'Vérifiez le numéro saisi ou inscrivez-vous via « Devenir chauffeur ».',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vérifier le numéro'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Devenir chauffeur'),
+          ),
+        ],
+      ),
+    );
+    if (goRegister == true && mounted) {
+      _goToRegisterWithCurrentPhone();
     }
   }
 
@@ -207,6 +216,8 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
 
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!mounted) return;
+    HapticFeedbackHelper.medium();
 
     setState(() => _isLoading = true);
 
@@ -234,47 +245,53 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
         _navigateAfterDriverLogin(driver);
       }
     } catch (e) {
-      if (mounted) {
-        String errorMessage = 'Erreur de connexion';
+      if (!mounted) return;
+      String errorMessage = 'Erreur de connexion';
 
-        try {
-          // Extraire le message d'erreur de manière plus propre
-          if (e is Exception) {
-            final message = e.toString();
-            if (message.contains('Exception: ')) {
-              errorMessage = message.replaceFirst('Exception: ', '');
-            } else if (message.contains(':')) {
-              final parts = message.split(':');
-              if (parts.length > 1) {
-                errorMessage = parts.sublist(1).join(':').trim();
-              } else {
-                errorMessage = message;
-              }
+      try {
+        // Extraire le message d'erreur de manière plus propre
+        if (e is Exception) {
+          final message = e.toString();
+          if (message.contains('Exception: ')) {
+            errorMessage = message.replaceFirst('Exception: ', '');
+          } else if (message.contains(':')) {
+            final parts = message.split(':');
+            if (parts.length > 1) {
+              errorMessage = parts.sublist(1).join(':').trim();
             } else {
               errorMessage = message;
             }
           } else {
-            // Sur web, les erreurs peuvent être des objets JavaScript
-            final errorStr = e.toString();
-            if (errorStr.contains('FirebaseException') ||
-                errorStr.contains('JavaScriptObject')) {
-              errorMessage =
-                  'Erreur de connexion Firebase. Vérifiez votre connexion internet.';
-            } else {
-              errorMessage = errorStr;
-            }
+            errorMessage = message;
           }
-        } catch (_) {
-          // Si la vérification échoue, utiliser toString()
+        } else {
+          // Sur web, les erreurs peuvent être des objets JavaScript
           final errorStr = e.toString();
-          errorMessage = errorStr.contains('FirebaseException') ||
-                  errorStr.contains('JavaScriptObject')
-              ? 'Erreur de connexion Firebase. Vérifiez votre connexion internet.'
-              : 'Erreur de connexion: $errorStr';
+          if (errorStr.contains('FirebaseException') ||
+              errorStr.contains('JavaScriptObject')) {
+            errorMessage =
+                'Erreur de connexion Firebase. Vérifiez votre connexion internet.';
+          } else {
+            errorMessage = errorStr;
+          }
         }
+      } catch (_) {
+        // Si la vérification échoue, utiliser toString()
+        final errorStr = e.toString();
+        errorMessage = errorStr.contains('FirebaseException') ||
+                errorStr.contains('JavaScriptObject')
+            ? 'Erreur de connexion Firebase. Vérifiez votre connexion internet.'
+            : 'Erreur de connexion: $errorStr';
+      }
 
-        errorMessage = AuthErrorHelper.userFriendlyAuthError(errorMessage.trim());
+      errorMessage = errorMessage.trim();
 
+      // Cas explicite « aucun compte pour ce numéro » : proposer l'inscription
+      // plutôt qu'un message d'erreur générique.
+      if (errorMessage.toLowerCase().contains('aucun compte chauffeur')) {
+        await _offerRegistrationForUnknownPhone();
+      } else {
+        errorMessage = AuthErrorHelper.userFriendlyAuthError(errorMessage);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(errorMessage),
@@ -500,7 +517,6 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
         isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
     final fillColor = isDark ? AppTheme.darkCard : null;
     final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
-    final isWelcome = _mode == _DriverLoginMode.welcome;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -572,7 +588,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          isWelcome ? 'Bonjour Chauffeur 👋' : 'Connexion',
+                          'Connexion',
                           style: GoogleFonts.poppins(
                             fontSize: ResponsiveHelper.titleFontSize(context) *
                                 1.25,
@@ -582,9 +598,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          isWelcome
-                              ? 'Recevez des courses, gérez vos gains et votre véhicule'
-                              : 'Entrez votre mot de passe pour accéder à votre espace',
+                          'Entrez votre numéro et votre mot de passe pour accéder à votre espace',
                           style: GoogleFonts.poppins(
                             fontSize: ResponsiveHelper.bodyFontSize(context),
                             color: secondaryColor,
@@ -592,7 +606,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                           ),
                         ),
                         SizedBox(height: horizontalPadding * 1.4),
-                        if (_showBiometricButton && isWelcome) ...[
+                        if (_showBiometricButton) ...[
                           AuthOptionButton(
                             onPressed:
                                 _isLoading ? null : _handleBiometricLogin,
@@ -607,101 +621,79 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                           enabled: !_isLoading,
                           validator: _validatePhoneDigits,
                         ),
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          alignment: Alignment.topCenter,
-                          child: isWelcome
-                              ? const SizedBox.shrink()
-                              : Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    const SizedBox(height: 16),
-                                    TextFormField(
-                                      controller: _pinController,
-                                      focusNode: _pinFocusNode,
-                                      decoration: InputDecoration(
-                                        labelText: 'Mot de passe',
-                                        fillColor: fillColor,
-                                        filled: fillColor != null,
-                                        prefixIcon: Icon(Icons.lock_outline,
-                                            color: secondaryColor),
-                                        suffixIcon: IconButton(
-                                          icon: Icon(
-                                            _obscurePin
-                                                ? Icons.visibility_outlined
-                                                : Icons.visibility_off_outlined,
-                                            color: secondaryColor,
-                                          ),
-                                          onPressed: () => setState(
-                                            () => _obscurePin = !_obscurePin,
-                                          ),
-                                        ),
-                                        border: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          borderSide:
-                                              BorderSide(color: borderColor),
-                                        ),
-                                        enabledBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          borderSide:
-                                              BorderSide(color: borderColor),
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          borderSide: const BorderSide(
-                                            color: _ctaColor,
-                                            width: 2,
-                                          ),
-                                        ),
-                                      ),
-                                      obscureText: _obscurePin,
-                                      keyboardType: TextInputType.visiblePassword,
-                                      inputFormatters:
-                                          LocalPasswordHelper.inputFormatters(),
-                                      validator: (v) {
-                                        if (_mode != _DriverLoginMode.pinLogin) {
-                                          return null;
-                                        }
-                                        return LocalPasswordHelper.validate(v);
-                                      },
-                                    ),
-                                    Align(
-                                      alignment: Alignment.centerRight,
-                                      child: TextButton(
-                                        onPressed: _isLoading
-                                            ? null
-                                            : () {
-                                                final phone = _phoneDigits();
-                                                context.push(
-                                                  phone.isNotEmpty
-                                                      ? '/forgot-password?type=driver&phone=${Uri.encodeComponent(phone)}'
-                                                      : '/forgot-password?type=driver',
-                                                );
-                                              },
-                                        child: Text(
-                                          'Mot de passe oublié ?',
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: _ctaColor,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _pinController,
+                          decoration: InputDecoration(
+                            labelText: 'Mot de passe',
+                            fillColor: fillColor,
+                            filled: fillColor != null,
+                            prefixIcon: Icon(Icons.lock_outline,
+                                color: secondaryColor),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscurePin
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                color: secondaryColor,
+                              ),
+                              onPressed: () => setState(
+                                () => _obscurePin = !_obscurePin,
+                              ),
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: borderColor),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: borderColor),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: _ctaColor,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                          obscureText: _obscurePin,
+                          keyboardType: TextInputType.visiblePassword,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) {
+                            if (!_isLoading) _handleLogin();
+                          },
+                          inputFormatters: LocalPasswordHelper.inputFormatters(),
+                          validator: LocalPasswordHelper.validate,
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _isLoading
+                                ? null
+                                : () {
+                                    final phone = _phoneDigits();
+                                    context.push(
+                                      phone.isNotEmpty
+                                          ? '/forgot-password?type=driver&phone=${Uri.encodeComponent(phone)}'
+                                          : '/forgot-password?type=driver',
+                                    );
+                                  },
+                            child: Text(
+                              'Mot de passe oublié ?',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: _ctaColor,
+                              ),
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 8),
                         SizedBox(
                           height: 52,
                           child: ElevatedButton(
-                            onPressed: _isLoading
-                                ? null
-                                : (isWelcome ? _handleContinue : _handleLogin),
+                            onPressed: _isLoading ? null : _handleLogin,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: _ctaColor,
                               foregroundColor: AppTheme.primaryBlack,
@@ -720,7 +712,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                     ),
                                   )
                                 : Text(
-                                    isWelcome ? 'Continuer' : 'Se connecter',
+                                    'Se connecter',
                                     style: GoogleFonts.poppins(
                                       fontWeight: FontWeight.w700,
                                       fontSize: 16,
@@ -728,8 +720,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                   ),
                           ),
                         ),
-                        if (isWelcome &&
-                            AuthFeatureFlags.showAlternateAuthMethods) ...[
+                        if (AuthFeatureFlags.showAlternateAuthMethods) ...[
                           const SizedBox(height: 28),
                           Row(
                             children: [
@@ -784,20 +775,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                           child: GestureDetector(
                             onTap: _isLoading
                                 ? null
-                                : () {
-                                    if (isWelcome) {
-                                      _handleContinue();
-                                    } else {
-                                      final phone = _phoneDigits();
-                                      if (phone.length == 8) {
-                                        context.push(
-                                          '/driver-register?phone=${Uri.encodeComponent(phone)}',
-                                        );
-                                      } else {
-                                        context.push('/driver-register');
-                                      }
-                                    }
-                                  },
+                                : _goToRegisterWithCurrentPhone,
                             child: RichText(
                               text: TextSpan(
                                 style: GoogleFonts.poppins(
@@ -805,15 +783,10 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                   color: secondaryColor,
                                 ),
                                 children: [
+                                  const TextSpan(
+                                      text: 'Pas encore inscrit ? '),
                                   TextSpan(
-                                    text: isWelcome
-                                        ? 'Déjà chauffeur Dreba ? '
-                                        : 'Pas encore inscrit ? ',
-                                  ),
-                                  TextSpan(
-                                    text: isWelcome
-                                        ? 'Se connecter'
-                                        : 'Devenir chauffeur',
+                                    text: 'Devenir chauffeur',
                                     style: GoogleFonts.poppins(
                                       fontWeight: FontWeight.w700,
                                       color: _ctaColor,
@@ -824,19 +797,6 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                             ),
                           ),
                         ),
-                        if (!isWelcome)
-                          Center(
-                            child: TextButton(
-                              onPressed: _isLoading
-                                  ? null
-                                  : () => setState(
-                                        () => _mode = _DriverLoginMode.welcome,
-                                      ),
-                              child: Text('Retour',
-                                  style: GoogleFonts.poppins(
-                                      color: secondaryColor)),
-                            ),
-                          ),
                       ],
                     ),
                   ),

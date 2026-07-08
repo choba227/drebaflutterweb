@@ -51,5 +51,25 @@ void main() {
         '90123456',
       );
     });
+
+    test('driverWalletLookupIds inclut UID et téléphone normalisé', () {
+      expect(
+        WalletService.driverWalletLookupIds(
+          driverId: 'driver_uid_1',
+          phoneE164: '+227 90 12 34 56',
+        ),
+        {'driver_uid_1', '90123456'},
+      );
+    });
+
+    test('canonicalDriverWalletId préfère driverId session', () {
+      expect(
+        WalletService.canonicalDriverWalletId(
+          driverId: 'driver_uid_1',
+          phoneE164: '+22790123456',
+        ),
+        'driver_uid_1',
+      );
+    });
   });
 }

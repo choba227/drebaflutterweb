@@ -755,21 +755,21 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       Expanded(
                         child: _buildNavItem(
                           context,
-                          icon: Icons.account_balance_wallet_outlined,
-                          activeIcon: Icons.account_balance_wallet,
-                          label: 'Portefeuille',
-                          isActive: currentIndex == 1,
-                          onTap: () => _onTabTap(1),
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildNavItem(
-                          context,
                           icon: Icons.receipt_long_outlined,
                           activeIcon: Icons.receipt_long,
                           label: 'Historique',
                           isActive: currentIndex == 2,
                           onTap: () => _onTabTap(2),
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildNavItem(
+                          context,
+                          icon: Icons.account_balance_wallet_outlined,
+                          activeIcon: Icons.account_balance_wallet,
+                          label: 'Portefeuille',
+                          isActive: currentIndex == 1,
+                          onTap: () => _onTabTap(1),
                         ),
                       ),
                       Expanded(

@@ -1202,6 +1202,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final periodLabel = DriverBookingEarningsHelper.periodLabel(
           _earningsPeriod,
         );
+        final chipTextColor = const Color(0xFF1E1E1E);
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -1277,24 +1278,19 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         final selected = _earningsPeriod == period;
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
-                          child: FilterChip(
-                            label: Text(
-                              DriverBookingEarningsHelper.periodLabel(period),
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.primaryBlack,
-                              ),
+                          child: _buildPeriodChip(
+                            label: DriverBookingEarningsHelper.periodLabel(
+                              period,
                             ),
                             selected: selected,
-                            onSelected: (_) {
-                              setState(() => _earningsPeriod = period);
-                            },
-                            selectedColor: Colors.white,
-                            backgroundColor: Colors.white.withOpacity(0.55),
-                            checkmarkColor: AppTheme.primaryBlack,
-                            side: BorderSide.none,
-                            visualDensity: VisualDensity.compact,
+                            onTap: () =>
+                                setState(() => _earningsPeriod = period),
+                            selectedColor: Colors.white.withValues(alpha: 0.95),
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.42,
+                            ),
+                            textColor: chipTextColor,
+                            borderColor: Colors.white.withValues(alpha: 0.62),
                           ),
                         );
                       }).toList(),
@@ -2688,7 +2684,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         const SizedBox(width: 12),
                         Expanded(
                           child: _buildHistoryStatCard(
-                            'Terminées',
+                            'Finies',
                             '${completed.length}',
                             Icons.check_circle,
                             AppTheme.primaryGreen,
@@ -2713,16 +2709,26 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           final selected = _earningsPeriod == period;
                           return Padding(
                             padding: const EdgeInsets.only(right: 6),
-                            child: FilterChip(
-                              label: Text(
-                                DriverBookingEarningsHelper.periodLabel(period),
-                                style: GoogleFonts.poppins(fontSize: 11),
+                            child: _buildPeriodChip(
+                              label: DriverBookingEarningsHelper.periodLabel(
+                                period,
                               ),
                               selected: selected,
-                              onSelected: (_) {
-                                setState(() => _earningsPeriod = period);
-                              },
-                              visualDensity: VisualDensity.compact,
+                              onTap: () =>
+                                  setState(() => _earningsPeriod = period),
+                              selectedColor: Theme.of(
+                                context,
+                              ).colorScheme.primary.withValues(alpha: 0.16),
+                              backgroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest
+                                  .withValues(alpha: 0.58),
+                              textColor: Theme.of(
+                                context,
+                              ).colorScheme.onSurface,
+                              borderColor: Theme.of(
+                                context,
+                              ).colorScheme.outline.withValues(alpha: 0.28),
                             ),
                           );
                         }).toList(),
@@ -2969,27 +2975,53 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     IconData icon,
     Color color,
   ) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final textColor = theme.colorScheme.onSurface;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.2)),
+        borderRadius: BorderRadius.circular(16),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            color.withValues(alpha: isDark ? 0.28 : 0.16),
+            color.withValues(alpha: isDark ? 0.12 : 0.06),
+          ],
+        ),
+        border: Border.all(
+          color: color.withValues(alpha: isDark ? 0.45 : 0.28),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: isDark ? 0.16 : 0.1),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: color),
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: isDark ? 0.12 : 0.66),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 16, color: color),
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   label,
                   style: GoogleFonts.poppins(
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.grey700,
+                    fontWeight: FontWeight.w700,
+                    color: textColor,
                   ),
                 ),
               ),
@@ -2999,13 +3031,43 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           Text(
             value,
             style: GoogleFonts.poppins(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
+              fontSize: 21,
+              fontWeight: FontWeight.w800,
               color: color,
+              letterSpacing: -0.2,
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPeriodChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    required Color selectedColor,
+    required Color backgroundColor,
+    required Color textColor,
+    required Color borderColor,
+  }) {
+    return FilterChip(
+      label: Text(
+        label,
+        style: GoogleFonts.poppins(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: textColor,
+        ),
+      ),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      selectedColor: selectedColor,
+      backgroundColor: backgroundColor,
+      checkmarkColor: textColor,
+      side: BorderSide(color: borderColor),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+      visualDensity: VisualDensity.compact,
     );
   }
 
@@ -3642,11 +3704,18 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     required bool isNegative,
     required bool compact,
   }) {
+    final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accentStart = isNegative ? AppTheme.errorRed : AppTheme.accentGold;
     final accentEnd = isNegative
         ? AppTheme.errorRed.withValues(alpha: 0.65)
         : AppTheme.primaryOrange;
+    final primaryTextColor = isNegative
+        ? AppTheme.errorRed
+        : (isDark ? colorScheme.onSurface : AppTheme.primaryBlack);
+    final secondaryTextColor = isNegative
+        ? AppTheme.errorRed.withValues(alpha: 0.9)
+        : (isDark ? colorScheme.onSurfaceVariant : AppTheme.grey700);
     final surfaceTop = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
     final surfaceBottom = isNegative
         ? null
@@ -3752,9 +3821,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               child: Icon(
                                 Icons.account_balance_wallet_rounded,
                                 size: 16,
-                                color: isNegative
-                                    ? AppTheme.errorRed
-                                    : AppTheme.primaryBlack,
+                                color: primaryTextColor,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -3763,9 +3830,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               style: GoogleFonts.poppins(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: isNegative
-                                    ? AppTheme.errorRed
-                                    : AppTheme.primaryBlack,
+                                color: primaryTextColor,
                               ),
                             ),
                           ],
@@ -3795,9 +3860,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                 style: GoogleFonts.poppins(
                                   fontSize: compact ? 22 : 28,
                                   fontWeight: FontWeight.w800,
-                                  color: isNegative
-                                      ? AppTheme.errorRed
-                                      : AppTheme.primaryBlack,
+                                  color: primaryTextColor,
                                   letterSpacing: -0.5,
                                 ),
                               )
@@ -3815,9 +3878,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           style: GoogleFonts.poppins(
                             fontSize: 11,
                             height: 1.3,
-                            color: isNegative
-                                ? AppTheme.errorRed
-                                : AppTheme.grey700,
+                            color: secondaryTextColor,
                           ),
                         ),
                       ],

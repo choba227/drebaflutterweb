@@ -93,7 +93,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            padding: EdgeInsets.all(compact ? 10 : 14),
+            padding: EdgeInsets.all(compact ? 8 : 14),
             decoration: BoxDecoration(
               color: AppTheme.accentGold.withOpacity(0.18),
               borderRadius: BorderRadius.circular(br),
@@ -101,10 +101,10 @@ class RidePhaseStatusBanner extends StatelessWidget {
             child: Icon(
               icon,
               color: AppTheme.accentGold,
-              size: compact ? 22 : 26,
+              size: compact ? 20 : 26,
             ),
           ),
-          SizedBox(width: compact ? 12 : 16),
+          SizedBox(width: compact ? 10 : 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,7 +113,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
                 Text(
                   label,
                   style: GoogleFonts.poppins(
-                    fontSize: compact ? 14 : 16,
+                    fontSize: compact ? 13 : 16,
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurface,
                   ),
@@ -125,7 +125,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
                   Text(
                     subtitle,
                     style: GoogleFonts.poppins(
-                      fontSize: 12,
+                      fontSize: compact ? 11 : 12,
                       color: theme.colorScheme.onSurface.withValues(
                         alpha: isDark ? 0.86 : 0.72,
                       ),

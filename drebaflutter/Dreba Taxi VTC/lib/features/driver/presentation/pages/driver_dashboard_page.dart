@@ -134,6 +134,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
+  Set<int> _visibleFluxSections = <int>{0, 1, 2};
   int _financesSegment = 0;
   DriverEarningsPeriod _earningsPeriod = DriverEarningsPeriod.today;
   int _nearbyPendingCount = 0;
@@ -3855,6 +3856,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           if (t.type == 'commission_refund' && t.amount < 0) return true;
           return false;
         }).toList();
+        final entreesGains = list
+            .where((t) => t.type == 'ride_credit')
+            .toList();
 
         int _sortTx(tx_model.Transaction a, tx_model.Transaction b) {
           final ad = a.timestamp ?? a.createdAt ?? DateTime(1970);
@@ -3863,6 +3867,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         }
 
         entrees.sort(_sortTx);
+        entreesGains.sort(_sortTx);
         sorties.sort(_sortTx);
 
         if (isLoading) {
@@ -3928,36 +3933,102 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: Text(
-                'Entrées (recharges, gains) et sorties (retraits, commissions).',
+                'Entrées, gains de courses et sorties. Touchez un onglet pour masquer/afficher une section.',
                 style: GoogleFonts.poppins(
                   fontSize: 13,
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
-            _FluxSection(
-              title: 'Entrées',
-              icon: Icons.south_west_rounded,
-              color: AppTheme.primaryGreen,
-              transactions: entrees,
-              numberFormat: _numberFormatFlux,
-              isDark: isDark,
-              colorScheme: colorScheme,
-              driverId: _driverId,
-              paymentLabelBuilder: _paymentLabel,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: SegmentedButton<int>(
+                multiSelectionEnabled: true,
+                emptySelectionAllowed: true,
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  textStyle: WidgetStatePropertyAll(
+                    GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                segments: const [
+                  ButtonSegment<int>(
+                    value: 0,
+                    icon: Icon(Icons.south_west_rounded, size: 18),
+                    label: Text('Entrées'),
+                  ),
+                  ButtonSegment<int>(
+                    value: 1,
+                    icon: Icon(Icons.attach_money_rounded, size: 18),
+                    label: Text('Gains'),
+                  ),
+                  ButtonSegment<int>(
+                    value: 2,
+                    icon: Icon(Icons.north_east_rounded, size: 18),
+                    label: Text('Sorties'),
+                  ),
+                ],
+                selected: _visibleFluxSections,
+                onSelectionChanged: (value) {
+                  setState(() => _visibleFluxSections = value);
+                },
+              ),
             ),
-            _FluxSection(
-              title: 'Sorties',
-              icon: Icons.north_east_rounded,
-              color: AppTheme.errorRed,
-              transactions: sorties,
-              numberFormat: _numberFormatFlux,
-              isDark: isDark,
-              colorScheme: colorScheme,
-              driverId: _driverId,
-              paymentLabelBuilder: _paymentLabel,
-            ),
-            if (entrees.isEmpty && sorties.isEmpty)
+            if (_visibleFluxSections.contains(0))
+              _FluxSection(
+                title: 'Entrées',
+                icon: Icons.south_west_rounded,
+                color: AppTheme.primaryGreen,
+                transactions: entrees,
+                numberFormat: _numberFormatFlux,
+                isDark: isDark,
+                colorScheme: colorScheme,
+                driverId: _driverId,
+                paymentLabelBuilder: _paymentLabel,
+              ),
+            if (_visibleFluxSections.contains(1))
+              _FluxSection(
+                title: 'Entrées de gains',
+                icon: Icons.attach_money_rounded,
+                color: AppTheme.accentGold,
+                transactions: entreesGains,
+                numberFormat: _numberFormatFlux,
+                isDark: isDark,
+                colorScheme: colorScheme,
+                driverId: _driverId,
+                paymentLabelBuilder: _paymentLabel,
+              ),
+            if (_visibleFluxSections.contains(2))
+              _FluxSection(
+                title: 'Sorties',
+                icon: Icons.north_east_rounded,
+                color: AppTheme.errorRed,
+                transactions: sorties,
+                numberFormat: _numberFormatFlux,
+                isDark: isDark,
+                colorScheme: colorScheme,
+                driverId: _driverId,
+                paymentLabelBuilder: _paymentLabel,
+              ),
+            if (_visibleFluxSections.isEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Text(
+                    'Aucune section affichée. Activez un onglet ci-dessus.',
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            if (entrees.isEmpty && entreesGains.isEmpty && sorties.isEmpty)
               Center(
                 child: Padding(
                   padding: const EdgeInsets.all(32),

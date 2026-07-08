@@ -2211,13 +2211,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                         ),
                   foregroundColor: theme.colorScheme.onSurface,
                   textStyle: GoogleFonts.poppins(
-                    fontSize: 13,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
-                  minimumSize: const Size.fromHeight(40),
+                  minimumSize: const Size.fromHeight(36),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 8,
+                    vertical: 6,
                   ),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(

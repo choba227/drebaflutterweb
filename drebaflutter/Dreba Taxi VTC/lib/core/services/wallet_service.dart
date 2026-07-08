@@ -628,13 +628,44 @@ class WalletService {
   }
 
   static final Set<String> _withdrawableRepairAttempted = {};
+  static final Set<String> _withdrawableRepairInProgress = {};
+
+  /// Reconstitue les gains retirables à partir des transactions chauffeur.
+  static double computeWithdrawableFromTransactions(
+    Iterable<Map<String, dynamic>> transactions,
+  ) {
+    double computed = 0;
+    for (final data in transactions) {
+      final type = data['type']?.toString() ?? '';
+      final amount = (data['amount'] as num?)?.toDouble() ?? 0;
+      if (type == 'ride_credit') {
+        final pm = (data['paymentMethod'] ?? '').toString().toLowerCase();
+        final eligible =
+            data['withdrawalEligible'] == true || pm == 'wallet';
+        if (eligible) computed += amount;
+      } else if (type == 'withdrawal') {
+        computed -= amount;
+      } else if (type == 'commission') {
+        computed -=
+            (data['withdrawableUsed'] as num?)?.toDouble() ?? 0;
+      } else if (type == 'withdrawal_refund' ||
+          type == 'withdrawal_cancel') {
+        computed += amount;
+      }
+    }
+    return computed < 0 ? 0 : computed;
+  }
 
   /// Corrige les gains retirables sous-comptés (courses wallet créditées en balance seule).
   static Future<void> repairWithdrawableEarningsIfUndershot(
-    String driverId,
-  ) async {
-    if (_withdrawableRepairAttempted.contains(driverId)) return;
-    _withdrawableRepairAttempted.add(driverId);
+    String driverId, {
+    bool force = false,
+  }) async {
+    if (driverId.trim().isEmpty) return;
+    if (!force && _withdrawableRepairAttempted.contains(driverId)) return;
+    if (_withdrawableRepairInProgress.contains(driverId)) return;
+    if (!force) _withdrawableRepairAttempted.add(driverId);
+    _withdrawableRepairInProgress.add(driverId);
     try {
       final ref = FirebaseFirestore.instance
           .collection(_driverCreditsCollection)
@@ -650,27 +681,9 @@ class WalletService {
           .limit(500)
           .get();
 
-      double computed = 0;
-      for (final d in txSnap.docs) {
-        final data = d.data();
-        final type = data['type']?.toString() ?? '';
-        final amount = (data['amount'] as num?)?.toDouble() ?? 0;
-        if (type == 'ride_credit') {
-          final pm = (data['paymentMethod'] ?? '').toString().toLowerCase();
-          final eligible =
-              data['withdrawalEligible'] == true || pm == 'wallet';
-          if (eligible) computed += amount;
-        } else if (type == 'withdrawal') {
-          computed -= amount;
-        } else if (type == 'commission') {
-          computed -=
-              (data['withdrawableUsed'] as num?)?.toDouble() ?? 0;
-        } else if (type == 'withdrawal_refund' ||
-            type == 'withdrawal_cancel') {
-          computed += amount;
-        }
-      }
-      if (computed < 0) computed = 0;
+      final computed = computeWithdrawableFromTransactions(
+        txSnap.docs.map((d) => d.data()),
+      );
 
       if (computed > stored + 0.5) {
         await ref.set(
@@ -686,6 +699,8 @@ class WalletService {
       }
     } catch (e) {
       debugPrint('WalletService repairWithdrawable: $e');
+    } finally {
+      _withdrawableRepairInProgress.remove(driverId);
     }
   }
 
@@ -709,16 +724,30 @@ class WalletService {
   }
 
   static Stream<DriverWalletFunds> watchDriverWalletFunds(String driverId) {
+    if (driverId.trim().isEmpty) {
+      return Stream.value(
+        const DriverWalletFunds(balance: 0, withdrawableEarnings: 0),
+      );
+    }
+    // Répare en tâche de fond les comptes legacy sous-comptés.
+    unawaited(repairWithdrawableEarningsIfUndershot(driverId));
     return FirebaseFirestore.instance
         .collection(_driverCreditsCollection)
         .doc(driverId)
         .snapshots()
         .map((doc) {
       final data = doc.data();
-      return DriverWalletFunds(
+      final funds = DriverWalletFunds(
         balance: _balanceFromData(data),
         withdrawableEarnings: _withdrawableFromData(data),
       );
+      if (funds.withdrawableEarnings <= 0 && funds.balance > 0) {
+        // Tentative de rattrapage opportuniste si la carte affiche 0 à tort.
+        unawaited(
+          repairWithdrawableEarningsIfUndershot(driverId, force: true),
+        );
+      }
+      return funds;
     });
   }
 

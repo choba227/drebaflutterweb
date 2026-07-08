@@ -2979,27 +2979,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final isDark = theme.brightness == Brightness.dark;
     final textColor = theme.colorScheme.onSurface;
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+      padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            color.withValues(alpha: isDark ? 0.28 : 0.16),
-            color.withValues(alpha: isDark ? 0.12 : 0.06),
+            color.withValues(alpha: isDark ? 0.22 : 0.12),
+            color.withValues(alpha: isDark ? 0.08 : 0.04),
           ],
         ),
         border: Border.all(
-          color: color.withValues(alpha: isDark ? 0.45 : 0.28),
+          color: color.withValues(alpha: isDark ? 0.35 : 0.24),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: isDark ? 0.16 : 0.1),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3007,32 +3000,32 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: isDark ? 0.12 : 0.66),
-                  borderRadius: BorderRadius.circular(10),
+                  color: Colors.white.withValues(alpha: isDark ? 0.1 : 0.58),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(icon, size: 16, color: color),
+                child: Icon(icon, size: 14, color: color),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   label,
                   style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
                     color: textColor,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             value,
             style: GoogleFonts.poppins(
-              fontSize: 21,
-              fontWeight: FontWeight.w800,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
               color: color,
               letterSpacing: -0.2,
             ),
@@ -3055,8 +3048,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       label: Text(
         label,
         style: GoogleFonts.poppins(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
           color: textColor,
         ),
       ),
@@ -3068,6 +3061,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       side: BorderSide(color: borderColor),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
       visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
   }
 
@@ -3442,40 +3436,24 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 color: colorScheme.onSurface,
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Tableau de bord wallet chauffeur',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
             const SizedBox(height: 12),
             Container(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(16),
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
                     AppTheme.primaryGreen.withValues(
-                      alpha: isDark ? 0.28 : 0.18,
+                      alpha: isDark ? 0.24 : 0.13,
                     ),
-                    AppTheme.accentGold.withValues(alpha: isDark ? 0.14 : 0.08),
+                    AppTheme.accentGold.withValues(alpha: isDark ? 0.11 : 0.05),
                   ],
                 ),
                 border: Border.all(
-                  color: AppTheme.primaryGreen.withValues(alpha: 0.35),
-                  width: 1.2,
+                  color: AppTheme.primaryGreen.withValues(alpha: 0.28),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppTheme.primaryGreen.withValues(alpha: 0.14),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -3483,11 +3461,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(9),
+                        padding: const EdgeInsets.all(7),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: Colors.white.withValues(
-                            alpha: isDark ? 0.14 : 0.7,
+                            alpha: isDark ? 0.12 : 0.64,
                           ),
                           border: Border.all(
                             color: AppTheme.primaryGreen.withValues(
@@ -3498,14 +3476,14 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         child: Icon(
                           Icons.savings_outlined,
                           color: AppTheme.primaryGreen,
-                          size: 20,
+                          size: 18,
                         ),
                       ),
                       const SizedBox(width: 10),
                       Text(
                         'Gains retirables',
                         style: GoogleFonts.poppins(
-                          fontSize: 15,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: colorScheme.onSurface,
                         ),
@@ -3518,7 +3496,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         ? '—'
                         : '${numberFormat.format(funds.withdrawableEarnings.round())} FCFA',
                     style: GoogleFonts.poppins(
-                      fontSize: 24,
+                      fontSize: 21,
                       fontWeight: FontWeight.w800,
                       color: AppTheme.primaryGreen,
                       letterSpacing: -0.3,
@@ -3528,32 +3506,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   Text(
                     'Uniquement les paiements via crédit client Dréba.',
                     style: GoogleFonts.poppins(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       color: colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _buildFinanceMetricPill(
-                        label: 'Disponible',
-                        value:
-                            '${numberFormat.format(funds.withdrawableEarnings.round())} FCFA',
-                        color: AppTheme.primaryGreen,
-                        isDark: isDark,
-                      ),
-                      _buildFinanceMetricPill(
-                        label: 'Total opérationnel',
-                        value:
-                            '${numberFormat.format(funds.operationalTotal.round())} FCFA',
-                        color: AppTheme.accentGold,
-                        isDark: isDark,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
@@ -3584,9 +3541,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         ),
                         foregroundColor: Colors.white,
                         elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                       ),
                     ),
@@ -3656,45 +3613,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ],
         );
       },
-    );
-  }
-
-  Widget _buildFinanceMetricPill({
-    required String label,
-    required String value,
-    required Color color,
-    required bool isDark,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: isDark ? 0.08 : 0.62),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: color.withValues(alpha: isDark ? 0.45 : 0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: GoogleFonts.poppins(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -4143,33 +4061,28 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: Text(
-                'Entrées, gains de courses et sorties. Touchez un onglet pour masquer/afficher une section.',
+                'Touchez un onglet pour afficher/masquer une section.',
                 style: GoogleFonts.poppins(
-                  fontSize: 13,
+                  fontSize: 12,
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
             Container(
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                gradient: LinearGradient(
-                  colors: [
-                    colorScheme.surfaceContainerHighest.withValues(
-                      alpha: isDark ? 0.42 : 0.78,
-                    ),
-                    colorScheme.surface.withValues(alpha: isDark ? 0.72 : 0.96),
-                  ],
+                borderRadius: BorderRadius.circular(12),
+                color: colorScheme.surfaceContainerHighest.withValues(
+                  alpha: isDark ? 0.28 : 0.54,
                 ),
                 border: Border.all(
-                  color: colorScheme.outline.withValues(alpha: 0.2),
+                  color: colorScheme.outline.withValues(alpha: 0.16),
                 ),
               ),
               child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   _buildFluxKpiPill(
                     label: 'Entrées',
@@ -4199,7 +4112,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ),
             ),
             Padding(
-              padding: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.only(bottom: 12),
               child: SegmentedButton<int>(
                 multiSelectionEnabled: true,
                 emptySelectionAllowed: true,
@@ -4213,7 +4126,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   ),
                   textStyle: WidgetStatePropertyAll(
                     GoogleFonts.poppins(
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -4221,17 +4134,17 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 segments: const [
                   ButtonSegment<int>(
                     value: 0,
-                    icon: Icon(Icons.south_west_rounded, size: 18),
+                    icon: Icon(Icons.south_west_rounded, size: 16),
                     label: Text('Entrées'),
                   ),
                   ButtonSegment<int>(
                     value: 1,
-                    icon: Icon(Icons.attach_money_rounded, size: 18),
+                    icon: Icon(Icons.attach_money_rounded, size: 16),
                     label: Text('Gains'),
                   ),
                   ButtonSegment<int>(
                     value: 2,
-                    icon: Icon(Icons.north_east_rounded, size: 18),
+                    icon: Icon(Icons.north_east_rounded, size: 16),
                     label: Text('Sorties'),
                   ),
                 ],
@@ -4334,19 +4247,19 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     required IconData icon,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: isDark ? 0.14 : 0.1),
-        borderRadius: BorderRadius.circular(12),
+        color: color.withValues(alpha: isDark ? 0.1 : 0.08),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: color.withValues(alpha: isDark ? 0.45 : 0.32),
+          color: color.withValues(alpha: isDark ? 0.35 : 0.26),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 6),
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 5),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -4354,7 +4267,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               Text(
                 label,
                 style: GoogleFonts.poppins(
-                  fontSize: 10,
+                  fontSize: 9,
                   fontWeight: FontWeight.w600,
                   color: color,
                 ),
@@ -4362,8 +4275,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               Text(
                 value,
                 style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                   color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
@@ -5516,36 +5429,36 @@ class _FluxSection extends StatelessWidget {
       (sum, t) => sum + t.amount.abs(),
     );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(bottom: 8),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
                     color: color.withOpacity(isDark ? 0.25 : 0.15),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Icon(icon, size: 20, color: color),
+                  child: Icon(icon, size: 16, color: color),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Text(
                   title,
                   style: GoogleFonts.poppins(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
                     color: colorScheme.onSurface,
                   ),
                 ),
                 const Spacer(),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
+                    horizontal: 8,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: isDark ? 0.2 : 0.12),
@@ -5557,8 +5470,8 @@ class _FluxSection extends StatelessWidget {
                   child: Text(
                     '${transactions.length} • ${numberFormat.format(sectionTotal.round())} FCFA',
                     style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
                       color: color,
                     ),
                   ),
@@ -5571,17 +5484,10 @@ class _FluxSection extends StatelessWidget {
               color: colorScheme.surfaceContainerHighest.withValues(
                 alpha: isDark ? 0.34 : 0.68,
               ),
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: color.withValues(alpha: isDark ? 0.28 : 0.2),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: color.withValues(alpha: isDark ? 0.12 : 0.08),
-                  blurRadius: 16,
-                  offset: const Offset(0, 8),
-                ),
-              ],
             ),
             child: ListView.separated(
               shrinkWrap: true,
@@ -5612,29 +5518,29 @@ class _FluxSection extends StatelessWidget {
                     HapticFeedbackHelper.selection();
                     _showTransactionDetail(context, t, numberFormat, driverId);
                   },
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(10),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
+                      horizontal: 12,
+                      vertical: 10,
                     ),
                     child: Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
                             color: amountColor.withValues(
                               alpha: isDark ? 0.22 : 0.14,
                             ),
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(8),
                           ),
                           child: Icon(
                             _iconForType(t.type),
-                            size: 16,
+                            size: 14,
                             color: amountColor,
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -5642,7 +5548,7 @@ class _FluxSection extends StatelessWidget {
                               Text(
                                 _labelForType(t.type),
                                 style: GoogleFonts.poppins(
-                                  fontSize: 14,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: colorScheme.onSurface,
                                 ),
@@ -5651,7 +5557,7 @@ class _FluxSection extends StatelessWidget {
                               Text(
                                 dateStr,
                                 style: GoogleFonts.poppins(
-                                  fontSize: 12,
+                                  fontSize: 11,
                                   color: colorScheme.onSurfaceVariant,
                                 ),
                               ),
@@ -5663,7 +5569,7 @@ class _FluxSection extends StatelessWidget {
                                       ? paymentLabelBuilder!(t.paymentMethod)
                                       : t.paymentMethod!,
                                   style: GoogleFonts.poppins(
-                                    fontSize: 11,
+                                    fontSize: 10,
                                     fontWeight: FontWeight.w500,
                                     color: colorScheme.primary,
                                   ),
@@ -5675,8 +5581,8 @@ class _FluxSection extends StatelessWidget {
                         Text(
                           '$sign${numberFormat.format(displayAmount.round())} FCFA',
                           style: GoogleFonts.poppins(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                             color: amountColor,
                           ),
                         ),

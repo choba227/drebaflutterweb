@@ -2057,9 +2057,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: EdgeInsets.only(left: hp * 0.5, right: sp),
+              padding: EdgeInsets.symmetric(horizontal: hp * 0.5),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Material(
                     color: (isDark ? AppTheme.grey800 : Colors.white)
@@ -2079,18 +2080,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       ),
                     ),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _ModernPillButton(
-                        icon: Icons.keyboard_arrow_down_rounded,
-                        label: 'Masquer',
-                        onTap: () {
-                          HapticFeedbackHelper.light();
-                          setState(() => _topPanelCollapsed = true);
-                        },
-                      ),
-                    ],
+                  _ModernPillButton(
+                    icon: Icons.keyboard_arrow_down_rounded,
+                    label: 'Masquer',
+                    onTap: () {
+                      HapticFeedbackHelper.light();
+                      setState(() => _topPanelCollapsed = true);
+                    },
                   ),
                 ],
               ),
@@ -2115,6 +2111,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final isDark = theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
     final br = ResponsiveHelper.borderRadius(context);
+    final contentInset = hp * 0.5;
     final driverLatLng = _getDriverLatLng();
     final pickupLatLng = _getPickupLatLng();
     final destLatLng = _getDestLatLng();
@@ -2168,17 +2165,20 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           ),
           const SizedBox(height: 10),
         ],
-        RidePhaseStatusBanner(
-          rideStatus: rideStatus,
-          forDriver: false,
-          etaMinutes: displayEtaMin,
-          distanceLabel: distanceSubtitle,
-          compact: true,
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: contentInset),
+          child: RidePhaseStatusBanner(
+            rideStatus: rideStatus,
+            forDriver: false,
+            etaMinutes: displayEtaMin,
+            distanceLabel: distanceSubtitle,
+            compact: true,
+          ),
         ),
         if (_booking != null) ...[
           const SizedBox(height: 10),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: hp * 0.5),
+            padding: EdgeInsets.symmetric(horizontal: contentInset),
             child: ClientBookingFareDisplay(
               booking: _booking!,
               mainFontSize: 15,
@@ -2189,7 +2189,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             (pickupLatLng != null || destLatLng != null)) ...[
           const SizedBox(height: 12),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: hp * 0.25),
+            padding: EdgeInsets.symmetric(horizontal: contentInset),
             child: SizedBox(
               width: double.infinity,
               child: FilledButton.tonalIcon(
@@ -3672,16 +3672,18 @@ class _ModernPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final radius = BorderRadius.circular(14);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: radius,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
             color: AppTheme.primaryOrange.withOpacity(isDark ? 0.15 : 0.1),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: radius,
             border: Border.all(
               color: AppTheme.primaryOrange.withOpacity(0.25),
               width: 1,

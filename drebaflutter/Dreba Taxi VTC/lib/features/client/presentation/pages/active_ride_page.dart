@@ -1256,7 +1256,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   void _goBackToDashboard() {
     FocusManager.instance.primaryFocus?.unfocus();
     if (!mounted) return;
-    context.go('/client-dashboard?tab=0');
+    final reset = DateTime.now().millisecondsSinceEpoch;
+    context.go('/client-dashboard?tab=0&reset=$reset');
   }
 
   void _blockRideExit() {
@@ -1318,7 +1319,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             backgroundColor: AppTheme.errorRed,
           ),
         );
-        if (mounted) context.go('/client-dashboard?tab=0');
+        if (mounted) _goBackToDashboard();
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1337,7 +1338,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final bookingId = widget.bookingId;
     final alreadyRated = await _firestore.hasRideRating(bookingId);
     if (!mounted || alreadyRated) {
-      if (mounted) context.go('/client-dashboard?tab=0');
+      if (mounted) _goBackToDashboard();
       return;
     }
     final result = await showRateRideDialog(context);
@@ -1375,7 +1376,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         }
       }
     }
-    if (mounted) context.go('/client-dashboard?tab=0');
+    if (mounted) _goBackToDashboard();
   }
 
   Future<void> _completeRide() async {
@@ -1591,8 +1592,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 });
               } else {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!_isDisposed && mounted)
-                    context.go('/client-dashboard?tab=0');
+                  if (!_isDisposed && mounted) _goBackToDashboard();
                 });
               }
               return const Center(child: CircularProgressIndicator());
@@ -3601,7 +3601,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       } catch (_) {}
     }
     if (!mounted) return;
-    context.go('/client-dashboard?tab=0');
+    _goBackToDashboard();
   }
 
   String _effectivePaymentMethod() {

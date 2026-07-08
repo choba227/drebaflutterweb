@@ -3288,33 +3288,51 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   }
 
   Widget _buildFinancesTab() {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(
-                value: 0,
-                label: Text('Vue d\'ensemble'),
-                icon: Icon(Icons.dashboard_outlined, size: 18),
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              color: colorScheme.surfaceContainerHighest.withValues(
+                alpha: isDark ? 0.38 : 0.74,
               ),
-              ButtonSegment(
-                value: 1,
-                label: Text('Mouvements'),
-                icon: Icon(Icons.swap_vert, size: 18),
+              border: Border.all(
+                color: colorScheme.outline.withValues(alpha: 0.18),
               ),
-            ],
-            selected: {_financesSegment},
-            onSelectionChanged: (value) {
-              HapticFeedbackHelper.selection();
-              setState(() => _financesSegment = value.first);
-            },
-            style: ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              textStyle: WidgetStatePropertyAll(
-                GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(
+                  value: 0,
+                  label: Text('Vue d\'ensemble'),
+                  icon: Icon(Icons.dashboard_outlined, size: 18),
+                ),
+                ButtonSegment(
+                  value: 1,
+                  label: Text('Mouvements'),
+                  icon: Icon(Icons.swap_vert, size: 18),
+                ),
+              ],
+              selected: {_financesSegment},
+              onSelectionChanged: (value) {
+                HapticFeedbackHelper.selection();
+                setState(() => _financesSegment = value.first);
+              },
+              style: ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                side: WidgetStatePropertyAll(BorderSide.none),
+                textStyle: WidgetStatePropertyAll(
+                  GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
           ),
@@ -3340,6 +3358,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         phoneE164: _driverPhoneE164,
       ),
       builder: (context, fundsSnap) {
+        final theme = Theme.of(context);
+        final colorScheme = theme.colorScheme;
+        final isDark = theme.brightness == Brightness.dark;
         final funds =
             fundsSnap.data ??
             const DriverWalletFunds(balance: 0, withdrawableEarnings: 0);
@@ -3356,36 +3377,75 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               style: GoogleFonts.poppins(
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
-                color: Theme.of(context).colorScheme.onSurface,
+                color: colorScheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Tableau de bord wallet chauffeur',
+              style: GoogleFonts.poppins(
+                fontSize: 13,
+                color: colorScheme.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 12),
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
               decoration: BoxDecoration(
-                color: AppTheme.primaryGreen.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: AppTheme.primaryGreen.withOpacity(0.25),
+                borderRadius: BorderRadius.circular(22),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    AppTheme.primaryGreen.withValues(
+                      alpha: isDark ? 0.28 : 0.18,
+                    ),
+                    AppTheme.accentGold.withValues(alpha: isDark ? 0.14 : 0.08),
+                  ],
                 ),
+                border: Border.all(
+                  color: AppTheme.primaryGreen.withValues(alpha: 0.35),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.primaryGreen.withValues(alpha: 0.14),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Icon(
-                        Icons.savings_outlined,
-                        color: AppTheme.primaryGreen,
-                        size: 22,
+                      Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(
+                            alpha: isDark ? 0.14 : 0.7,
+                          ),
+                          border: Border.all(
+                            color: AppTheme.primaryGreen.withValues(
+                              alpha: 0.35,
+                            ),
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.savings_outlined,
+                          color: AppTheme.primaryGreen,
+                          size: 20,
+                        ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                       Text(
                         'Gains retirables',
                         style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.grey800,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: colorScheme.onSurface,
                         ),
                       ),
                     ],
@@ -3396,9 +3456,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         ? '—'
                         : '${numberFormat.format(funds.withdrawableEarnings.round())} FCFA',
                     style: GoogleFonts.poppins(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
                       color: AppTheme.primaryGreen,
+                      letterSpacing: -0.3,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -3406,8 +3467,29 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                     'Uniquement les paiements via crédit client Dréba.',
                     style: GoogleFonts.poppins(
                       fontSize: 12,
-                      color: AppTheme.grey600,
+                      color: colorScheme.onSurfaceVariant,
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _buildFinanceMetricPill(
+                        label: 'Disponible',
+                        value:
+                            '${numberFormat.format(funds.withdrawableEarnings.round())} FCFA',
+                        color: AppTheme.primaryGreen,
+                        isDark: isDark,
+                      ),
+                      _buildFinanceMetricPill(
+                        label: 'Total opérationnel',
+                        value:
+                            '${numberFormat.format(funds.operationalTotal.round())} FCFA',
+                        color: AppTheme.accentGold,
+                        isDark: isDark,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   SizedBox(
@@ -3435,9 +3517,15 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             : 'Retrait indisponible (min. 1 000 FCFA)',
                       ),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryGreen,
+                        backgroundColor: AppTheme.primaryGreen.withValues(
+                          alpha: isDark ? 0.9 : 1,
+                        ),
                         foregroundColor: Colors.white,
+                        elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                       ),
                     ),
                   ),
@@ -3455,17 +3543,27 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Theme.of(
-                  context,
-                ).colorScheme.surfaceContainerHighest.withOpacity(0.5),
-                borderRadius: BorderRadius.circular(12),
+                color: colorScheme.surfaceContainerHighest.withValues(
+                  alpha: isDark ? 0.45 : 0.68,
+                ),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppTheme.accentGold.withValues(alpha: 0.25),
+                ),
               ),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 20,
-                    color: AppTheme.accentGold,
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accentGold.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.info_outline,
+                      size: 18,
+                      color: AppTheme.accentGold,
+                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -3474,7 +3572,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       '(solde + gains wallet). Commission prélevée à l\'acceptation.',
                       style: GoogleFonts.poppins(
                         fontSize: 12,
-                        color: AppTheme.grey700,
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -3496,6 +3594,45 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ],
         );
       },
+    );
+  }
+
+  Widget _buildFinanceMetricPill({
+    required String label,
+    required String value,
+    required Color color,
+    required bool isDark,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: isDark ? 0.08 : 0.62),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: color.withValues(alpha: isDark ? 0.45 : 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: GoogleFonts.poppins(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -3869,6 +4006,18 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         entrees.sort(_sortTx);
         entreesGains.sort(_sortTx);
         sorties.sort(_sortTx);
+        final totalEntrees = entrees.fold<double>(
+          0,
+          (sum, t) => sum + t.amount.abs(),
+        );
+        final totalGains = entreesGains.fold<double>(
+          0,
+          (sum, t) => sum + t.amount.abs(),
+        );
+        final totalSorties = sorties.fold<double>(
+          0,
+          (sum, t) => sum + t.amount.abs(),
+        );
 
         if (isLoading) {
           return ListView(
@@ -3940,6 +4089,54 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 ),
               ),
             ),
+            Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: LinearGradient(
+                  colors: [
+                    colorScheme.surfaceContainerHighest.withValues(
+                      alpha: isDark ? 0.42 : 0.78,
+                    ),
+                    colorScheme.surface.withValues(alpha: isDark ? 0.72 : 0.96),
+                  ],
+                ),
+                border: Border.all(
+                  color: colorScheme.outline.withValues(alpha: 0.2),
+                ),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _buildFluxKpiPill(
+                    label: 'Entrées',
+                    value:
+                        '+${_numberFormatFlux.format(totalEntrees.round())} FCFA',
+                    color: AppTheme.primaryGreen,
+                    isDark: isDark,
+                    icon: Icons.south_west_rounded,
+                  ),
+                  _buildFluxKpiPill(
+                    label: 'Gains',
+                    value:
+                        '+${_numberFormatFlux.format(totalGains.round())} FCFA',
+                    color: AppTheme.accentGold,
+                    isDark: isDark,
+                    icon: Icons.attach_money_rounded,
+                  ),
+                  _buildFluxKpiPill(
+                    label: 'Sorties',
+                    value:
+                        '-${_numberFormatFlux.format(totalSorties.round())} FCFA',
+                    color: AppTheme.errorRed,
+                    isDark: isDark,
+                    icon: Icons.north_east_rounded,
+                  ),
+                ],
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: SegmentedButton<int>(
@@ -3948,6 +4145,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 showSelectedIcon: false,
                 style: ButtonStyle(
                   visualDensity: VisualDensity.compact,
+                  side: WidgetStatePropertyAll(
+                    BorderSide(
+                      color: colorScheme.outline.withValues(alpha: 0.24),
+                    ),
+                  ),
                   textStyle: WidgetStatePropertyAll(
                     GoogleFonts.poppins(
                       fontSize: 12,
@@ -4060,6 +4262,54 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ],
         );
       },
+    );
+  }
+
+  Widget _buildFluxKpiPill({
+    required String label,
+    required String value,
+    required Color color,
+    required bool isDark,
+    required IconData icon,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.14 : 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: color.withValues(alpha: isDark ? 0.45 : 0.32),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 6),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
+              Text(
+                value,
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -4936,6 +5186,27 @@ class _FluxSection extends StatelessWidget {
     }
   }
 
+  static IconData _iconForType(String type) {
+    switch (type) {
+      case 'recharge':
+        return Icons.add_card_rounded;
+      case 'ride_credit':
+        return Icons.local_taxi_rounded;
+      case 'withdrawal':
+        return Icons.account_balance_wallet_rounded;
+      case 'penalty':
+      case 'driver_penalty':
+        return Icons.gpp_bad_rounded;
+      case 'ride_debit':
+        return Icons.remove_circle_outline_rounded;
+      case 'commission':
+      case 'commission_refund':
+        return Icons.receipt_long_rounded;
+      default:
+        return Icons.payments_outlined;
+    }
+  }
+
   static String _receiptTitleForType(String type) {
     switch (type) {
       case 'recharge':
@@ -5179,6 +5450,10 @@ class _FluxSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (transactions.isEmpty) return const SizedBox.shrink();
+    final sectionTotal = transactions.fold<double>(
+      0,
+      (sum, t) => sum + t.amount.abs(),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(
@@ -5205,23 +5480,57 @@ class _FluxSection extends StatelessWidget {
                     color: colorScheme.onSurface,
                   ),
                 ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: isDark ? 0.2 : 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: color.withValues(alpha: isDark ? 0.5 : 0.3),
+                    ),
+                  ),
+                  child: Text(
+                    '${transactions.length} • ${numberFormat.format(sectionTotal.round())} FCFA',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: color,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          Material(
-            color: colorScheme.surfaceContainerHighest.withOpacity(
-              isDark ? 0.4 : 0.6,
+          Container(
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHighest.withValues(
+                alpha: isDark ? 0.34 : 0.68,
+              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: color.withValues(alpha: isDark ? 0.28 : 0.2),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: color.withValues(alpha: isDark ? 0.12 : 0.08),
+                  blurRadius: 16,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
-            borderRadius: BorderRadius.circular(16),
             child: ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: transactions.length,
               separatorBuilder: (_, __) => Divider(
                 height: 1,
-                indent: 16,
-                endIndent: 16,
-                color: colorScheme.outline.withOpacity(0.2),
+                indent: 18,
+                endIndent: 18,
+                color: colorScheme.outline.withValues(alpha: 0.2),
               ),
               itemBuilder: (context, index) {
                 final t = transactions[index];
@@ -5242,14 +5551,29 @@ class _FluxSection extends StatelessWidget {
                     HapticFeedbackHelper.selection();
                     _showTransactionDetail(context, t, numberFormat, driverId);
                   },
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(14),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
+                      horizontal: 14,
+                      vertical: 12,
                     ),
                     child: Row(
                       children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: amountColor.withValues(
+                              alpha: isDark ? 0.22 : 0.14,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            _iconForType(t.type),
+                            size: 16,
+                            color: amountColor,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -5290,7 +5614,7 @@ class _FluxSection extends StatelessWidget {
                         Text(
                           '$sign${numberFormat.format(displayAmount.round())} FCFA',
                           style: GoogleFonts.poppins(
-                            fontSize: 15,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: amountColor,
                           ),

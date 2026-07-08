@@ -2051,7 +2051,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
-    final sp = ResponsiveHelper.spacing(context);
 
     return Column(
           mainAxisSize: MainAxisSize.min,

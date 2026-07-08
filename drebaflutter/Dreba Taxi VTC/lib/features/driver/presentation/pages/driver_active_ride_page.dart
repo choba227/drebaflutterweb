@@ -67,6 +67,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   int _chatUnreadCount = 0;
   bool _chatSheetOpen = false;
   RideChatInAppListener? _chatListener;
+  bool _topBannersCollapsed = false;
+  bool _actionPanelCollapsed = false;
+  Timer? _autoCollapseTopBannersTimer;
 
   /// Points de la route pour la médiane (évite recalcul à chaque frame).
   List<LatLng>? _routePoints;
@@ -96,14 +99,16 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       if (!_isDisposed && mounted) setState(() {});
     });
     _loadDriverPosition();
-    _bookingSubscription =
-        _firestore.watchBooking(widget.bookingId).listen((b) {
+    _bookingSubscription = _firestore.watchBooking(widget.bookingId).listen((
+      b,
+    ) {
       if (_isDisposed || !mounted) return;
       final prevStatus = _booking?.rideStatus;
       final newStatus = b?.rideStatus ?? 'driver_approaching';
       final statusChanged = prevStatus != newStatus;
       _booking = b;
-      final shouldRebuild = statusChanged ||
+      final shouldRebuild =
+          statusChanged ||
           _booking == null ||
           _lastBookingSetState == null ||
           DateTime.now().difference(_lastBookingSetState!) >
@@ -112,7 +117,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         _lastBookingSetState = DateTime.now();
         setState(() {});
       }
-      final shouldUpdateRoute = statusChanged ||
+      final shouldUpdateRoute =
+          statusChanged ||
           (_lastRouteUpdate == null ||
               DateTime.now().difference(_lastRouteUpdate!) >
                   _routeUpdateThrottle);
@@ -138,6 +144,15 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         setState(() => _chatUnreadCount += delta);
       },
     )..start();
+    _scheduleTopBannersAutoCollapse();
+  }
+
+  void _scheduleTopBannersAutoCollapse() {
+    _autoCollapseTopBannersTimer?.cancel();
+    _autoCollapseTopBannersTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted || _topBannersCollapsed) return;
+      setState(() => _topBannersCollapsed = true);
+    });
   }
 
   @override
@@ -147,6 +162,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     _bookingSubscription = null;
     _locationTimer?.cancel();
     _locationTimer = null;
+    _autoCollapseTopBannersTimer?.cancel();
+    _autoCollapseTopBannersTimer = null;
     _chatListener?.dispose();
     _chatListener = null;
     _driverPositionNotifier.dispose();
@@ -345,8 +362,10 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         final lat = loc['lat'] ?? loc['latitude'];
         final lng = loc['lng'] ?? loc['longitude'] ?? loc['lon'];
         if (lat != null && lng != null) {
-          return LatLng((lat is num) ? lat.toDouble() : 0,
-              (lng is num) ? lng.toDouble() : 0);
+          return LatLng(
+            (lat is num) ? lat.toDouble() : 0,
+            (lng is num) ? lng.toDouble() : 0,
+          );
         }
       }
       return dest;
@@ -403,11 +422,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         ? LatLng(pos.latitude, pos.longitude)
         : _getPickupLatLng();
     if (!mounted || _isDisposed) return;
-    await showExternalNavigationPicker(
-      context,
-      target: target,
-      origin: origin,
-    );
+    await showExternalNavigationPicker(context, target: target, origin: origin);
   }
 
   String _navigationLabelForTarget(LatLng target) {
@@ -427,16 +442,15 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         (dest.longitude - target.longitude).abs() < 0.0001) {
       final rawAddress = _booking?.destinationAddress;
       final address = rawAddress?.trim();
-      return (address != null && address.isNotEmpty)
-          ? address
-          : 'Destination';
+      return (address != null && address.isNotEmpty) ? address : 'Destination';
     }
     return 'Destination';
   }
 
   void _showNavOfferDialog(LatLng target) {
     final useInApp = DrebaNavigationService.isPlatformSupported;
-    final allowExternal = DrebaNavigationService.allowsExternalNavigationFallback;
+    final allowExternal =
+        DrebaNavigationService.allowsExternalNavigationFallback;
     showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -480,21 +494,21 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
 
     final senderId =
         (sessionDriverId != null && sessionDriverId.trim().isNotEmpty)
-            ? sessionDriverId.trim()
-            : (booking.driverId ?? 'driver_unknown');
+        ? sessionDriverId.trim()
+        : (booking.driverId ?? 'driver_unknown');
     final bookingDriverName = booking.driverName?.trim();
     final senderName =
         (sessionDriverName != null && sessionDriverName.trim().isNotEmpty)
-            ? sessionDriverName.trim()
-            : ((bookingDriverName != null && bookingDriverName.isNotEmpty)
-                ? bookingDriverName
-                : 'Chauffeur');
+        ? sessionDriverName.trim()
+        : ((bookingDriverName != null && bookingDriverName.isNotEmpty)
+              ? bookingDriverName
+              : 'Chauffeur');
     final bookingClientName = booking.clientName?.trim();
     final counterpart = (_clientDetails?.fullName.trim().isNotEmpty == true)
         ? _clientDetails!.fullName.trim()
         : ((bookingClientName != null && bookingClientName.isNotEmpty)
-            ? bookingClientName
-            : 'Client');
+              ? bookingClientName
+              : 'Client');
 
     if (!mounted) return;
     setState(() {
@@ -525,14 +539,14 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
 
     final senderId =
         (sessionDriverId != null && sessionDriverId.trim().isNotEmpty)
-            ? sessionDriverId.trim()
-            : (booking.driverId ?? 'driver_unknown');
+        ? sessionDriverId.trim()
+        : (booking.driverId ?? 'driver_unknown');
     final senderName =
         (sessionDriverName != null && sessionDriverName.trim().isNotEmpty)
-            ? sessionDriverName.trim()
-            : ((bookingDriverName != null && bookingDriverName.isNotEmpty)
-                ? bookingDriverName
-                : 'Chauffeur');
+        ? sessionDriverName.trim()
+        : ((bookingDriverName != null && bookingDriverName.isNotEmpty)
+              ? bookingDriverName
+              : 'Chauffeur');
 
     await _firestore.sendRideChatMessage(
       bookingId: widget.bookingId,
@@ -570,7 +584,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     try {
       final position = await LocationService.getCurrentPosition();
       if (position == null) throw Exception('Position indisponible');
-      final driverId = _booking!.driverId ??
+      final driverId =
+          _booking!.driverId ??
           (await SessionService.getDriverId())?.trim() ??
           '';
       if (driverId.isEmpty) throw Exception('Chauffeur non identifié');
@@ -609,13 +624,17 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     setState(() => _isUpdating = true);
     try {
       await _firestore.updateRideStatus(
-          bookingId: widget.bookingId, rideStatus: 'arrived');
+        bookingId: widget.bookingId,
+        rideStatus: 'arrived',
+      );
       await _publishArrivalInRideChat();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Erreur: $e'), backgroundColor: AppTheme.errorRed),
+            content: Text('Erreur: $e'),
+            backgroundColor: AppTheme.errorRed,
+          ),
         );
       }
     } finally {
@@ -629,13 +648,17 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     setState(() => _isUpdating = true);
     try {
       await _firestore.updateRideStatus(
-          bookingId: widget.bookingId, rideStatus: 'en_route');
+        bookingId: widget.bookingId,
+        rideStatus: 'en_route',
+      );
       _updateRoute();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Erreur: $e'), backgroundColor: AppTheme.errorRed),
+            content: Text('Erreur: $e'),
+            backgroundColor: AppTheme.errorRed,
+          ),
         );
       }
     } finally {
@@ -649,12 +672,16 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     setState(() => _isUpdating = true);
     try {
       await _firestore.updateRideStatus(
-          bookingId: widget.bookingId, rideStatus: 'arrived_destination');
+        bookingId: widget.bookingId,
+        rideStatus: 'arrived_destination',
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Erreur: $e'), backgroundColor: AppTheme.errorRed),
+            content: Text('Erreur: $e'),
+            backgroundColor: AppTheme.errorRed,
+          ),
         );
       }
     } finally {
@@ -685,7 +712,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-              'Course annulée. La commission a été remboursée sur votre portefeuille.'),
+            'Course annulée. La commission a été remboursée sur votre portefeuille.',
+          ),
           backgroundColor: AppTheme.accentGold,
         ),
       );
@@ -694,8 +722,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content:
-              Text('Erreur : ${e.toString().replaceAll('Exception: ', '')}'),
+          content: Text(
+            'Erreur : ${e.toString().replaceAll('Exception: ', '')}',
+          ),
           backgroundColor: AppTheme.errorRed,
         ),
       );
@@ -731,7 +760,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       _booking!,
       routeDistanceKm: routeDistanceKm,
     );
-    final durMin = BookingEstimateHelper.durationMinutesForCompletion(_booking!);
+    final durMin = BookingEstimateHelper.durationMinutesForCompletion(
+      _booking!,
+    );
 
     RideCompletionResult result;
     try {
@@ -747,7 +778,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-              'Impossible de finaliser la course. Vérifiez votre connexion et réessayez.'),
+            'Impossible de finaliser la course. Vérifiez votre connexion et réessayez.',
+          ),
           backgroundColor: AppTheme.errorRed,
         ),
       );
@@ -794,7 +826,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
               Text(
                 'Chargement...',
                 style: GoogleFonts.poppins(
-                    fontSize: bodySize, color: AppTheme.grey600),
+                  fontSize: bodySize,
+                  color: AppTheme.grey600,
+                ),
               ),
             ],
           ),
@@ -809,7 +843,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       return const Scaffold(
         backgroundColor: Colors.white,
         body: Center(
-            child: CircularProgressIndicator(color: AppTheme.accentGold)),
+          child: CircularProgressIndicator(color: AppTheme.accentGold),
+        ),
       );
     }
 
@@ -820,8 +855,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
 
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final appBarIconColor =
-        isDark ? AppTheme.darkAccentYellow : AppTheme.primaryBlack;
+    final appBarIconColor = isDark
+        ? AppTheme.darkAccentYellow
+        : AppTheme.primaryBlack;
     final appBarTitleColor = isDark ? Colors.white : AppTheme.primaryBlack;
 
     if (status == 'driver_approaching' &&
@@ -849,158 +885,202 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         }
       },
       child: Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor:
-            theme.appBarTheme.backgroundColor ?? theme.scaffoldBackgroundColor,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            icon: Icon(Icons.emergency_rounded, color: AppTheme.errorRed),
-            tooltip: 'SOS',
-            onPressed: _onSOS,
-          ),
-          IconButton(
-            icon: _isCancelling
-                ? SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: appBarIconColor,
-                    ),
-                  )
-                : Icon(Icons.cancel_outlined, color: appBarIconColor),
-            tooltip: 'Annuler la course',
-            onPressed: _isCancelling ? null : () => _cancelCurrentRide(),
-          ),
-        ],
-        title: Text(
-          RidePhaseStatusBanner.phaseLabel(
-            _booking?.rideStatus,
-            forDriver: true,
-          ),
-          style: GoogleFonts.poppins(
-            fontSize: ResponsiveHelper.subtitleFontSize(context) + 2,
-            fontWeight: FontWeight.w600,
-            color: appBarTitleColor,
+        backgroundColor: theme.scaffoldBackgroundColor,
+        appBar: AppBar(
+          backgroundColor:
+              theme.appBarTheme.backgroundColor ??
+              theme.scaffoldBackgroundColor,
+          elevation: 0,
+          automaticallyImplyLeading: false,
+          actions: [
+            IconButton(
+              icon: Icon(Icons.emergency_rounded, color: AppTheme.errorRed),
+              tooltip: 'SOS',
+              onPressed: _onSOS,
+            ),
+            IconButton(
+              icon: _isCancelling
+                  ? SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: appBarIconColor,
+                      ),
+                    )
+                  : Icon(Icons.cancel_outlined, color: appBarIconColor),
+              tooltip: 'Annuler la course',
+              onPressed: _isCancelling ? null : () => _cancelCurrentRide(),
+            ),
+          ],
+          title: Text(
+            RidePhaseStatusBanner.phaseLabel(
+              _booking?.rideStatus,
+              forDriver: true,
+            ),
+            style: GoogleFonts.poppins(
+              fontSize: ResponsiveHelper.subtitleFontSize(context) + 2,
+              fontWeight: FontWeight.w600,
+              color: appBarTitleColor,
+            ),
           ),
         ),
-      ),
-      body: Column(
-        children: [
-          const ConnectivityBanner(),
-          if (_booking?.clientName != null || _booking?.clientPhone != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-              child: RideContactCard(
-                name: _clientDetails != null
-                    ? _clientDetails!.fullName
-                    : (_booking?.clientName?.trim().isNotEmpty == true
-                        ? _booking!.clientName!
-                        : 'Client'),
-                subtitle: _booking?.clientPhone?.trim().isNotEmpty == true
-                    ? 'Client DREBA'
-                    : null,
-                avatarUrl: _clientDetails?.profilePhotoUrl,
+        body: Column(
+          children: [
+            const ConnectivityBanner(),
+            if (!_topBannersCollapsed) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _DriverMiniPillButton(
+                      icon: Icons.keyboard_arrow_up_rounded,
+                      label: 'Masquer',
+                      onTap: () => setState(() => _topBannersCollapsed = true),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          if ((_booking?.clientId ?? '').isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-              child: ClientReliabilityBadge(
-                clientId: _booking?.clientId,
-                clientName: _booking?.clientName,
-                compact: true,
+              if (_booking?.clientName != null || _booking?.clientPhone != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                  child: RideContactCard(
+                    name: _clientDetails != null
+                        ? _clientDetails!.fullName
+                        : (_booking?.clientName?.trim().isNotEmpty == true
+                              ? _booking!.clientName!
+                              : 'Client'),
+                    subtitle: _booking?.clientPhone?.trim().isNotEmpty == true
+                        ? 'Client DREBA'
+                        : null,
+                    avatarUrl: _clientDetails?.profilePhotoUrl,
+                  ),
+                ),
+              if ((_booking?.clientId ?? '').isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+                  child: ClientReliabilityBadge(
+                    clientId: _booking?.clientId,
+                    clientName: _booking?.clientName,
+                    compact: true,
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+                child: RideTimelineStepper(
+                  variant: RideTimelineVariant.driver,
+                  bookingStatus: _booking?.status ?? 'accepted',
+                  rideStatus: status,
+                  compact: true,
+                ),
               ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-            child: RideTimelineStepper(
-              variant: RideTimelineVariant.driver,
-              bookingStatus: _booking?.status ?? 'accepted',
-              rideStatus: status,
-              compact: true,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-            child: RidePhaseStatusBanner(
-              rideStatus: status,
-              forDriver: true,
-              compact: true,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: SizedBox(
-              width: double.infinity,
-              child: RideChatButton(
-                onTap: _openRideChat,
-                unreadCount: _chatUnreadCount,
-                compact: false,
-                label: 'Message au client',
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+                child: RidePhaseStatusBanner(
+                  rideStatus: status,
+                  forDriver: true,
+                  compact: true,
+                ),
               ),
-            ),
-          ),
-          Expanded(
-            child: RepaintBoundary(
-              child: ValueListenableBuilder<Position?>(
-                valueListenable: _driverPositionNotifier,
-                builder: (context, driverPos, _) {
-                  final driverMarker = driverPos != null
-                      ? Marker(
-                          markerId: const MarkerId('driver'),
-                          position:
-                              LatLng(driverPos.latitude, driverPos.longitude),
-                          icon: DriverIconHelper.getCachedMapIcon(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: RideChatButton(
+                    onTap: _openRideChat,
+                    unreadCount: _chatUnreadCount,
+                    compact: false,
+                    label: 'Message au client',
+                  ),
+                ),
+              ),
+            ] else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _DriverMiniPillButton(
+                      icon: Icons.keyboard_arrow_down_rounded,
+                      label: 'Afficher',
+                      onTap: () => setState(() => _topBannersCollapsed = false),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<Position?>(
+                  valueListenable: _driverPositionNotifier,
+                  builder: (context, driverPos, _) {
+                    final driverMarker = driverPos != null
+                        ? Marker(
+                            markerId: const MarkerId('driver'),
+                            position: LatLng(
+                              driverPos.latitude,
+                              driverPos.longitude,
+                            ),
+                            icon:
+                                DriverIconHelper.getCachedMapIcon(
                                   _booking?.serviceType ??
                                       _booking?.taxiCategory ??
-                                      '') ??
-                              BitmapDescriptor.defaultMarkerWithHue(
-                                  BitmapDescriptor.hueOrange),
-                          flat: true,
-                          anchor: const Offset(0.5, 0.5),
-                          zIndexInt: 5,
-                        )
-                      : null;
-                  return ModernMapWidget(
-                    pickupLocation: pickup,
-                    destinationLocation: dest,
-                    initialLat: pickup?.latitude ?? 13.5127,
-                    initialLng: pickup?.longitude ?? 2.1124,
-                    showMyLocationButton: true,
-                    showZoomControls: true,
-                    routePointsForAnimation:
-                        (_routePoints != null && _routePoints!.length >= 3)
-                            ? _routePoints
-                            : null,
-                    customMarkers: driverMarker != null ? [driverMarker] : null,
-                  );
-                },
+                                      '',
+                                ) ??
+                                BitmapDescriptor.defaultMarkerWithHue(
+                                  BitmapDescriptor.hueOrange,
+                                ),
+                            flat: true,
+                            anchor: const Offset(0.5, 0.5),
+                            zIndexInt: 5,
+                          )
+                        : null;
+                    return ModernMapWidget(
+                      pickupLocation: pickup,
+                      destinationLocation: dest,
+                      initialLat: pickup?.latitude ?? 13.5127,
+                      initialLng: pickup?.longitude ?? 2.1124,
+                      showMyLocationButton: true,
+                      showZoomControls: true,
+                      routePointsForAnimation:
+                          (_routePoints != null && _routePoints!.length >= 3)
+                          ? _routePoints
+                          : null,
+                      customMarkers: driverMarker != null
+                          ? [driverMarker]
+                          : null,
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-          ValueListenableBuilder<Position?>(
-            valueListenable: _driverPositionNotifier,
-            builder: (context, driverPos, _) {
-              return _buildActionPanel(status, nextTarget, driverPos);
-            },
-          ),
-        ],
+            ValueListenableBuilder<Position?>(
+              valueListenable: _driverPositionNotifier,
+              builder: (context, driverPos, _) {
+                if (_actionPanelCollapsed) {
+                  return _buildCollapsedActionPanelHandle();
+                }
+                return _buildActionPanel(status, nextTarget, driverPos);
+              },
+            ),
+          ],
+        ),
       ),
-    ));
+    );
   }
 
   Widget _buildActionPanel(
-      String status, LatLng? nextTarget, Position? driverPos) {
+    String status,
+    LatLng? nextTarget,
+    Position? driverPos,
+  ) {
     final hp = ResponsiveHelper.horizontalPadding(context);
     final vp = ResponsiveHelper.verticalPadding(context);
     final sp = ResponsiveHelper.spacing(context);
     final iconSize = ResponsiveHelper.iconSize(context);
     final bodySize = ResponsiveHelper.bodyFontSize(context);
     final btnHeight = ResponsiveHelper.primaryButtonHeight(context);
+    final sectionInset = hp * 0.15;
 
     final pickup = _getPickupLatLng();
     final dest = _getDestLatLng();
@@ -1032,7 +1112,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     final showArrivedAtDest =
         (status == 'en_route' || status == 'departed') && nearDestination;
     final bookingStatus = _booking?.status ?? '';
-    final showTerminer = status == 'arrived_destination' &&
+    final showTerminer =
+        status == 'arrived_destination' &&
         bookingStatus != 'completed' &&
         bookingStatus != 'completing';
 
@@ -1043,7 +1124,11 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       ),
       child: Container(
         padding: EdgeInsets.fromLTRB(
-            hp, vp, hp, MediaQuery.of(context).padding.bottom + vp),
+          hp,
+          vp,
+          hp,
+          MediaQuery.of(context).padding.bottom + vp,
+        ),
         decoration: BoxDecoration(
           color: surfaceColor,
           boxShadow: ResponsiveHelper.cardShadows(context),
@@ -1053,189 +1138,291 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_booking?.pickupAddress != null)
-                _buildAddressRow(Icons.trip_origin, _booking!.pickupAddress,
-                    iconSize, bodySize),
-              if (_booking?.destinationAddress != null) ...[
-                SizedBox(height: sp),
-                _buildAddressRow(Icons.location_on,
-                    _booking!.destinationAddress!, iconSize, bodySize),
-              ],
-              if ((status == 'driver_approaching' || status.isEmpty) &&
-                  (distanceToPickup != null ||
-                      _lastRouteDurationSeconds != null)) ...[
-                SizedBox(height: sp),
-                _buildDistanceEtaRow(
-                  distanceMeters: distanceToPickup ?? _lastRouteDistanceMeters,
-                  durationSeconds: _lastRouteDurationSeconds,
-                  label: 'jusqu\'au point de prise en charge',
-                  bodySize: bodySize,
-                ),
-              ],
-              if ((status == 'en_route' || status == 'departed') &&
-                  (distanceToDest != null ||
-                      _lastRouteDurationSeconds != null)) ...[
-                SizedBox(height: sp),
-                _buildDistanceEtaRow(
-                  distanceMeters: distanceToDest ?? _lastRouteDistanceMeters,
-                  durationSeconds: _lastRouteDurationSeconds,
-                  label: 'jusqu\'à la destination',
-                  bodySize: bodySize,
-                ),
-              ],
-              SizedBox(height: sp * 2),
               Row(
                 children: [
-                  if ((status == 'driver_approaching' || status.isEmpty) &&
-                      nextTarget != null)
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _isUpdating
-                            ? null
-                            : () => _openNavigation(nextTarget),
-                        onLongPress: _isUpdating ||
-                                !DrebaNavigationService
-                                    .allowsExternalNavigationFallback
-                            ? null
-                            : () => _openExternalNavigation(nextTarget),
-                        icon: Icon(Icons.navigation, size: iconSize + 2),
-                        label: const Text('Navigation'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.accentGold,
-                          foregroundColor: Colors.white,
-                          padding:
-                              EdgeInsets.symmetric(vertical: btnHeight * 0.5),
-                        ),
+                  Expanded(
+                    child: Text(
+                      'Actions course',
+                      style: GoogleFonts.poppins(
+                        fontSize: bodySize + 1,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                  if ((status == 'driver_approaching' || status.isEmpty) &&
-                      nextTarget != null)
-                    SizedBox(width: sp),
-                  if (status == 'driver_approaching' || status.isEmpty)
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _isUpdating
-                            ? null
-                            : (nearPickup ? _onArrivedAtPickup : null),
-                        icon: _isUpdating
-                            ? SizedBox(
-                                width: iconSize,
-                                height: iconSize,
-                                child: const CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white))
-                            : Icon(Icons.check_circle, size: iconSize + 2),
-                        label: Text(
-                          _isUpdating
-                              ? '...'
-                              : (nearPickup
-                                  ? 'Je suis arrivé'
-                                  : 'Approchez du point de prise en charge'),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: nearPickup
-                              ? AppTheme.primaryGreen
-                              : AppTheme.grey400,
-                          foregroundColor: Colors.white,
-                          padding:
-                              EdgeInsets.symmetric(vertical: btnHeight * 0.5),
-                        ),
-                      ),
-                    ),
-                  if (_isAtPickupPhase(status))
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _isUpdating ? null : _onStartRide,
-                        icon: _isUpdating
-                            ? SizedBox(
-                                width: iconSize,
-                                height: iconSize,
-                                child: const CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white))
-                            : Icon(Icons.play_arrow, size: iconSize + 2),
-                        label: Text(_isUpdating ? '...' : 'Démarrer la course'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.accentGold,
-                          foregroundColor: Colors.white,
-                          padding:
-                              EdgeInsets.symmetric(vertical: btnHeight * 0.5),
-                        ),
-                      ),
-                    ),
-                  if (status == 'en_route' || status == 'departed') ...[
-                    if (nextTarget != null)
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _isUpdating
-                              ? null
-                              : () => _openNavigation(nextTarget),
-                          onLongPress: _isUpdating ||
-                                  !DrebaNavigationService
-                                      .allowsExternalNavigationFallback
-                              ? null
-                              : () => _openExternalNavigation(nextTarget),
-                          icon: Icon(Icons.navigation, size: iconSize + 2),
-                          label: const Text('Navigation destination'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.accentGold,
-                            foregroundColor: Colors.white,
-                            padding:
-                                EdgeInsets.symmetric(vertical: btnHeight * 0.5),
-                          ),
-                        ),
-                      ),
-                    if (nextTarget != null) SizedBox(width: sp),
-                    if (showArrivedAtDest)
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed:
-                              _isUpdating ? null : _onArrivedAtDestination,
-                          icon: _isUpdating
-                              ? SizedBox(
-                                  width: iconSize,
-                                  height: iconSize,
-                                  child: const CircularProgressIndicator(
-                                      strokeWidth: 2, color: Colors.white))
-                              : Icon(Icons.flag, size: iconSize + 2),
-                          label: Text(
-                              _isUpdating ? '...' : 'Arrivé à destination'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.primaryGreen,
-                            foregroundColor: Colors.white,
-                            padding:
-                                EdgeInsets.symmetric(vertical: btnHeight * 0.5),
-                          ),
-                        ),
-                      ),
-                    if (showArrivedAtDest) SizedBox(width: sp),
-                  ],
-                  if (showTerminer)
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _isUpdating ? null : _onCompleteRide,
-                        icon: _isUpdating
-                            ? SizedBox(
-                                width: iconSize,
-                                height: iconSize,
-                                child: const CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white))
-                            : Icon(Icons.check_circle_outline,
-                                size: iconSize + 2),
-                        label: Text(_isUpdating
-                            ? 'Finalisation...'
-                            : 'Terminer la course'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.accentGold,
-                          foregroundColor: Colors.white,
-                          padding:
-                              EdgeInsets.symmetric(vertical: btnHeight * 0.5),
-                        ),
-                      ),
-                    ),
+                  ),
+                  _DriverMiniPillButton(
+                    icon: Icons.keyboard_arrow_down_rounded,
+                    label: 'Masquer',
+                    onTap: () => setState(() => _actionPanelCollapsed = true),
+                  ),
                 ],
+              ),
+              SizedBox(height: sp * 1.2),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: sectionInset),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_booking?.pickupAddress != null)
+                      _buildAddressRow(
+                        Icons.trip_origin,
+                        _booking!.pickupAddress,
+                        iconSize,
+                        bodySize,
+                      ),
+                    if (_booking?.destinationAddress != null) ...[
+                      SizedBox(height: sp),
+                      _buildAddressRow(
+                        Icons.location_on,
+                        _booking!.destinationAddress!,
+                        iconSize,
+                        bodySize,
+                      ),
+                    ],
+                    if ((status == 'driver_approaching' || status.isEmpty) &&
+                        (distanceToPickup != null ||
+                            _lastRouteDurationSeconds != null)) ...[
+                      SizedBox(height: sp),
+                      _buildDistanceEtaRow(
+                        distanceMeters:
+                            distanceToPickup ?? _lastRouteDistanceMeters,
+                        durationSeconds: _lastRouteDurationSeconds,
+                        label: 'jusqu\'au point de prise en charge',
+                        bodySize: bodySize,
+                      ),
+                    ],
+                    if ((status == 'en_route' || status == 'departed') &&
+                        (distanceToDest != null ||
+                            _lastRouteDurationSeconds != null)) ...[
+                      SizedBox(height: sp),
+                      _buildDistanceEtaRow(
+                        distanceMeters:
+                            distanceToDest ?? _lastRouteDistanceMeters,
+                        durationSeconds: _lastRouteDurationSeconds,
+                        label: 'jusqu\'à la destination',
+                        bodySize: bodySize,
+                      ),
+                    ],
+                    SizedBox(height: sp * 2),
+                    Row(
+                      children: [
+                        if ((status == 'driver_approaching' ||
+                                status.isEmpty) &&
+                            nextTarget != null)
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: _isUpdating
+                                  ? null
+                                  : () => _openNavigation(nextTarget),
+                              onLongPress:
+                                  _isUpdating ||
+                                      !DrebaNavigationService
+                                          .allowsExternalNavigationFallback
+                                  ? null
+                                  : () => _openExternalNavigation(nextTarget),
+                              icon: Icon(Icons.navigation, size: iconSize + 2),
+                              label: const Text('Navigation'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.accentGold,
+                                foregroundColor: Colors.white,
+                                padding: EdgeInsets.symmetric(
+                                  vertical: btnHeight * 0.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if ((status == 'driver_approaching' ||
+                                status.isEmpty) &&
+                            nextTarget != null)
+                          SizedBox(width: sp),
+                        if (status == 'driver_approaching' || status.isEmpty)
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: _isUpdating
+                                  ? null
+                                  : (nearPickup ? _onArrivedAtPickup : null),
+                              icon: _isUpdating
+                                  ? SizedBox(
+                                      width: iconSize,
+                                      height: iconSize,
+                                      child: const CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.check_circle,
+                                      size: iconSize + 2,
+                                    ),
+                              label: Text(
+                                _isUpdating
+                                    ? '...'
+                                    : (nearPickup
+                                          ? 'Je suis arrivé'
+                                          : 'Approchez du point de prise en charge'),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: nearPickup
+                                    ? AppTheme.primaryGreen
+                                    : AppTheme.grey400,
+                                foregroundColor: Colors.white,
+                                padding: EdgeInsets.symmetric(
+                                  vertical: btnHeight * 0.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_isAtPickupPhase(status))
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: _isUpdating ? null : _onStartRide,
+                              icon: _isUpdating
+                                  ? SizedBox(
+                                      width: iconSize,
+                                      height: iconSize,
+                                      child: const CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Icon(Icons.play_arrow, size: iconSize + 2),
+                              label: Text(
+                                _isUpdating ? '...' : 'Démarrer la course',
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.accentGold,
+                                foregroundColor: Colors.white,
+                                padding: EdgeInsets.symmetric(
+                                  vertical: btnHeight * 0.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (status == 'en_route' || status == 'departed') ...[
+                          if (nextTarget != null)
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: _isUpdating
+                                    ? null
+                                    : () => _openNavigation(nextTarget),
+                                onLongPress:
+                                    _isUpdating ||
+                                        !DrebaNavigationService
+                                            .allowsExternalNavigationFallback
+                                    ? null
+                                    : () => _openExternalNavigation(nextTarget),
+                                icon: Icon(
+                                  Icons.navigation,
+                                  size: iconSize + 2,
+                                ),
+                                label: const Text('Navigation destination'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.accentGold,
+                                  foregroundColor: Colors.white,
+                                  padding: EdgeInsets.symmetric(
+                                    vertical: btnHeight * 0.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (nextTarget != null) SizedBox(width: sp),
+                          if (showArrivedAtDest)
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: _isUpdating
+                                    ? null
+                                    : _onArrivedAtDestination,
+                                icon: _isUpdating
+                                    ? SizedBox(
+                                        width: iconSize,
+                                        height: iconSize,
+                                        child: const CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : Icon(Icons.flag, size: iconSize + 2),
+                                label: Text(
+                                  _isUpdating ? '...' : 'Arrivé à destination',
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.primaryGreen,
+                                  foregroundColor: Colors.white,
+                                  padding: EdgeInsets.symmetric(
+                                    vertical: btnHeight * 0.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (showArrivedAtDest) SizedBox(width: sp),
+                        ],
+                        if (showTerminer)
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: _isUpdating ? null : _onCompleteRide,
+                              icon: _isUpdating
+                                  ? SizedBox(
+                                      width: iconSize,
+                                      height: iconSize,
+                                      child: const CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.check_circle_outline,
+                                      size: iconSize + 2,
+                                    ),
+                              label: Text(
+                                _isUpdating
+                                    ? 'Finalisation...'
+                                    : 'Terminer la course',
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.accentGold,
+                                foregroundColor: Colors.white,
+                                padding: EdgeInsets.symmetric(
+                                  vertical: btnHeight * 0.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildCollapsedActionPanelHandle() {
+    final hp = ResponsiveHelper.horizontalPadding(context);
+    final vp = ResponsiveHelper.verticalPadding(context);
+    final surfaceColor = Theme.of(context).colorScheme.surface;
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        hp,
+        vp * 0.7,
+        hp,
+        MediaQuery.of(context).padding.bottom + vp * 0.7,
+      ),
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        boxShadow: ResponsiveHelper.cardShadows(context),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _DriverMiniPillButton(
+            icon: Icons.keyboard_arrow_up_rounded,
+            label: 'Afficher actions',
+            onTap: () => setState(() => _actionPanelCollapsed = false),
+          ),
+        ],
       ),
     );
   }
@@ -1263,15 +1450,21 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         SizedBox(width: sp),
         Text(
           '${km.toStringAsFixed(1)} km • ~$etaMin min $label',
-          style:
-              GoogleFonts.poppins(fontSize: bodySize, color: AppTheme.grey600),
+          style: GoogleFonts.poppins(
+            fontSize: bodySize,
+            color: AppTheme.grey600,
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildAddressRow(IconData icon, String address,
-      [double? iconSz, double? bodySz]) {
+  Widget _buildAddressRow(
+    IconData icon,
+    String address, [
+    double? iconSz,
+    double? bodySz,
+  ]) {
     final sz = iconSz ?? ResponsiveHelper.iconSize(context);
     final fs = bodySz ?? ResponsiveHelper.bodyFontSize(context);
     final sp = ResponsiveHelper.spacing(context);
@@ -1283,13 +1476,66 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         Expanded(
           child: Text(
             address,
-            style:
-                GoogleFonts.poppins(fontSize: fs, color: AppTheme.primaryBlack),
+            style: GoogleFonts.poppins(
+              fontSize: fs,
+              color: AppTheme.primaryBlack,
+            ),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DriverMiniPillButton extends StatelessWidget {
+  const _DriverMiniPillButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final radius = BorderRadius.circular(14);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppTheme.primaryOrange.withOpacity(isDark ? 0.16 : 0.11),
+            borderRadius: radius,
+            border: Border.all(
+              color: AppTheme.primaryOrange.withOpacity(isDark ? 0.42 : 0.28),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: AppTheme.primaryOrange),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.primaryOrange,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

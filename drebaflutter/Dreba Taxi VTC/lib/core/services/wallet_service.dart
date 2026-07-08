@@ -148,8 +148,9 @@ class WalletService {
     if (others.isEmpty) return;
 
     final firestore = FirebaseFirestore.instance;
-    final canonicalRef =
-        firestore.collection(_clientWalletsCollection).doc(canonicalId);
+    final canonicalRef = firestore
+        .collection(_clientWalletsCollection)
+        .doc(canonicalId);
 
     await firestore.runTransaction((tx) async {
       final canonicalSnap = await tx.get(canonicalRef);
@@ -158,8 +159,9 @@ class WalletService {
       var moved = false;
 
       for (final otherId in others) {
-        final otherRef =
-            firestore.collection(_clientWalletsCollection).doc(otherId);
+        final otherRef = firestore
+            .collection(_clientWalletsCollection)
+            .doc(otherId);
         final otherSnap = await tx.get(otherRef);
         if (!otherSnap.exists) continue;
 
@@ -171,30 +173,22 @@ class WalletService {
         outstanding += otherOutstanding;
         moved = true;
 
-        tx.set(
-          otherRef,
-          {
-            'balance': 0.0,
-            'outstandingAmount': 0.0,
-            'mergedInto': canonicalId,
-            'mergedAt': FieldValue.serverTimestamp(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        tx.set(otherRef, {
+          'balance': 0.0,
+          'outstandingAmount': 0.0,
+          'mergedInto': canonicalId,
+          'mergedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       }
 
       if (!moved && canonicalSnap.exists) return;
 
-      tx.set(
-        canonicalRef,
-        {
-          'balance': balance,
-          'outstandingAmount': outstanding,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      tx.set(canonicalRef, {
+        'balance': balance,
+        'outstandingAmount': outstanding,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     });
   }
 
@@ -204,10 +198,7 @@ class WalletService {
     String? phoneE164,
   }) async {
     await prepareClientWalletSession(clientId: clientId, phoneE164: phoneE164);
-    final ids = clientWalletLookupIds(
-      clientId: clientId,
-      phoneE164: phoneE164,
-    );
+    final ids = clientWalletLookupIds(clientId: clientId, phoneE164: phoneE164);
     if (ids.isEmpty) return const ClientWalletSnapshot();
 
     if (ids.length == 1) {
@@ -264,22 +255,25 @@ class WalletService {
         .where(FieldPath.documentId, whereIn: list.take(10).toList())
         .snapshots()
         .map((snap) {
-      double balance = 0;
-      double outstanding = 0;
-      for (final doc in snap.docs) {
-        final data = doc.data();
-        balance += _balanceFromData(data);
-        outstanding += (data['outstandingAmount'] as num?)?.toDouble() ?? 0.0;
-      }
-      return ClientWalletSnapshot(
-        balance: balance,
-        outstandingAmount: outstanding,
-      );
-    });
+          double balance = 0;
+          double outstanding = 0;
+          for (final doc in snap.docs) {
+            final data = doc.data();
+            balance += _balanceFromData(data);
+            outstanding +=
+                (data['outstandingAmount'] as num?)?.toDouble() ?? 0.0;
+          }
+          return ClientWalletSnapshot(
+            balance: balance,
+            outstandingAmount: outstanding,
+          );
+        });
   }
 
   /// Stream solde + montant à régulariser (un seul listener Firestore par client).
-  static Stream<ClientWalletSnapshot> watchClientWalletSnapshot(String clientId) {
+  static Stream<ClientWalletSnapshot> watchClientWalletSnapshot(
+    String clientId,
+  ) {
     if (clientId.isEmpty) {
       return Stream.value(const ClientWalletSnapshot());
     }
@@ -288,12 +282,12 @@ class WalletService {
         .doc(clientId)
         .snapshots()
         .map((doc) {
-      final data = doc.data();
-      return ClientWalletSnapshot(
-        balance: _balanceFromData(data),
-        outstandingAmount: _outstandingFromData(data),
-      );
-    });
+          final data = doc.data();
+          return ClientWalletSnapshot(
+            balance: _balanceFromData(data),
+            outstandingAmount: _outstandingFromData(data),
+          );
+        });
   }
 
   /// Temps réel sur l'ID canonique (modèle chauffeur : un doc, un stream).
@@ -308,10 +302,9 @@ class WalletService {
     if (canonical == null || canonical.isEmpty) {
       return Stream.value(const ClientWalletSnapshot());
     }
-    unawaited(prepareClientWalletSession(
-      clientId: clientId,
-      phoneE164: phoneE164,
-    ));
+    unawaited(
+      prepareClientWalletSession(clientId: clientId, phoneE164: phoneE164),
+    );
     return watchClientWalletSnapshot(canonical);
   }
 
@@ -366,6 +359,151 @@ class WalletService {
     }
   }
 
+  static double _commissionDueFromData(Map<String, dynamic>? data) {
+    return (data?['commissionDue'] as num?)?.toDouble() ?? 0.0;
+  }
+
+  static double _rechargeCreditFromData(Map<String, dynamic>? data) {
+    return (data?['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
+  }
+
+  /// Identifiants possibles du portefeuille chauffeur (UID Firebase + téléphone 8 chiffres).
+  static Set<String> driverWalletLookupIds({
+    String? driverId,
+    String? phoneE164,
+  }) {
+    final ids = <String>{};
+    if (driverId != null && driverId.trim().isNotEmpty) {
+      ids.add(driverId.trim());
+    }
+    final digits = phoneE164?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (digits.length >= 8) {
+      ids.add(digits.substring(digits.length - 8));
+    } else if (digits.isNotEmpty) {
+      ids.add(digits);
+    }
+    return ids;
+  }
+
+  /// ID canonique du portefeuille chauffeur.
+  /// Priorité : identifiant session Firestore, sinon téléphone 8 chiffres.
+  static String? canonicalDriverWalletId({
+    String? driverId,
+    String? phoneE164,
+  }) {
+    final trimmed = driverId?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+    final digits = phoneE164?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (digits.length >= 8) return digits.substring(digits.length - 8);
+    if (digits.isNotEmpty) return digits;
+    return null;
+  }
+
+  static final Set<String> _driverWalletConsolidationAttempted = {};
+
+  /// Prépare le portefeuille chauffeur à la connexion : création + fusion des doublons.
+  static Future<void> prepareDriverWalletSession({
+    String? driverId,
+    String? phoneE164,
+  }) async {
+    final canonical = canonicalDriverWalletId(
+      driverId: driverId,
+      phoneE164: phoneE164,
+    );
+    if (canonical == null || canonical.isEmpty) return;
+
+    await ensureDriverWallet(canonical);
+
+    final lookupIds = driverWalletLookupIds(
+      driverId: driverId,
+      phoneE164: phoneE164,
+    );
+    if (lookupIds.length <= 1) return;
+
+    final consolidationKey = lookupIds.join('|');
+    if (_driverWalletConsolidationAttempted.contains(consolidationKey)) return;
+    _driverWalletConsolidationAttempted.add(consolidationKey);
+
+    try {
+      await _consolidateDriverWallets(
+        canonicalId: canonical,
+        lookupIds: lookupIds,
+      );
+    } catch (e) {
+      debugPrint('WalletService prepareDriverWalletSession: $e');
+    }
+  }
+
+  /// Fusionne les soldes éparpillés (ex. wallet alimenté sur phone8, session sur UID).
+  static Future<void> _consolidateDriverWallets({
+    required String canonicalId,
+    required Set<String> lookupIds,
+  }) async {
+    final others = lookupIds.where((id) => id != canonicalId).toList();
+    if (others.isEmpty) return;
+
+    final firestore = FirebaseFirestore.instance;
+    final canonicalRef = firestore
+        .collection(_driverCreditsCollection)
+        .doc(canonicalId);
+
+    await firestore.runTransaction((tx) async {
+      final canonicalSnap = await tx.get(canonicalRef);
+      var balance = _balanceFromData(canonicalSnap.data());
+      var commissionDue = _commissionDueFromData(canonicalSnap.data());
+      var rechargeCredit = _rechargeCreditFromData(canonicalSnap.data());
+      var withdrawable = _withdrawableFromData(canonicalSnap.data());
+      var moved = false;
+
+      for (final otherId in others) {
+        final otherRef = firestore
+            .collection(_driverCreditsCollection)
+            .doc(otherId);
+        final otherSnap = await tx.get(otherRef);
+        if (!otherSnap.exists) continue;
+
+        final otherData = otherSnap.data();
+        final otherBalance = _balanceFromData(otherData);
+        final otherCommissionDue = _commissionDueFromData(otherData);
+        final otherRechargeCredit = _rechargeCreditFromData(otherData);
+        final otherWithdrawable = _withdrawableFromData(otherData);
+        if (otherBalance == 0 &&
+            otherCommissionDue == 0 &&
+            otherRechargeCredit == 0 &&
+            otherWithdrawable == 0) {
+          continue;
+        }
+
+        balance += otherBalance;
+        commissionDue += otherCommissionDue;
+        rechargeCredit += otherRechargeCredit;
+        withdrawable += otherWithdrawable;
+        moved = true;
+
+        tx.set(otherRef, {
+          'balance': 0.0,
+          'commissionDue': 0.0,
+          'rechargeCredit': 0.0,
+          'withdrawableEarnings': 0.0,
+          'mergedInto': canonicalId,
+          'mergedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+
+      if (!moved && canonicalSnap.exists) return;
+
+      tx.set(canonicalRef, {
+        'driverId': canonicalId,
+        'balance': balance,
+        'commissionDue': commissionDue,
+        'rechargeCredit': rechargeCredit,
+        'withdrawableEarnings': withdrawable,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    });
+  }
+
   /// Débiter portefeuille client (paiement course)
   static Future<bool> debitClientWallet({
     required String clientId,
@@ -384,13 +522,10 @@ class WalletService {
         final balance = (snap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
         if (balance < amount) return false;
 
-        tx.set(
-            ref,
-            {
-              'balance': balance - amount,
-              'updatedAt': FieldValue.serverTimestamp(),
-            },
-            SetOptions(merge: true));
+        tx.set(ref, {
+          'balance': balance - amount,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
         await _recordWalletTransaction(
           tx: tx,
@@ -425,13 +560,10 @@ class WalletService {
         final snap = await tx.get(ref);
         final balance = (snap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
 
-        tx.set(
-            ref,
-            {
-              'balance': balance + amount,
-              'updatedAt': FieldValue.serverTimestamp(),
-            },
-            SetOptions(merge: true));
+        tx.set(ref, {
+          'balance': balance + amount,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
         await _recordWalletTransaction(
           tx: tx,
@@ -464,8 +596,9 @@ class WalletService {
       return cfg.clientArrivedCancelPenaltyFcfa;
     }
 
-    final minutesSinceAcceptance =
-        DateTime.now().difference(acceptedAt).inMinutes;
+    final minutesSinceAcceptance = DateTime.now()
+        .difference(acceptedAt)
+        .inMinutes;
     if (minutesSinceAcceptance < cfg.clientFreeCancelMinutes) {
       return 0.0;
     }
@@ -486,14 +619,15 @@ class WalletService {
       final clientId = booking.clientId;
       if (clientId == null || clientId.isEmpty) return;
 
-      final bookingRef =
-          FirebaseFirestore.instance.collection('bookings').doc(bookingId);
+      final bookingRef = FirebaseFirestore.instance
+          .collection('bookings')
+          .doc(bookingId);
       final bookingSnap = await bookingRef.get();
       if (!bookingSnap.exists) return;
       if (bookingSnap.data()?['walletRefunded'] == true) return;
 
-      final prepaid =
-          (bookingSnap.data()?['walletPrepaidAmount'] as num?)?.toDouble();
+      final prepaid = (bookingSnap.data()?['walletPrepaidAmount'] as num?)
+          ?.toDouble();
       if (prepaid == null || prepaid <= 0) return;
 
       await creditClientWallet(
@@ -505,8 +639,8 @@ class WalletService {
 
       final outstandingPortion =
           (bookingSnap.data()?['walletPrepaidOutstandingAmount'] as num?)
-                  ?.toDouble() ??
-              0.0;
+              ?.toDouble() ??
+          0.0;
       if (outstandingPortion > 0) {
         await ClientOutstandingService.reopenChargesSettledByBooking(
           clientId: clientId,
@@ -546,8 +680,9 @@ class WalletService {
       if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
         penaltyLabel = 'Frais annulation après arrivée du chauffeur';
       } else if (acceptedAt != null) {
-        final minutesSinceAcceptance =
-            DateTime.now().difference(acceptedAt).inMinutes;
+        final minutesSinceAcceptance = DateTime.now()
+            .difference(acceptedAt)
+            .inMinutes;
         penaltyLabel =
             'Frais annulation après acceptation ($minutesSinceAcceptance min)';
       }
@@ -640,16 +775,13 @@ class WalletService {
       final amount = (data['amount'] as num?)?.toDouble() ?? 0;
       if (type == 'ride_credit') {
         final pm = (data['paymentMethod'] ?? '').toString().toLowerCase();
-        final eligible =
-            data['withdrawalEligible'] == true || pm == 'wallet';
+        final eligible = data['withdrawalEligible'] == true || pm == 'wallet';
         if (eligible) computed += amount;
       } else if (type == 'withdrawal') {
         computed -= amount;
       } else if (type == 'commission') {
-        computed -=
-            (data['withdrawableUsed'] as num?)?.toDouble() ?? 0;
-      } else if (type == 'withdrawal_refund' ||
-          type == 'withdrawal_cancel') {
+        computed -= (data['withdrawableUsed'] as num?)?.toDouble() ?? 0;
+      } else if (type == 'withdrawal_refund' || type == 'withdrawal_cancel') {
         computed += amount;
       }
     }
@@ -660,6 +792,7 @@ class WalletService {
   static Future<void> repairWithdrawableEarningsIfUndershot(
     String driverId, {
     bool force = false,
+    Set<String>? lookupIds,
   }) async {
     if (driverId.trim().isEmpty) return;
     if (!force && _withdrawableRepairAttempted.contains(driverId)) return;
@@ -674,25 +807,30 @@ class WalletService {
       if (!doc.exists) return;
       final stored = _withdrawableFromData(doc.data());
 
-      final txSnap = await FirebaseFirestore.instance
-          .collection(_transactionsCollection)
-          .where('driverId', isEqualTo: driverId)
-          .where('status', isEqualTo: 'completed')
-          .limit(500)
-          .get();
-
-      final computed = computeWithdrawableFromTransactions(
-        txSnap.docs.map((d) => d.data()),
+      final targetIds = (lookupIds == null || lookupIds.isEmpty)
+          ? <String>{driverId}
+          : lookupIds;
+      final txSnaps = await Future.wait(
+        targetIds.map(
+          (id) => FirebaseFirestore.instance
+              .collection(_transactionsCollection)
+              .where('driverId', isEqualTo: id)
+              .where('status', isEqualTo: 'completed')
+              .limit(500)
+              .get(),
+        ),
       );
 
+      final allTxData = txSnaps.expand(
+        (snap) => snap.docs.map((d) => d.data()),
+      );
+      final computed = computeWithdrawableFromTransactions(allTxData);
+
       if (computed > stored + 0.5) {
-        await ref.set(
-          {
-            'withdrawableEarnings': computed,
-            'withdrawableRepairedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        await ref.set({
+          'withdrawableEarnings': computed,
+          'withdrawableRepairedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
         debugPrint(
           'WalletService: withdrawable réparé $stored → $computed ($driverId)',
         );
@@ -723,6 +861,40 @@ class WalletService {
     }
   }
 
+  /// Snapshot agrégé pour la session chauffeur (UID + téléphone éventuel).
+  static Future<DriverWalletFunds> getDriverWalletFundsForSession({
+    String? driverId,
+    String? phoneE164,
+  }) async {
+    final canonical = canonicalDriverWalletId(
+      driverId: driverId,
+      phoneE164: phoneE164,
+    );
+    if (canonical == null || canonical.isEmpty) {
+      return const DriverWalletFunds(balance: 0, withdrawableEarnings: 0);
+    }
+
+    final ids = driverWalletLookupIds(driverId: driverId, phoneE164: phoneE164);
+    await prepareDriverWalletSession(driverId: driverId, phoneE164: phoneE164);
+    await repairWithdrawableEarningsIfUndershot(canonical, lookupIds: ids);
+
+    double balance = 0;
+    double withdrawable = 0;
+    for (final id in ids) {
+      final doc = await FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(id)
+          .get();
+      final data = doc.data();
+      balance += _balanceFromData(data);
+      withdrawable += _withdrawableFromData(data);
+    }
+    return DriverWalletFunds(
+      balance: balance,
+      withdrawableEarnings: withdrawable,
+    );
+  }
+
   static Stream<DriverWalletFunds> watchDriverWalletFunds(String driverId) {
     if (driverId.trim().isEmpty) {
       return Stream.value(
@@ -736,19 +908,75 @@ class WalletService {
         .doc(driverId)
         .snapshots()
         .map((doc) {
-      final data = doc.data();
-      final funds = DriverWalletFunds(
-        balance: _balanceFromData(data),
-        withdrawableEarnings: _withdrawableFromData(data),
+          final data = doc.data();
+          final funds = DriverWalletFunds(
+            balance: _balanceFromData(data),
+            withdrawableEarnings: _withdrawableFromData(data),
+          );
+          if (funds.withdrawableEarnings <= 0 && funds.balance > 0) {
+            // Tentative de rattrapage opportuniste si la carte affiche 0 à tort.
+            unawaited(
+              repairWithdrawableEarningsIfUndershot(driverId, force: true),
+            );
+          }
+          return funds;
+        });
+  }
+
+  /// Stream agrégé pour la session chauffeur (UID + téléphone éventuel).
+  static Stream<DriverWalletFunds> watchDriverWalletFundsForSession({
+    String? driverId,
+    String? phoneE164,
+  }) {
+    final canonical = canonicalDriverWalletId(
+      driverId: driverId,
+      phoneE164: phoneE164,
+    );
+    final ids = driverWalletLookupIds(driverId: driverId, phoneE164: phoneE164);
+    if (canonical == null || canonical.isEmpty || ids.isEmpty) {
+      return Stream.value(
+        const DriverWalletFunds(balance: 0, withdrawableEarnings: 0),
       );
-      if (funds.withdrawableEarnings <= 0 && funds.balance > 0) {
-        // Tentative de rattrapage opportuniste si la carte affiche 0 à tort.
-        unawaited(
-          repairWithdrawableEarningsIfUndershot(driverId, force: true),
-        );
-      }
-      return funds;
-    });
+    }
+
+    unawaited(
+      prepareDriverWalletSession(driverId: driverId, phoneE164: phoneE164),
+    );
+    unawaited(repairWithdrawableEarningsIfUndershot(canonical, lookupIds: ids));
+
+    if (ids.length == 1) {
+      return watchDriverWalletFunds(canonical);
+    }
+
+    final whereInIds = ids.take(10).toList(growable: false);
+    return FirebaseFirestore.instance
+        .collection(_driverCreditsCollection)
+        .where(FieldPath.documentId, whereIn: whereInIds)
+        .snapshots()
+        .map((snap) {
+          var balance = 0.0;
+          var withdrawable = 0.0;
+          for (final doc in snap.docs) {
+            final data = doc.data();
+            balance += _balanceFromData(data);
+            withdrawable += _withdrawableFromData(data);
+          }
+
+          final funds = DriverWalletFunds(
+            balance: balance,
+            withdrawableEarnings: withdrawable,
+          );
+          if (funds.withdrawableEarnings <= 0 && funds.balance > 0) {
+            unawaited(
+              repairWithdrawableEarningsIfUndershot(
+                canonical,
+                force: true,
+                lookupIds: ids,
+              ),
+            );
+          }
+          return funds;
+        });
   }
 
   /// Fonds utilisables pour payer la commission à l'acceptation.
@@ -800,19 +1028,15 @@ class WalletService {
       await FirebaseFirestore.instance.runTransaction((tx) async {
         final snap = await tx.get(ref);
         final data = snap.data() ?? {};
-        final currentDue =
-            (data['commissionDue'] as num?)?.toDouble() ?? 0.0;
+        final currentDue = (data['commissionDue'] as num?)?.toDouble() ?? 0.0;
         final newDue = currentDue + commissionAmount;
 
-        tx.set(
-            ref,
-            {
-              'driverId': driverId,
-              'balance': (data['balance'] as num?)?.toDouble() ?? 0.0,
-              'commissionDue': newDue,
-              'updatedAt': FieldValue.serverTimestamp(),
-            },
-            SetOptions(merge: true));
+        tx.set(ref, {
+          'driverId': driverId,
+          'balance': (data['balance'] as num?)?.toDouble() ?? 0.0,
+          'commissionDue': newDue,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       });
     } catch (e) {
       debugPrint('WalletService addDriverCommissionDue: $e');
@@ -825,8 +1049,9 @@ class WalletService {
         .collection(_driverCreditsCollection)
         .doc(driverId)
         .snapshots()
-        .map((doc) =>
-            (doc.data()?['commissionDue'] as num?)?.toDouble() ?? 0.0);
+        .map(
+          (doc) => (doc.data()?['commissionDue'] as num?)?.toDouble() ?? 0.0,
+        );
   }
 
   /// Récupère la commission due d'un chauffeur (courses cash non encore récupérées)
@@ -882,20 +1107,18 @@ class WalletService {
             ? (withdrawableEarnings + creditAmount)
             : withdrawableEarnings;
 
-        tx.set(
-            ref,
-            {
-              'driverId': driverId,
-              'balance': newBalance,
-              'commissionDue': newCommissionDue > 0 ? newCommissionDue : 0.0,
-              'withdrawableEarnings': newWithdrawableEarnings,
-              'updatedAt': FieldValue.serverTimestamp(),
-            },
-            SetOptions(merge: true));
+        tx.set(ref, {
+          'driverId': driverId,
+          'balance': newBalance,
+          'commissionDue': newCommissionDue > 0 ? newCommissionDue : 0.0,
+          'withdrawableEarnings': newWithdrawableEarnings,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
         // Tracer le crédit chauffeur pour pouvoir l'inverser (ex. contestation).
-        final txRef =
-            FirebaseFirestore.instance.collection(_transactionsCollection).doc();
+        final txRef = FirebaseFirestore.instance
+            .collection(_transactionsCollection)
+            .doc();
         tx.set(txRef, {
           'driverId': driverId,
           'type': 'ride_credit',
@@ -971,8 +1194,9 @@ class WalletService {
         return true;
       }
 
-      final creditsRef =
-          firestore.collection(_driverCreditsCollection).doc(driverId);
+      final creditsRef = firestore
+          .collection(_driverCreditsCollection)
+          .doc(driverId);
 
       await firestore.runTransaction((tx) async {
         final snap = await tx.get(creditsRef);
@@ -981,30 +1205,21 @@ class WalletService {
         final commissionDue =
             (data['commissionDue'] as num?)?.toDouble() ?? 0.0;
 
-        tx.set(
-          creditsRef,
-          {
-            'driverId': driverId,
-            'balance': balance - creditedAmount,
-            'commissionDue': commissionDue + commissionDeducted,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        tx.set(creditsRef, {
+          'driverId': driverId,
+          'balance': balance - creditedAmount,
+          'commissionDue': commissionDue + commissionDeducted,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
-        tx.set(
-          creditDoc!.reference,
-          {
-            'reversed': true,
-            'reversedAt': FieldValue.serverTimestamp(),
-            'reversalReason': 'dispute_client_wins',
-            'disputeId': disputeId,
-          },
-          SetOptions(merge: true),
-        );
+        tx.set(creditDoc!.reference, {
+          'reversed': true,
+          'reversedAt': FieldValue.serverTimestamp(),
+          'reversalReason': 'dispute_client_wins',
+          'disputeId': disputeId,
+        }, SetOptions(merge: true));
 
-        final reversalRef =
-            firestore.collection(_transactionsCollection).doc();
+        final reversalRef = firestore.collection(_transactionsCollection).doc();
         tx.set(reversalRef, {
           'driverId': driverId,
           'type': 'ride_debit',

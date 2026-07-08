@@ -13,13 +13,45 @@ class DriverPenaltyService {
   static const String _transactionsCollection = 'transactions';
   static const String _clientNotificationsCollection = 'clientNotifications';
   static const String _clientWalletsCollection = 'clientWallets';
+  static const int _clientFreeCancellationMinutes = 5;
+  static const double _lateCancellationRetentionRate = 0.10;
 
   int _calculateTimeSinceAcceptance(DateTime? acceptedAt) {
     if (acceptedAt == null) return 0;
     return DateTime.now().difference(acceptedAt).inMinutes;
   }
 
-  /// Enregistre l'annulation, rembourse 100 % de la commission, vérifie le seuil de blocage.
+  static DriverCommissionRefundPolicy buildCommissionRefundPolicy({
+    required double commission,
+    required int minutesSinceAcceptance,
+  }) {
+    if (commission <= 0) {
+      return const DriverCommissionRefundPolicy(
+        refundedAmount: 0,
+        keptAmount: 0,
+        retentionRateApplied: 0,
+      );
+    }
+    final shouldKeepPart =
+        minutesSinceAcceptance > _clientFreeCancellationMinutes;
+    if (!shouldKeepPart) {
+      return DriverCommissionRefundPolicy(
+        refundedAmount: commission,
+        keptAmount: 0,
+        retentionRateApplied: 0,
+      );
+    }
+    final kept = commission * _lateCancellationRetentionRate;
+    final refunded = commission - kept;
+    return DriverCommissionRefundPolicy(
+      refundedAmount: refunded,
+      keptAmount: kept,
+      retentionRateApplied: _lateCancellationRetentionRate,
+    );
+  }
+
+  /// Enregistre l'annulation chauffeur.
+  /// Règle: au-delà de 5 min après acceptation, Dréba conserve 10% de la commission.
   Future<Map<String, dynamic>> applyDriverCancellationPenalty({
     required String driverId,
     required String bookingId,
@@ -39,6 +71,10 @@ class DriverPenaltyService {
 
       final minutesSinceAcceptance =
           _calculateTimeSinceAcceptance(acceptedAtDateTime);
+      final commissionPolicy = buildCommissionRefundPolicy(
+        commission: commission,
+        minutesSinceAcceptance: minutesSinceAcceptance,
+      );
 
       String penaltyType = 'cancellation';
       String penaltyDescription = 'Annulation après acceptation';
@@ -48,7 +84,7 @@ class DriverPenaltyService {
           rideStatus == 'arrived_destination') {
         penaltyType = 'cancellation_after_arrival';
         penaltyDescription = 'Annulation après arrivée au point de prise en charge';
-      } else if (minutesSinceAcceptance < 5) {
+      } else if (minutesSinceAcceptance <= _clientFreeCancellationMinutes) {
         penaltyType = 'cancellation_early';
         penaltyDescription =
             'Annulation dans les $minutesSinceAcceptance premières minutes';
@@ -57,18 +93,19 @@ class DriverPenaltyService {
         penaltyDescription = 'Annulation après $minutesSinceAcceptance minutes';
       }
 
-      // Remboursement intégral de la commission (aucune pénalité financière)
-      final commissionRefund = commission;
+      final commissionRefund = commissionPolicy.refundedAmount;
+      final penaltyKept = commissionPolicy.keptAmount;
 
       final penaltyRef = await _firestore.collection(_penaltiesCollection).add({
         'driverId': driverId,
         'bookingId': bookingId,
         'clientId': clientId,
         'type': penaltyType,
-        'amount': 0,
+        'amount': penaltyKept,
         'commissionAmount': commission,
         'commissionRefunded': commissionRefund,
-        'penaltyKept': 0,
+        'penaltyKept': penaltyKept,
+        'retentionRateApplied': commissionPolicy.retentionRateApplied,
         'ridePrice': ridePrice,
         'minutesSinceAcceptance': minutesSinceAcceptance,
         'reason': cancellationReason ?? 'Non spécifié',
@@ -100,7 +137,8 @@ class DriverPenaltyService {
             'bookingId': bookingId,
             'type': 'commission_refund',
             'amount': commissionRefund,
-            'penaltyKept': 0,
+            'penaltyKept': penaltyKept,
+            'retentionRateApplied': commissionPolicy.retentionRateApplied,
             'description':
                 'Remboursement commission (annulation) : $penaltyDescription',
             'status': 'completed',
@@ -113,6 +151,8 @@ class DriverPenaltyService {
           'commissionRefunded': true,
           'commissionRefundedAt': FieldValue.serverTimestamp(),
           'commissionRefundedAmount': commissionRefund,
+          'commissionRetainedAmount': penaltyKept,
+          'commissionRetainedRate': commissionPolicy.retentionRateApplied,
         });
       }
 
@@ -120,6 +160,8 @@ class DriverPenaltyService {
         driverId: driverId,
         bookingId: bookingId,
         commissionRefunded: commissionRefund,
+        commissionKept: penaltyKept,
+        retentionRateApplied: commissionPolicy.retentionRateApplied,
         description: penaltyDescription,
         reason: cancellationReason,
       );
@@ -145,10 +187,10 @@ class DriverPenaltyService {
       return {
         'success': true,
         'penaltyId': penaltyRef.id,
-        'penaltyAmount': 0,
+        'penaltyAmount': penaltyKept,
         'commissionAmount': commission,
         'commissionRefunded': commissionRefund,
-        'penaltyKept': 0,
+        'penaltyKept': penaltyKept,
         'cancellationCount': cancellationCount,
         'minutesSinceAcceptance': minutesSinceAcceptance,
       };
@@ -162,6 +204,8 @@ class DriverPenaltyService {
     required String driverId,
     required String bookingId,
     required double commissionRefunded,
+    required double commissionKept,
+    required double retentionRateApplied,
     required String description,
     String? reason,
   }) async {
@@ -174,7 +218,18 @@ class DriverPenaltyService {
         ..writeln('Annulation enregistrée.')
         ..writeln()
         ..writeln(
-            'Commission remboursée : ${commissionRefunded.toStringAsFixed(0)} FCFA.')
+            'Commission remboursée : ${commissionRefunded.toStringAsFixed(0)} FCFA.');
+      if (commissionKept > 0) {
+        message
+          ..writeln(
+              'Commission retenue par Dréba : ${commissionKept.toStringAsFixed(0)} FCFA '
+              '(${(retentionRateApplied * 100).toStringAsFixed(0)}%).')
+          ..writeln(
+              'Motif: annulation chauffeur après $_clientFreeCancellationMinutes minutes.');
+      } else {
+        message.writeln('Aucune retenue appliquée sur votre commission.');
+      }
+      message
         ..writeln()
         ..writeln(
             'Attention : après ${DriverAccountGuardService.blockThreshold} annulations de courses acceptées, votre compte sera suspendu.')
@@ -194,6 +249,8 @@ class DriverPenaltyService {
         'type': 'cancellation_warning',
         'bookingId': bookingId,
         'commissionRefunded': commissionRefunded,
+        'commissionKept': commissionKept,
+        'retentionRateApplied': retentionRateApplied,
         'cancellationCount': count,
         'isRead': false,
         'createdAt': FieldValue.serverTimestamp(),
@@ -299,4 +356,16 @@ class DriverPenaltyService {
           'Les contestations de pénalités ne sont plus disponibles. En cas de blocage, contactez Dréba.',
     };
   }
+}
+
+class DriverCommissionRefundPolicy {
+  final double refundedAmount;
+  final double keptAmount;
+  final double retentionRateApplied;
+
+  const DriverCommissionRefundPolicy({
+    required this.refundedAmount,
+    required this.keptAmount,
+    required this.retentionRateApplied,
+  });
 }

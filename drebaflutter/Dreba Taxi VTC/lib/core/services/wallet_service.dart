@@ -765,6 +765,11 @@ class WalletService {
   static final Set<String> _withdrawableRepairAttempted = {};
   static final Set<String> _withdrawableRepairInProgress = {};
 
+  static bool _isWithdrawablePaymentMethod(String? paymentMethod) {
+    final pm = (paymentMethod ?? '').toLowerCase();
+    return pm == 'wallet' || pm == 'nita' || pm == 'amana';
+  }
+
   /// Reconstitue les gains retirables à partir des transactions chauffeur.
   static double computeWithdrawableFromTransactions(
     Iterable<Map<String, dynamic>> transactions,
@@ -775,7 +780,9 @@ class WalletService {
       final amount = (data['amount'] as num?)?.toDouble() ?? 0;
       if (type == 'ride_credit') {
         final pm = (data['paymentMethod'] ?? '').toString().toLowerCase();
-        final eligible = data['withdrawalEligible'] == true || pm == 'wallet';
+        final eligible =
+            data['withdrawalEligible'] == true ||
+            _isWithdrawablePaymentMethod(pm);
         if (eligible) computed += amount;
       } else if (type == 'withdrawal') {
         computed -= amount;
@@ -1102,8 +1109,10 @@ class WalletService {
         final newCommissionDue = commissionDue - deduction;
         final newBalance = balance + creditAmount;
         // Seuls les paiements via portefeuille client alimentent les gains retirables.
-        final isWalletPayment = (paymentMethod ?? '').toLowerCase() == 'wallet';
-        final newWithdrawableEarnings = isWalletPayment
+        final isWithdrawablePayment = _isWithdrawablePaymentMethod(
+          paymentMethod,
+        );
+        final newWithdrawableEarnings = isWithdrawablePayment
             ? (withdrawableEarnings + creditAmount)
             : withdrawableEarnings;
 
@@ -1135,7 +1144,7 @@ class WalletService {
           'balanceAfter': newBalance,
           'withdrawableEarningsBefore': withdrawableEarnings,
           'withdrawableEarningsAfter': newWithdrawableEarnings,
-          'withdrawalEligible': isWalletPayment,
+          'withdrawalEligible': isWithdrawablePayment,
         });
       });
     } catch (e) {

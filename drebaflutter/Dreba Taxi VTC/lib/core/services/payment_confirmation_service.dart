@@ -45,7 +45,9 @@ class PaymentConfirmationService {
 
       // Vérifier que le statut est 'pending' et le mode de paiement correspond
       if (invoice.paymentStatus != 'pending') {
-        debugPrint('❌ Le paiement a déjà été confirmé ou n\'est pas en attente');
+        debugPrint(
+          '❌ Le paiement a déjà été confirmé ou n\'est pas en attente',
+        );
         return false;
       }
 
@@ -64,8 +66,13 @@ class PaymentConfirmationService {
       );
 
       if (!securityCheck['allowed']) {
-        debugPrint('❌ Vérifications de sécurité échouées: ${securityCheck['reason']}');
-        await _logSecurityAlert(bookingId, securityCheck['reason'] ?? 'Unknown');
+        debugPrint(
+          '❌ Vérifications de sécurité échouées: ${securityCheck['reason']}',
+        );
+        await _logSecurityAlert(
+          bookingId,
+          securityCheck['reason'] ?? 'Unknown',
+        );
         return false;
       }
 
@@ -95,23 +102,26 @@ class PaymentConfirmationService {
           'paymentStatus': 'paid',
           'paymentConfirmedAt': FieldValue.serverTimestamp(),
           'confirmationMethod': 'driver_manual',
-          if (confirmationCode != null) 'externalConfirmationCode': confirmationCode,
+          if (confirmationCode != null)
+            'externalConfirmationCode': confirmationCode,
           'updatedAt': FieldValue.serverTimestamp(),
         });
 
         // 2. Enregistrer la confirmation pour traçabilité
-        final confirmationRef = _firestore.collection('paymentConfirmations').doc();
+        final confirmationRef = _firestore
+            .collection('paymentConfirmations')
+            .doc();
         tx.set(confirmationRef, confirmationData);
 
         final isCash = methodNorm == 'cash';
         final driverEarningsNet =
             invoice.driverEarnings + (invoice.tipAmount ?? 0);
-        final clientCharged =
-            invoice.clientTotalCharged ?? invoice.finalPrice;
+        final clientCharged = invoice.clientTotalCharged ?? invoice.finalPrice;
 
         if (!isCash) {
-          final creditsRef =
-              _firestore.collection(_driverCreditsCollection).doc(driverId);
+          final creditsRef = _firestore
+              .collection(_driverCreditsCollection)
+              .doc(driverId);
           final creditsSnap = await tx.get(creditsRef);
           final creditsData = creditsSnap.data() ?? {};
           final balance = (creditsData['balance'] as num?)?.toDouble() ?? 0.0;
@@ -122,23 +132,26 @@ class PaymentConfirmationService {
 
           final deduction = commissionDue > 0 && driverEarningsNet > 0
               ? (commissionDue < driverEarningsNet
-                  ? commissionDue
-                  : driverEarningsNet)
+                    ? commissionDue
+                    : driverEarningsNet)
               : 0.0;
           final creditAmount = driverEarningsNet - deduction;
           final newCommissionDue = commissionDue - deduction;
+          final isWithdrawalEligible =
+              methodNorm == 'wallet' ||
+              methodNorm == 'nita' ||
+              methodNorm == 'amana';
+          final newWithdrawableEarnings = isWithdrawalEligible
+              ? (withdrawableEarnings + creditAmount)
+              : withdrawableEarnings;
 
-          tx.set(
-            creditsRef,
-            {
-              'driverId': driverId,
-              'balance': balance + creditAmount,
-              'commissionDue': newCommissionDue > 0 ? newCommissionDue : 0.0,
-              'withdrawableEarnings': withdrawableEarnings,
-              'updatedAt': FieldValue.serverTimestamp(),
-            },
-            SetOptions(merge: true),
-          );
+          tx.set(creditsRef, {
+            'driverId': driverId,
+            'balance': balance + creditAmount,
+            'commissionDue': newCommissionDue > 0 ? newCommissionDue : 0.0,
+            'withdrawableEarnings': newWithdrawableEarnings,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
 
           final txRef = _firestore.collection(_transactionsCollection).doc();
           tx.set(txRef, {
@@ -151,14 +164,15 @@ class PaymentConfirmationService {
             'bookingId': bookingId,
             'paymentMethod': methodNorm,
             'externalConfirmationCode': confirmationCode,
-            'withdrawalEligible': false,
+            'withdrawalEligible': isWithdrawalEligible,
             'timestamp': FieldValue.serverTimestamp(),
             'createdAt': FieldValue.serverTimestamp(),
             'source': 'payment_confirmation_service',
           });
 
-          final driverLedgerRef =
-              _firestore.collection(_ledgerCollection).doc();
+          final driverLedgerRef = _firestore
+              .collection(_ledgerCollection)
+              .doc();
           tx.set(driverLedgerRef, {
             'bookingId': bookingId,
             'invoiceId': invoiceDoc.id,
@@ -176,7 +190,9 @@ class PaymentConfirmationService {
         }
 
         if (invoice.clientId != null) {
-          final clientLedgerRef = _firestore.collection(_ledgerCollection).doc();
+          final clientLedgerRef = _firestore
+              .collection(_ledgerCollection)
+              .doc();
           tx.set(clientLedgerRef, {
             'bookingId': bookingId,
             'invoiceId': invoiceDoc.id,
@@ -193,8 +209,7 @@ class PaymentConfirmationService {
         }
       });
 
-      final outstanding =
-          invoice.outstandingSettledAmount ?? 0.0;
+      final outstanding = invoice.outstandingSettledAmount ?? 0.0;
       if (invoice.clientId != null &&
           invoice.clientId!.isNotEmpty &&
           outstanding > 0) {
@@ -237,14 +252,20 @@ class PaymentConfirmationService {
   }) async {
     try {
       // Vérifier que le booking existe et appartient au chauffeur
-      final bookingSnap = await _firestore.collection('bookings').doc(bookingId).get();
+      final bookingSnap = await _firestore
+          .collection('bookings')
+          .doc(bookingId)
+          .get();
       if (!bookingSnap.exists) {
         return {'allowed': false, 'reason': 'Réservation introuvable'};
       }
 
       final bookingData = bookingSnap.data()!;
       if (bookingData['driverId'] != driverId) {
-        return {'allowed': false, 'reason': 'Réservation n\'appartient pas au chauffeur'};
+        return {
+          'allowed': false,
+          'reason': 'Réservation n\'appartient pas au chauffeur',
+        };
       }
 
       // Vérifier que le statut de la réservation est 'completed'
@@ -271,15 +292,18 @@ class PaymentConfirmationService {
 
       // 1. DÉLAI MINIMUM (NITA/AMANA) : pas d'attente pour espèces
       if (paymentMethod != 'cash') {
-        final completedAt = (bookingData['completedAt'] as Timestamp?)?.toDate();
+        final completedAt = (bookingData['completedAt'] as Timestamp?)
+            ?.toDate();
         if (completedAt != null) {
           final now = DateTime.now();
           final minutesSinceCompletion = now.difference(completedAt).inMinutes;
           const minDelayMinutes = 2;
 
           if (minutesSinceCompletion < minDelayMinutes) {
-            await _logSecurityAlert(bookingId,
-                'Tentative de confirmation trop rapide ($minutesSinceCompletion min)');
+            await _logSecurityAlert(
+              bookingId,
+              'Tentative de confirmation trop rapide ($minutesSinceCompletion min)',
+            );
             return {
               'allowed': false,
               'reason':
@@ -295,29 +319,40 @@ class PaymentConfirmationService {
           .where('driverId', isEqualTo: driverId)
           .where('paymentStatus', isEqualTo: 'paid')
           .where('paymentMethod', isEqualTo: paymentMethod)
-          .where('paymentConfirmedAt', isGreaterThan: Timestamp.fromDate(
-            DateTime.now().subtract(const Duration(hours: 24)),
-          ))
+          .where(
+            'paymentConfirmedAt',
+            isGreaterThan: Timestamp.fromDate(
+              DateTime.now().subtract(const Duration(hours: 24)),
+            ),
+          )
           .get();
 
       // Si le chauffeur a confirmé plus de 10 paiements en 24h, alerter
       if (recentConfirmations.docs.length > 10) {
-        await _logSecurityAlert(bookingId, 'Nombre élevé de confirmations en 24h (${recentConfirmations.docs.length})');
+        await _logSecurityAlert(
+          bookingId,
+          'Nombre élevé de confirmations en 24h (${recentConfirmations.docs.length})',
+        );
         // Ne pas bloquer, mais alerter l'admin
       }
 
       // 3. VÉRIFIER LES CONFIRMATIONS TROP RAPIDES : Si plusieurs confirmations en moins de 5 minutes
       final veryRecentConfirmations = recentConfirmations.docs.where((doc) {
-        final confirmedAt = (doc.data()['paymentConfirmedAt'] as Timestamp?)?.toDate();
+        final confirmedAt = (doc.data()['paymentConfirmedAt'] as Timestamp?)
+            ?.toDate();
         if (confirmedAt == null) return false;
         return DateTime.now().difference(confirmedAt).inMinutes < 5;
       }).length;
 
       if (veryRecentConfirmations >= 3) {
-        await _logSecurityAlert(bookingId, 'Pattern suspect: $veryRecentConfirmations confirmations très rapides');
+        await _logSecurityAlert(
+          bookingId,
+          'Pattern suspect: $veryRecentConfirmations confirmations très rapides',
+        );
         return {
           'allowed': false,
-          'reason': 'Trop de confirmations rapides détectées. Veuillez contacter le support.',
+          'reason':
+              'Trop de confirmations rapides détectées. Veuillez contacter le support.',
         };
       }
 
@@ -326,15 +361,19 @@ class PaymentConfirmationService {
           .collection('fraudAlerts')
           .where('driverId', isEqualTo: driverId)
           .where('severity', isEqualTo: 'high')
-          .where('createdAt', isGreaterThan: Timestamp.fromDate(
-            DateTime.now().subtract(const Duration(days: 7)),
-          ))
+          .where(
+            'createdAt',
+            isGreaterThan: Timestamp.fromDate(
+              DateTime.now().subtract(const Duration(days: 7)),
+            ),
+          )
           .get();
 
       if (recentFraudAlerts.docs.length >= 3) {
         return {
           'allowed': false,
-          'reason': 'Votre compte nécessite une vérification. Veuillez contacter le support.',
+          'reason':
+              'Votre compte nécessite une vérification. Veuillez contacter le support.',
         };
       }
 
@@ -349,7 +388,10 @@ class PaymentConfirmationService {
   Future<void> _logSecurityAlert(String bookingId, String reason) async {
     try {
       // Récupérer le driverId depuis le booking
-      final bookingSnap = await _firestore.collection('bookings').doc(bookingId).get();
+      final bookingSnap = await _firestore
+          .collection('bookings')
+          .doc(bookingId)
+          .get();
       final driverId = bookingSnap.data()?['driverId'] as String?;
 
       await _firestore.collection('fraudAlerts').add({
@@ -395,20 +437,20 @@ class PaymentConfirmationService {
           .doc(clientId)
           .collection('items')
           .add({
-        'title': 'Paiement confirmé',
-        'message':
-            'Le chauffeur a confirmé avoir reçu votre paiement ${paymentMethod.toUpperCase()} de ${amount.toStringAsFixed(0)} FCFA. Si vous n\'avez pas effectué ce paiement, vous pouvez contester dans les 24h.',
-        'type': 'payment_confirmed',
-        'bookingId': bookingId,
-        'amount': amount,
-        'paymentMethod': paymentMethod,
-        'canContest': true,
-        'contestDeadline': Timestamp.fromDate(
-          DateTime.now().add(const Duration(hours: 24)),
-        ),
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+            'title': 'Paiement confirmé',
+            'message':
+                'Le chauffeur a confirmé avoir reçu votre paiement ${paymentMethod.toUpperCase()} de ${amount.toStringAsFixed(0)} FCFA. Si vous n\'avez pas effectué ce paiement, vous pouvez contester dans les 24h.',
+            'type': 'payment_confirmed',
+            'bookingId': bookingId,
+            'amount': amount,
+            'paymentMethod': paymentMethod,
+            'canContest': true,
+            'contestDeadline': Timestamp.fromDate(
+              DateTime.now().add(const Duration(hours: 24)),
+            ),
+            'isRead': false,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
     } catch (e) {
       debugPrint('❌ Erreur notification client: $e');
     }

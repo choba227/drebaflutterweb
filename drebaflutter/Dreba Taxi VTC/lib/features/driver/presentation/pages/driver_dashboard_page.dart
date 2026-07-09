@@ -134,7 +134,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
-  Set<int> _visibleFluxSections = <int>{0, 1, 2};
   int _financesSegment = 0;
   DriverEarningsPeriod _earningsPeriod = DriverEarningsPeriod.today;
   int _nearbyPendingCount = 0;
@@ -196,10 +195,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     if (_driverId == null || _isWithdrawing || maxAmount < 1000) return;
     setState(() => _isWithdrawing = true);
     try {
-      await WalletService.prepareDriverWalletSession(
-        driverId: _driverId,
-        phoneE164: _driverPhoneE164,
-      );
       await showDriverWithdrawRequestDialog(
         context: context,
         driverId: _driverId!,
@@ -384,10 +379,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final serviceType = await SessionService.getDriverServiceType();
     if (id != null && id.isNotEmpty) {
       await WalletService.ensureDriverWallet(id);
-      await WalletService.prepareDriverWalletSession(
-        driverId: id,
-        phoneE164: phone,
-      );
     }
     if (!mounted) return;
     setState(() {
@@ -894,10 +885,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
     final requiredCommission = _requiredCommissionForBooking(b);
     if (requiredCommission > 0) {
-      final funds = await WalletService.getDriverWalletFundsForSession(
-        driverId: _driverId,
-        phoneE164: _driverPhoneE164,
-      );
+      final funds = await WalletService.getDriverWalletFunds(_driverId!);
       if (funds.operationalTotal < requiredCommission) {
         if (mounted) {
           _showInsufficientCommissionDialog(
@@ -934,10 +922,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
       if (mounted) {
         if (insufficientCommissionError) {
-          final funds = await WalletService.getDriverWalletFundsForSession(
-            driverId: _driverId,
-            phoneE164: _driverPhoneE164,
-          );
+          final funds = await WalletService.getDriverWalletFunds(_driverId!);
           _showInsufficientCommissionDialog(
             operationalFunds: funds.operationalTotal,
             requiredCommission: requiredCommission,
@@ -1202,7 +1187,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final periodLabel = DriverBookingEarningsHelper.periodLabel(
           _earningsPeriod,
         );
-        final chipTextColor = const Color(0xFF1E1E1E);
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -1278,19 +1262,24 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         final selected = _earningsPeriod == period;
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
-                          child: _buildPeriodChip(
-                            label: DriverBookingEarningsHelper.periodLabel(
-                              period,
+                          child: FilterChip(
+                            label: Text(
+                              DriverBookingEarningsHelper.periodLabel(period),
+                              style: GoogleFonts.poppins(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.primaryBlack,
+                              ),
                             ),
                             selected: selected,
-                            onTap: () =>
-                                setState(() => _earningsPeriod = period),
-                            selectedColor: Colors.white.withValues(alpha: 0.95),
-                            backgroundColor: Colors.white.withValues(
-                              alpha: 0.42,
-                            ),
-                            textColor: chipTextColor,
-                            borderColor: Colors.white.withValues(alpha: 0.62),
+                            onSelected: (_) {
+                              setState(() => _earningsPeriod = period);
+                            },
+                            selectedColor: Colors.white,
+                            backgroundColor: Colors.white.withOpacity(0.55),
+                            checkmarkColor: AppTheme.primaryBlack,
+                            side: BorderSide.none,
+                            visualDensity: VisualDensity.compact,
                           ),
                         );
                       }).toList(),
@@ -2684,7 +2673,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         const SizedBox(width: 12),
                         Expanded(
                           child: _buildHistoryStatCard(
-                            'Finies',
+                            'Terminées',
                             '${completed.length}',
                             Icons.check_circle,
                             AppTheme.primaryGreen,
@@ -2709,26 +2698,16 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           final selected = _earningsPeriod == period;
                           return Padding(
                             padding: const EdgeInsets.only(right: 6),
-                            child: _buildPeriodChip(
-                              label: DriverBookingEarningsHelper.periodLabel(
-                                period,
+                            child: FilterChip(
+                              label: Text(
+                                DriverBookingEarningsHelper.periodLabel(period),
+                                style: GoogleFonts.poppins(fontSize: 11),
                               ),
                               selected: selected,
-                              onTap: () =>
-                                  setState(() => _earningsPeriod = period),
-                              selectedColor: Theme.of(
-                                context,
-                              ).colorScheme.primary.withValues(alpha: 0.16),
-                              backgroundColor: Theme.of(context)
-                                  .colorScheme
-                                  .surfaceContainerHighest
-                                  .withValues(alpha: 0.58),
-                              textColor: Theme.of(
-                                context,
-                              ).colorScheme.onSurface,
-                              borderColor: Theme.of(
-                                context,
-                              ).colorScheme.outline.withValues(alpha: 0.28),
+                              onSelected: (_) {
+                                setState(() => _earningsPeriod = period);
+                              },
+                              visualDensity: VisualDensity.compact,
                             ),
                           );
                         }).toList(),
@@ -2975,93 +2954,43 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     IconData icon,
     Color color,
   ) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final textColor = theme.colorScheme.onSurface;
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
         borderRadius: BorderRadius.circular(12),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            color.withValues(alpha: isDark ? 0.22 : 0.12),
-            color.withValues(alpha: isDark ? 0.08 : 0.04),
-          ],
-        ),
-        border: Border.all(
-          color: color.withValues(alpha: isDark ? 0.35 : 0.24),
-        ),
+        border: Border.all(color: color.withOpacity(0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: isDark ? 0.1 : 0.58),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, size: 14, color: color),
-              ),
+              Icon(icon, size: 20, color: color),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   label,
                   style: GoogleFonts.poppins(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: textColor,
+                    color: AppTheme.grey700,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             value,
             style: GoogleFonts.poppins(
-              fontSize: 18,
+              fontSize: 20,
               fontWeight: FontWeight.w700,
               color: color,
-              letterSpacing: -0.2,
             ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildPeriodChip({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-    required Color selectedColor,
-    required Color backgroundColor,
-    required Color textColor,
-    required Color borderColor,
-  }) {
-    return FilterChip(
-      label: Text(
-        label,
-        style: GoogleFonts.poppins(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w600,
-          color: textColor,
-        ),
-      ),
-      selected: selected,
-      onSelected: (_) => onTap(),
-      selectedColor: selectedColor,
-      backgroundColor: backgroundColor,
-      checkmarkColor: textColor,
-      side: BorderSide(color: borderColor),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
   }
 
@@ -3344,51 +3273,33 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   }
 
   Widget _buildFinancesTab() {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              color: colorScheme.surfaceContainerHighest.withValues(
-                alpha: isDark ? 0.38 : 0.74,
+          child: SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(
+                value: 0,
+                label: Text('Vue d\'ensemble'),
+                icon: Icon(Icons.dashboard_outlined, size: 18),
               ),
-              border: Border.all(
-                color: colorScheme.outline.withValues(alpha: 0.18),
+              ButtonSegment(
+                value: 1,
+                label: Text('Mouvements'),
+                icon: Icon(Icons.swap_vert, size: 18),
               ),
-            ),
-            child: SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(
-                  value: 0,
-                  label: Text('Vue d\'ensemble'),
-                  icon: Icon(Icons.dashboard_outlined, size: 18),
-                ),
-                ButtonSegment(
-                  value: 1,
-                  label: Text('Mouvements'),
-                  icon: Icon(Icons.swap_vert, size: 18),
-                ),
-              ],
-              selected: {_financesSegment},
-              onSelectionChanged: (value) {
-                HapticFeedbackHelper.selection();
-                setState(() => _financesSegment = value.first);
-              },
-              style: ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                side: WidgetStatePropertyAll(BorderSide.none),
-                textStyle: WidgetStatePropertyAll(
-                  GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+            ],
+            selected: {_financesSegment},
+            onSelectionChanged: (value) {
+              HapticFeedbackHelper.selection();
+              setState(() => _financesSegment = value.first);
+            },
+            style: ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              textStyle: WidgetStatePropertyAll(
+                GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ),
           ),
@@ -3409,14 +3320,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     }
     final numberFormat = NumberFormat('#,###', 'fr');
     return StreamBuilder<DriverWalletFunds>(
-      stream: WalletService.watchDriverWalletFundsForSession(
-        driverId: _driverId,
-        phoneE164: _driverPhoneE164,
-      ),
+      stream: WalletService.watchDriverWalletFunds(_driverId!),
       builder: (context, fundsSnap) {
-        final theme = Theme.of(context);
-        final colorScheme = theme.colorScheme;
-        final isDark = theme.brightness == Brightness.dark;
         final funds =
             fundsSnap.data ??
             const DriverWalletFunds(balance: 0, withdrawableEarnings: 0);
@@ -3433,26 +3338,17 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               style: GoogleFonts.poppins(
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
-                color: colorScheme.onSurface,
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
             const SizedBox(height: 12),
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
+                color: AppTheme.primaryGreen.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(16),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    AppTheme.primaryGreen.withValues(
-                      alpha: isDark ? 0.24 : 0.13,
-                    ),
-                    AppTheme.accentGold.withValues(alpha: isDark ? 0.11 : 0.05),
-                  ],
-                ),
                 border: Border.all(
-                  color: AppTheme.primaryGreen.withValues(alpha: 0.28),
+                  color: AppTheme.primaryGreen.withOpacity(0.25),
                 ),
               ),
               child: Column(
@@ -3460,32 +3356,18 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 children: [
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white.withValues(
-                            alpha: isDark ? 0.12 : 0.64,
-                          ),
-                          border: Border.all(
-                            color: AppTheme.primaryGreen.withValues(
-                              alpha: 0.35,
-                            ),
-                          ),
-                        ),
-                        child: Icon(
-                          Icons.savings_outlined,
-                          color: AppTheme.primaryGreen,
-                          size: 18,
-                        ),
+                      Icon(
+                        Icons.savings_outlined,
+                        color: AppTheme.primaryGreen,
+                        size: 22,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Text(
                         'Gains retirables',
                         style: GoogleFonts.poppins(
                           fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: colorScheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.grey800,
                         ),
                       ),
                     ],
@@ -3496,21 +3378,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         ? '—'
                         : '${numberFormat.format(funds.withdrawableEarnings.round())} FCFA',
                     style: GoogleFonts.poppins(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
                       color: AppTheme.primaryGreen,
-                      letterSpacing: -0.3,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Uniquement les paiements via crédit client Dréba.',
+                    'Paiements digitaux confirmés (wallet, NITA, AMANA).',
                     style: GoogleFonts.poppins(
-                      fontSize: 11.5,
-                      color: colorScheme.onSurfaceVariant,
+                      fontSize: 12,
+                      color: AppTheme.grey600,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
@@ -3536,15 +3417,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             : 'Retrait indisponible (min. 1 000 FCFA)',
                       ),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryGreen.withValues(
-                          alpha: isDark ? 0.9 : 1,
-                        ),
+                        backgroundColor: AppTheme.primaryGreen,
                         foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
                     ),
                   ),
@@ -3562,27 +3437,17 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest.withValues(
-                  alpha: isDark ? 0.45 : 0.68,
-                ),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: AppTheme.accentGold.withValues(alpha: 0.25),
-                ),
+                color: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHighest.withOpacity(0.5),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppTheme.accentGold.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.info_outline,
-                      size: 18,
-                      color: AppTheme.accentGold,
-                    ),
+                  Icon(
+                    Icons.info_outline,
+                    size: 20,
+                    color: AppTheme.accentGold,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -3591,7 +3456,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       '(solde + gains wallet). Commission prélevée à l\'acceptation.',
                       style: GoogleFonts.poppins(
                         fontSize: 12,
-                        color: colorScheme.onSurfaceVariant,
+                        color: AppTheme.grey700,
                       ),
                     ),
                   ),
@@ -3622,18 +3487,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     required bool isNegative,
     required bool compact,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accentStart = isNegative ? AppTheme.errorRed : AppTheme.accentGold;
     final accentEnd = isNegative
         ? AppTheme.errorRed.withValues(alpha: 0.65)
         : AppTheme.primaryOrange;
-    final primaryTextColor = isNegative
-        ? AppTheme.errorRed
-        : (isDark ? colorScheme.onSurface : AppTheme.primaryBlack);
-    final secondaryTextColor = isNegative
-        ? AppTheme.errorRed.withValues(alpha: 0.9)
-        : (isDark ? colorScheme.onSurfaceVariant : AppTheme.grey700);
     final surfaceTop = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
     final surfaceBottom = isNegative
         ? null
@@ -3739,7 +3597,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               child: Icon(
                                 Icons.account_balance_wallet_rounded,
                                 size: 16,
-                                color: primaryTextColor,
+                                color: isNegative
+                                    ? AppTheme.errorRed
+                                    : AppTheme.primaryBlack,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -3748,7 +3608,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               style: GoogleFonts.poppins(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: primaryTextColor,
+                                color: isNegative
+                                    ? AppTheme.errorRed
+                                    : AppTheme.primaryBlack,
                               ),
                             ),
                           ],
@@ -3778,7 +3640,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                 style: GoogleFonts.poppins(
                                   fontSize: compact ? 22 : 28,
                                   fontWeight: FontWeight.w800,
-                                  color: primaryTextColor,
+                                  color: isNegative
+                                      ? AppTheme.errorRed
+                                      : AppTheme.primaryBlack,
                                   letterSpacing: -0.5,
                                 ),
                               )
@@ -3796,7 +3660,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           style: GoogleFonts.poppins(
                             fontSize: 11,
                             height: 1.3,
-                            color: secondaryTextColor,
+                            color: isNegative
+                                ? AppTheme.errorRed
+                                : AppTheme.grey700,
                           ),
                         ),
                       ],
@@ -3955,26 +3821,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final isLoading =
             snapshot.connectionState == ConnectionState.waiting && list.isEmpty;
 
-        final entrees = list.where((t) {
-          if (t.type == 'recharge' || t.type == 'ride_credit') return true;
-          if (t.type == 'commission_refund' && t.amount > 0) return true;
-          return false;
-        }).toList();
-
-        final sorties = list.where((t) {
-          if (t.type == 'withdrawal' ||
-              t.type == 'commission' ||
-              t.type == 'ride_debit' ||
-              t.type == 'penalty' ||
-              t.type == 'driver_penalty') {
-            return true;
-          }
-          if (t.type == 'commission_refund' && t.amount < 0) return true;
-          return false;
-        }).toList();
-        final entreesGains = list
-            .where((t) => t.type == 'ride_credit')
-            .toList();
+        final movements = List<tx_model.Transaction>.from(list);
 
         int _sortTx(tx_model.Transaction a, tx_model.Transaction b) {
           final ad = a.timestamp ?? a.createdAt ?? DateTime(1970);
@@ -3982,21 +3829,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           return bd.compareTo(ad);
         }
 
-        entrees.sort(_sortTx);
-        entreesGains.sort(_sortTx);
-        sorties.sort(_sortTx);
-        final totalEntrees = entrees.fold<double>(
-          0,
-          (sum, t) => sum + t.amount.abs(),
-        );
-        final totalGains = entreesGains.fold<double>(
-          0,
-          (sum, t) => sum + t.amount.abs(),
-        );
-        final totalSorties = sorties.fold<double>(
-          0,
-          (sum, t) => sum + t.amount.abs(),
-        );
+        movements.sort(_sortTx);
 
         if (isLoading) {
           return ListView(
@@ -4058,153 +3891,18 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Text(
-                'Touchez un onglet pour afficher/masquer une section.',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
+            _FluxSection(
+              title: 'Historique',
+              icon: Icons.swap_vert_rounded,
+              color: AppTheme.accentGold,
+              transactions: movements,
+              numberFormat: _numberFormatFlux,
+              isDark: isDark,
+              colorScheme: colorScheme,
+              driverId: _driverId,
+              paymentLabelBuilder: _paymentLabel,
             ),
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                color: colorScheme.surfaceContainerHighest.withValues(
-                  alpha: isDark ? 0.28 : 0.54,
-                ),
-                border: Border.all(
-                  color: colorScheme.outline.withValues(alpha: 0.16),
-                ),
-              ),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _buildFluxKpiPill(
-                    label: 'Entrées',
-                    value:
-                        '+${_numberFormatFlux.format(totalEntrees.round())} FCFA',
-                    color: AppTheme.primaryGreen,
-                    isDark: isDark,
-                    icon: Icons.south_west_rounded,
-                  ),
-                  _buildFluxKpiPill(
-                    label: 'Gains',
-                    value:
-                        '+${_numberFormatFlux.format(totalGains.round())} FCFA',
-                    color: AppTheme.accentGold,
-                    isDark: isDark,
-                    icon: Icons.attach_money_rounded,
-                  ),
-                  _buildFluxKpiPill(
-                    label: 'Sorties',
-                    value:
-                        '-${_numberFormatFlux.format(totalSorties.round())} FCFA',
-                    color: AppTheme.errorRed,
-                    isDark: isDark,
-                    icon: Icons.north_east_rounded,
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: SegmentedButton<int>(
-                multiSelectionEnabled: true,
-                emptySelectionAllowed: true,
-                showSelectedIcon: false,
-                style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  side: WidgetStatePropertyAll(
-                    BorderSide(
-                      color: colorScheme.outline.withValues(alpha: 0.24),
-                    ),
-                  ),
-                  textStyle: WidgetStatePropertyAll(
-                    GoogleFonts.poppins(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                segments: const [
-                  ButtonSegment<int>(
-                    value: 0,
-                    icon: Icon(Icons.south_west_rounded, size: 16),
-                    label: Text('Entrées'),
-                  ),
-                  ButtonSegment<int>(
-                    value: 1,
-                    icon: Icon(Icons.attach_money_rounded, size: 16),
-                    label: Text('Gains'),
-                  ),
-                  ButtonSegment<int>(
-                    value: 2,
-                    icon: Icon(Icons.north_east_rounded, size: 16),
-                    label: Text('Sorties'),
-                  ),
-                ],
-                selected: _visibleFluxSections,
-                onSelectionChanged: (value) {
-                  setState(() => _visibleFluxSections = value);
-                },
-              ),
-            ),
-            if (_visibleFluxSections.contains(0))
-              _FluxSection(
-                title: 'Entrées',
-                icon: Icons.south_west_rounded,
-                color: AppTheme.primaryGreen,
-                transactions: entrees,
-                numberFormat: _numberFormatFlux,
-                isDark: isDark,
-                colorScheme: colorScheme,
-                driverId: _driverId,
-                paymentLabelBuilder: _paymentLabel,
-              ),
-            if (_visibleFluxSections.contains(1))
-              _FluxSection(
-                title: 'Entrées de gains',
-                icon: Icons.attach_money_rounded,
-                color: AppTheme.accentGold,
-                transactions: entreesGains,
-                numberFormat: _numberFormatFlux,
-                isDark: isDark,
-                colorScheme: colorScheme,
-                driverId: _driverId,
-                paymentLabelBuilder: _paymentLabel,
-              ),
-            if (_visibleFluxSections.contains(2))
-              _FluxSection(
-                title: 'Sorties',
-                icon: Icons.north_east_rounded,
-                color: AppTheme.errorRed,
-                transactions: sorties,
-                numberFormat: _numberFormatFlux,
-                isDark: isDark,
-                colorScheme: colorScheme,
-                driverId: _driverId,
-                paymentLabelBuilder: _paymentLabel,
-              ),
-            if (_visibleFluxSections.isEmpty)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Text(
-                    'Aucune section affichée. Activez un onglet ci-dessus.',
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-            if (entrees.isEmpty && entreesGains.isEmpty && sorties.isEmpty)
+            if (movements.isEmpty)
               Center(
                 child: Padding(
                   padding: const EdgeInsets.all(32),
@@ -4236,54 +3934,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ],
         );
       },
-    );
-  }
-
-  Widget _buildFluxKpiPill({
-    required String label,
-    required String value,
-    required Color color,
-    required bool isDark,
-    required IconData icon,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: isDark ? 0.1 : 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: color.withValues(alpha: isDark ? 0.35 : 0.26),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 5),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w600,
-                  color: color,
-                ),
-              ),
-              Text(
-                value,
-                style: GoogleFonts.poppins(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 
@@ -5160,27 +4810,6 @@ class _FluxSection extends StatelessWidget {
     }
   }
 
-  static IconData _iconForType(String type) {
-    switch (type) {
-      case 'recharge':
-        return Icons.add_card_rounded;
-      case 'ride_credit':
-        return Icons.local_taxi_rounded;
-      case 'withdrawal':
-        return Icons.account_balance_wallet_rounded;
-      case 'penalty':
-      case 'driver_penalty':
-        return Icons.gpp_bad_rounded;
-      case 'ride_debit':
-        return Icons.remove_circle_outline_rounded;
-      case 'commission':
-      case 'commission_refund':
-        return Icons.receipt_long_rounded;
-      default:
-        return Icons.payments_outlined;
-    }
-  }
-
   static String _receiptTitleForType(String type) {
     switch (type) {
       case 'recharge':
@@ -5424,12 +5053,8 @@ class _FluxSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (transactions.isEmpty) return const SizedBox.shrink();
-    final sectionTotal = transactions.fold<double>(
-      0,
-      (sum, t) => sum + t.amount.abs(),
-    );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(bottom: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -5437,167 +5062,107 @@ class _FluxSection extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: color.withOpacity(isDark ? 0.25 : 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, size: 16, color: color),
-                ),
+                Icon(icon, size: 18, color: color),
                 const SizedBox(width: 8),
                 Text(
                   title,
                   style: GoogleFonts.poppins(
-                    fontSize: 14,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: colorScheme.onSurface,
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: isDark ? 0.2 : 0.12),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: color.withValues(alpha: isDark ? 0.5 : 0.3),
-                    ),
-                  ),
-                  child: Text(
-                    '${transactions.length} • ${numberFormat.format(sectionTotal.round())} FCFA',
-                    style: GoogleFonts.poppins(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: color,
-                    ),
                   ),
                 ),
               ],
             ),
           ),
-          Container(
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHighest.withValues(
-                alpha: isDark ? 0.34 : 0.68,
-              ),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: color.withValues(alpha: isDark ? 0.28 : 0.2),
-              ),
-            ),
-            child: ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: transactions.length,
-              separatorBuilder: (_, __) => Divider(
-                height: 1,
-                indent: 18,
-                endIndent: 18,
-                color: colorScheme.outline.withValues(alpha: 0.2),
-              ),
-              itemBuilder: (context, index) {
-                final t = transactions[index];
-                final date = t.timestamp ?? t.createdAt;
-                final dateStr = date != null
-                    ? DateFormat('dd/MM/yyyy HH:mm', 'fr').format(date)
-                    : '—';
-                final isDeduction = _isDeductionType(t.type, t.amount);
-                final displayAmount = isDeduction && t.amount > 0
-                    ? -t.amount
-                    : t.amount;
-                final amountColor = displayAmount < 0
-                    ? AppTheme.errorRed
-                    : AppTheme.primaryGreen;
-                final sign = displayAmount < 0 ? '' : '+';
-                return InkWell(
-                  onTap: () {
-                    HapticFeedbackHelper.selection();
-                    _showTransactionDetail(context, t, numberFormat, driverId);
-                  },
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: amountColor.withValues(
-                              alpha: isDark ? 0.22 : 0.14,
-                            ),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            _iconForType(t.type),
-                            size: 14,
-                            color: amountColor,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _labelForType(t.type),
-                                style: GoogleFonts.poppins(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: colorScheme.onSurface,
-                                ),
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: transactions.length,
+            separatorBuilder: (_, __) =>
+                Divider(height: 1, color: colorScheme.outline.withOpacity(0.2)),
+            itemBuilder: (context, index) {
+              final t = transactions[index];
+              final date = t.timestamp ?? t.createdAt;
+              final dateStr = date != null
+                  ? DateFormat('dd/MM/yyyy HH:mm', 'fr').format(date)
+                  : '—';
+              final isDeduction = _isDeductionType(t.type, t.amount);
+              final displayAmount = isDeduction && t.amount > 0
+                  ? -t.amount
+                  : t.amount;
+              final amountColor = displayAmount < 0
+                  ? AppTheme.errorRed
+                  : AppTheme.primaryGreen;
+              final sign = displayAmount < 0 ? '' : '+';
+              return InkWell(
+                onTap: () {
+                  HapticFeedbackHelper.selection();
+                  _showTransactionDetail(context, t, numberFormat, driverId);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 2,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _labelForType(t.type),
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: colorScheme.onSurface,
                               ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              dateStr,
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            if (t.paymentMethod != null &&
+                                t.paymentMethod!.trim().isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                dateStr,
+                                paymentLabelBuilder != null
+                                    ? paymentLabelBuilder!(t.paymentMethod)
+                                    : t.paymentMethod!,
                                 style: GoogleFonts.poppins(
                                   fontSize: 11,
-                                  color: colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
+                                  color: colorScheme.primary,
                                 ),
                               ),
-                              if (t.paymentMethod != null &&
-                                  t.paymentMethod!.trim().isNotEmpty) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  paymentLabelBuilder != null
-                                      ? paymentLabelBuilder!(t.paymentMethod)
-                                      : t.paymentMethod!,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w500,
-                                    color: colorScheme.primary,
-                                  ),
-                                ),
-                              ],
                             ],
-                          ),
+                          ],
                         ),
-                        Text(
-                          '$sign${numberFormat.format(displayAmount.round())} FCFA',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: amountColor,
-                          ),
+                      ),
+                      Text(
+                        '$sign${numberFormat.format(displayAmount.round())} FCFA',
+                        style: GoogleFonts.poppins(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: amountColor,
                         ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.chevron_right,
-                          size: 20,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.chevron_right,
+                        size: 20,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ],
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         ],
       ),

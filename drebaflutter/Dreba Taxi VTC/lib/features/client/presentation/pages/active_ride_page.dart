@@ -84,6 +84,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   Position? _clientPosition;
   bool _isCompleting = false;
   bool _isCancelling = false;
+  bool _externalPaymentPendingConfirmation = false;
   double? _tipAmount;
   int? _rating;
   bool _ratingDialogShown = false;
@@ -306,10 +307,12 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       _booking = booking;
       if (newStatus == 'arrived_destination') {
         _endOfRideStage = _EndOfRideStage.summary;
+        _externalPaymentPendingConfirmation = false;
       } else if (newStatus == 'en_route' ||
           newStatus == 'departed' ||
           newStatus == 'driver_approaching') {
         _endOfRideStage = _EndOfRideStage.summary;
+        _externalPaymentPendingConfirmation = false;
       }
     });
     unawaited(_ensureTripRoutePolyline());
@@ -1396,6 +1399,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             .toLowerCase();
     final isNita = effectiveMethod == 'nita';
     final isAmana = effectiveMethod == 'amana';
+    final isExternalPayment = effectiveMethod == 'cash' || isNita || isAmana;
 
     // Si paiement NITA ou AMANA, scanner le QR code du chauffeur si nécessaire
     String? qrCodeToUse;
@@ -1493,6 +1497,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       setState(() {
         _completedFinalPrice = result.finalPrice;
         _endOfRideStage = _EndOfRideStage.thanks;
+        _externalPaymentPendingConfirmation = isExternalPayment;
       });
       AppAnalyticsService.logRideCompleted(bookingId: widget.bookingId);
       AppAnalyticsService.logPaymentCompleted(
@@ -1507,9 +1512,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Paiement réussi. Merci pour votre trajet !'),
-            backgroundColor: AppTheme.successGreen,
+          SnackBar(
+            content: Text(
+              isExternalPayment
+                  ? 'Course terminée. Le paiement est en attente de confirmation chauffeur.'
+                  : 'Paiement réussi. Merci pour votre trajet !',
+            ),
+            backgroundColor: isExternalPayment
+                ? AppTheme.primaryOrange
+                : AppTheme.successGreen,
           ),
         );
       });
@@ -3269,6 +3280,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final isDark = theme.brightness == Brightness.dark;
     final amount = _completedFinalPrice ?? _contractRideFare();
     final paymentLabel = _effectivePaymentMethod().toUpperCase();
+    final isPendingExternal = _externalPaymentPendingConfirmation;
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: SafeArea(
@@ -3303,20 +3315,26 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 child: Container(
                   width: 88,
                   height: 88,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Color(0x1A22C55E),
+                    color: isPendingExternal
+                        ? const Color(0x1AF59E0B)
+                        : const Color(0x1A22C55E),
                   ),
-                  child: const Icon(
-                    Icons.check_circle,
-                    color: Color(0xFF22C55E),
+                  child: Icon(
+                    isPendingExternal
+                        ? Icons.pending_actions_rounded
+                        : Icons.check_circle,
+                    color: isPendingExternal
+                        ? const Color(0xFFF59E0B)
+                        : const Color(0xFF22C55E),
                     size: 56,
                   ),
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                'Paiement réussi !',
+                isPendingExternal ? 'Paiement en attente' : 'Paiement réussi !',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.poppins(
                   fontSize: 30,
@@ -3324,7 +3342,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 ),
               ),
               Text(
-                'Votre transaction a été traitée avec succès.',
+                isPendingExternal
+                    ? 'Le chauffeur confirmera la réception de votre paiement externe.'
+                    : 'Votre transaction a été traitée avec succès.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.poppins(
                   fontSize: 14,

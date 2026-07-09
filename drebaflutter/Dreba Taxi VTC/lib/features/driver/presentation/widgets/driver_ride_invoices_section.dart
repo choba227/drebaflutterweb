@@ -4,16 +4,14 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/models/ride_invoice_model.dart';
 import '../../../../core/services/firestore_service.dart';
+import '../../../../core/services/payment_confirmation_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/widgets/driver_ride_amount_display.dart';
 
 /// Encaissements par course (factures) — section Finances > Mouvements.
 class DriverRideInvoicesSection extends StatelessWidget {
-  const DriverRideInvoicesSection({
-    super.key,
-    required this.driverId,
-  });
+  const DriverRideInvoicesSection({super.key, required this.driverId});
 
   final String driverId;
 
@@ -24,8 +22,9 @@ class DriverRideInvoicesSection extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = colorScheme.brightness == Brightness.dark;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : AppTheme.grey600;
 
     return StreamBuilder<List<RideInvoice>>(
       stream: FirestoreService().watchDriverRideInvoices(driverId),
@@ -50,6 +49,23 @@ class DriverRideInvoicesSection extends StatelessWidget {
         }
 
         final invoices = snapshot.data ?? [];
+        final pendingExternalInvoices =
+            invoices.where((inv) {
+              final status = (inv.paymentStatus ?? '').toLowerCase();
+              final method = (inv.paymentMethod ?? '').toLowerCase();
+              return status == 'pending' &&
+                  (method == 'cash' || method == 'nita' || method == 'amana');
+            }).toList()..sort((a, b) {
+              final ad = a.completedAt ?? a.createdAt;
+              final bd = b.completedAt ?? b.createdAt;
+              if (ad == null && bd == null) return 0;
+              if (ad == null) return 1;
+              if (bd == null) return -1;
+              return bd.compareTo(ad);
+            });
+        final settledInvoices = invoices
+            .where((inv) => !pendingExternalInvoices.contains(inv))
+            .toList();
         if (invoices.isEmpty) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -70,7 +86,9 @@ class DriverRideInvoicesSection extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppTheme.primaryGreen.withOpacity(isDark ? 0.25 : 0.15),
+                      color: AppTheme.primaryGreen.withOpacity(
+                        isDark ? 0.25 : 0.15,
+                      ),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(
@@ -91,10 +109,167 @@ class DriverRideInvoicesSection extends StatelessWidget {
                 ],
               ),
             ),
-            ...invoices.map((inv) => _InvoiceTile(invoice: inv)),
+            if (pendingExternalInvoices.isNotEmpty) ...[
+              Text(
+                'Paiements externes en attente de confirmation',
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.accentGold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...pendingExternalInvoices.map(
+                (inv) => _PendingExternalInvoiceTile(
+                  invoice: inv,
+                  driverId: driverId,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            ...settledInvoices.map((inv) => _InvoiceTile(invoice: inv)),
+            if (settledInvoices.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 4),
+                child: Text(
+                  'Aucun encaissement confirmé pour le moment.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: secondaryColor,
+                  ),
+                ),
+              ),
           ],
         );
       },
+    );
+  }
+}
+
+class _PendingExternalInvoiceTile extends StatefulWidget {
+  const _PendingExternalInvoiceTile({
+    required this.invoice,
+    required this.driverId,
+  });
+
+  final RideInvoice invoice;
+  final String driverId;
+
+  @override
+  State<_PendingExternalInvoiceTile> createState() =>
+      _PendingExternalInvoiceTileState();
+}
+
+class _PendingExternalInvoiceTileState
+    extends State<_PendingExternalInvoiceTile> {
+  bool _isSubmitting = false;
+
+  String _paymentLabel(String? method) {
+    switch (method?.toLowerCase()) {
+      case 'nita':
+        return 'NITA';
+      case 'amana':
+        return 'AMANA';
+      case 'cash':
+      default:
+        return 'Espèces';
+    }
+  }
+
+  Future<void> _confirmPayment() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final method = (widget.invoice.paymentMethod ?? 'cash').toLowerCase();
+    final confirmed = await PaymentConfirmationService().confirmExternalPayment(
+      bookingId: widget.invoice.bookingId,
+      driverId: widget.driverId,
+      paymentMethod: method,
+    );
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          confirmed
+              ? 'Paiement ${_paymentLabel(method)} confirmé avec succès.'
+              : 'Confirmation impossible. Vérifiez que le paiement est bien en attente, puis réessayez.',
+        ),
+        backgroundColor: confirmed
+            ? AppTheme.successGreen
+            : AppTheme.primaryOrange,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final amount =
+        widget.invoice.clientTotalCharged ?? widget.invoice.finalPrice;
+    final paymentMethod = _paymentLabel(widget.invoice.paymentMethod);
+    final date = widget.invoice.completedAt ?? widget.invoice.createdAt;
+    final dateText = date == null
+        ? 'Date indisponible'
+        : DateFormat('dd/MM/yyyy HH:mm', 'fr').format(date);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkCard : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.grey200,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            RideLabelHelper.rideNameFromId(widget.invoice.bookingId),
+            style: GoogleFonts.poppins(
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$dateText • $paymentMethod',
+            style: GoogleFonts.poppins(fontSize: 11.5, color: AppTheme.grey600),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${DriverRideInvoicesSection._numberFormat.format(amount.round())} FCFA',
+                style: GoogleFonts.poppins(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                  color: AppTheme.primaryGreen,
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: _isSubmitting ? null : _confirmPayment,
+                icon: _isSubmitting
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check_circle_outline, size: 16),
+                label: Text(_isSubmitting ? 'Confirmation...' : 'Confirmer'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen,
+                  foregroundColor: Colors.white,
+                  textStyle: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -129,8 +304,9 @@ class _InvoiceTile extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final sheetBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : AppTheme.grey600;
 
     showModalBottomSheet<void>(
       context: context,
@@ -155,7 +331,11 @@ class _InvoiceTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              _row(ctx, 'Course', RideLabelHelper.rideNameFromId(inv.bookingId)),
+              _row(
+                ctx,
+                'Course',
+                RideLabelHelper.rideNameFromId(inv.bookingId),
+              ),
               _row(ctx, 'Date', dateStr),
               _row(ctx, 'Paiement', _paymentLabel(inv.paymentMethod)),
               _row(
@@ -184,7 +364,10 @@ class _InvoiceTile extends StatelessWidget {
               const SizedBox(height: 8),
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: Text('Fermer', style: GoogleFonts.poppins(color: secondaryColor)),
+                child: Text(
+                  'Fermer',
+                  style: GoogleFonts.poppins(color: secondaryColor),
+                ),
               ),
             ],
           ),
@@ -232,8 +415,9 @@ class _InvoiceTile extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : AppTheme.grey600;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
     final date = invoice.completedAt ?? invoice.createdAt;
     final dateStr = date != null

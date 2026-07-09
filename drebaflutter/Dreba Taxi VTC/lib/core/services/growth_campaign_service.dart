@@ -62,6 +62,8 @@ class GrowthCampaignService {
           title: title,
           message: body,
           type: 'promo',
+          screen: 'client_bookings',
+          notificationUid: 'promo:${doc.id}',
         );
         await _firestore.collection('clients').doc(clientId).set({
           deliveredKey: FieldValue.serverTimestamp(),

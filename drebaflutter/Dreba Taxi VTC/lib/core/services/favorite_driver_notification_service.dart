@@ -44,6 +44,8 @@ class FavoriteDriverNotificationService {
           message:
               'Votre chauffeur favori est disponible. Réservez une course en un clic.',
           type: 'favorite_driver_online',
+          screen: 'client_bookings',
+          notificationUid: 'favorite_driver_online:$driverId:$clientId',
         );
         await doc.reference.set({
           lastKey: FieldValue.serverTimestamp(),

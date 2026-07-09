@@ -1212,6 +1212,8 @@ class FirestoreService {
     String? bookingId,
     String type = 'new_booking',
     String? lostItemReportId,
+    String? urgency,
+    String? screen,
     String? notificationUid,
   }) async {
     await _ensureAuth();
@@ -1220,13 +1222,27 @@ class FirestoreService {
       driverPhoneE164: driverPhoneE164,
     );
     if (keys.isEmpty) return;
-    final uid = (notificationUid ?? '').trim();
+    final uid = _deriveNotificationUid(
+      type: type,
+      bookingId: bookingId,
+      fallbackEntityId: lostItemReportId,
+      explicitUid: notificationUid,
+    );
+    final resolvedUrgency = (urgency ?? '').trim().isEmpty
+        ? _notificationUrgencyForType(type)
+        : urgency!.trim().toLowerCase();
+    final resolvedScreen = (screen ?? '').trim().isEmpty
+        ? _defaultScreenForNotificationType(type: type, forDriver: true)
+        : screen!.trim();
     final payload = <String, dynamic>{
       'title': title,
       'message': message,
       if (bookingId != null) 'bookingId': bookingId,
       'type': type,
-      if (uid.isNotEmpty) 'notificationUid': uid,
+      'urgency': resolvedUrgency,
+      if (resolvedScreen != null && resolvedScreen.isNotEmpty)
+        'screen': resolvedScreen,
+      if (uid != null && uid.isNotEmpty) 'notificationUid': uid,
       if (lostItemReportId != null) 'lostItemReportId': lostItemReportId,
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
@@ -1236,7 +1252,7 @@ class FirestoreService {
           .collection('driverNotifications')
           .doc(key)
           .collection('items');
-      if (uid.isNotEmpty) {
+      if (uid != null && uid.isNotEmpty) {
         await col.doc(uid).set(payload, SetOptions(merge: true));
       } else {
         await col.add(payload);
@@ -1498,6 +1514,77 @@ class FirestoreService {
     return keys;
   }
 
+  static String _notificationUrgencyForType(String type) {
+    switch (type.trim().toLowerCase()) {
+      case 'new_booking':
+      case 'ride_chat':
+      case 'driver_arrived':
+      case 'driver_en_route':
+      case 'ride_started':
+      case 'booking_update':
+      case 'lost_item':
+        return 'high';
+      default:
+        return 'normal';
+    }
+  }
+
+  static String? _defaultScreenForNotificationType({
+    required String type,
+    required bool forDriver,
+  }) {
+    final t = type.trim().toLowerCase();
+    if (forDriver) {
+      switch (t) {
+        case 'new_booking':
+          return 'driver_requests';
+        case 'ride_chat':
+        case 'lost_item':
+          return 'driver_active_ride';
+        case 'withdrawal_approved':
+        case 'withdrawal_rejected':
+        case 'recharge_approved':
+        case 'recharge_rejected':
+          return 'driver_history';
+      }
+      return null;
+    }
+    switch (t) {
+      case 'ride_chat':
+      case 'driver_arrived':
+      case 'driver_en_route':
+      case 'ride_started':
+      case 'booking_update':
+        return 'client_active_ride';
+      case 'recharge_approved':
+      case 'recharge_rejected':
+      case 'recharge_status':
+      case 'wallet_update':
+        return 'client_bookings';
+      case 'promo':
+      case 'favorite_driver_online':
+        return 'client_bookings';
+    }
+    return null;
+  }
+
+  static String? _deriveNotificationUid({
+    required String type,
+    String? bookingId,
+    String? fallbackEntityId,
+    String? explicitUid,
+  }) {
+    final provided = (explicitUid ?? '').trim();
+    if (provided.isNotEmpty) return provided;
+    final t = type.trim().toLowerCase();
+    if (t == 'ride_chat') return null;
+    final booking = (bookingId ?? '').trim();
+    if (booking.isNotEmpty) return '$t:$booking';
+    final entity = (fallbackEntityId ?? '').trim();
+    if (entity.isNotEmpty) return '$t:$entity';
+    return null;
+  }
+
   /// Ajoute une notification pour un client.
   Future<void> addClientNotification({
     required String clientPhoneE164,
@@ -1506,6 +1593,8 @@ class FirestoreService {
     String? clientId,
     String? bookingId,
     String type = 'booking_update',
+    String? urgency,
+    String? screen,
     String? notificationUid,
   }) async {
     await _ensureAuth();
@@ -1514,13 +1603,26 @@ class FirestoreService {
       clientId: clientId,
     );
     if (keys.isEmpty) return;
-    final uid = (notificationUid ?? '').trim();
+    final uid = _deriveNotificationUid(
+      type: type,
+      bookingId: bookingId,
+      explicitUid: notificationUid,
+    );
+    final resolvedUrgency = (urgency ?? '').trim().isEmpty
+        ? _notificationUrgencyForType(type)
+        : urgency!.trim().toLowerCase();
+    final resolvedScreen = (screen ?? '').trim().isEmpty
+        ? _defaultScreenForNotificationType(type: type, forDriver: false)
+        : screen!.trim();
     final payload = <String, dynamic>{
       'title': title,
       'message': message,
       if (bookingId != null) 'bookingId': bookingId,
       'type': type,
-      if (uid.isNotEmpty) 'notificationUid': uid,
+      'urgency': resolvedUrgency,
+      if (resolvedScreen != null && resolvedScreen.isNotEmpty)
+        'screen': resolvedScreen,
+      if (uid != null && uid.isNotEmpty) 'notificationUid': uid,
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
     };
@@ -1529,7 +1631,7 @@ class FirestoreService {
           .collection('clientNotifications')
           .doc(key)
           .collection('items');
-      if (uid.isNotEmpty) {
+      if (uid != null && uid.isNotEmpty) {
         await col.doc(uid).set(payload, SetOptions(merge: true));
       } else {
         await col.add(payload);
@@ -3225,23 +3327,24 @@ class FirestoreService {
             message: '$senderName: $excerpt',
             bookingId: bookingId,
             type: 'ride_chat',
+            urgency: 'high',
+            screen: 'driver_active_ride',
           );
         }
       } else if (senderRole == 'driver') {
-        final clientKeys = <String>{};
-        if (clientPhone != null && clientPhone.isNotEmpty) {
-          clientKeys.add(clientPhone.replaceAll(RegExp(r'\s'), ''));
-        }
-        if (clientId != null && clientId.isNotEmpty) {
-          clientKeys.add(clientId);
-        }
-        for (final key in clientKeys) {
+        final primaryRecipient = (clientPhone != null && clientPhone.isNotEmpty)
+            ? clientPhone.replaceAll(RegExp(r'\s'), '')
+            : (clientId ?? '');
+        if (primaryRecipient.isNotEmpty) {
           await addClientNotification(
-            clientPhoneE164: key,
+            clientPhoneE164: primaryRecipient,
+            clientId: clientId,
             title: 'Nouveau message chauffeur',
             message: '$senderName: $excerpt',
             bookingId: bookingId,
             type: 'ride_chat',
+            urgency: 'high',
+            screen: 'client_active_ride',
           );
         }
       }
@@ -3483,10 +3586,13 @@ class FirestoreService {
 
       await addClientNotification(
         clientPhoneE164: phoneE164,
+        clientId: clientId,
         title: 'Recharge approuvée',
         message:
             'Votre recharge de ${amount.toStringAsFixed(0)} FCFA par $method a été approuvée. Votre portefeuille a été crédité.',
         type: 'recharge_approved',
+        screen: 'client_bookings',
+        notificationUid: 'recharge_approved:$requestId',
       );
     } catch (e) {
       debugPrint('Erreur notification recharge approuvée client: $e');
@@ -3507,6 +3613,8 @@ class FirestoreService {
         message:
             'Votre recharge de ${amount.toStringAsFixed(0)} FCFA par $method a été approuvée. Votre compte a été crédité.',
         type: 'recharge_approved',
+        screen: 'driver_history',
+        notificationUid: 'recharge_approved:$requestId',
       );
     } catch (e) {
       debugPrint('Erreur notification recharge approuvée chauffeur: $e');
@@ -3541,10 +3649,13 @@ class FirestoreService {
 
       await addClientNotification(
         clientPhoneE164: phoneE164,
+        clientId: clientId,
         title: 'Recharge rejetée',
         message:
             'Votre recharge de ${amount.toStringAsFixed(0)} FCFA par $method a été rejetée.${reason != null ? ' Raison: $reason' : ''}',
         type: 'recharge_rejected',
+        screen: 'client_bookings',
+        notificationUid: 'recharge_rejected:$requestId',
       );
     } catch (e) {
       debugPrint('Erreur notification recharge rejetée client: $e');
@@ -3566,6 +3677,8 @@ class FirestoreService {
         message:
             'Votre recharge de ${amount.toStringAsFixed(0)} FCFA par $method a été rejetée.${reason != null ? ' Raison: $reason' : ''}',
         type: 'recharge_rejected',
+        screen: 'driver_history',
+        notificationUid: 'recharge_rejected:$requestId',
       );
     } catch (e) {
       debugPrint('Erreur notification recharge rejetée chauffeur: $e');
@@ -3585,6 +3698,8 @@ class FirestoreService {
         message:
             'Votre demande de retrait de ${amount.toStringAsFixed(0)} FCFA a été approuvée. Le montant sera transféré sous peu.',
         type: 'withdrawal_approved',
+        screen: 'driver_history',
+        notificationUid: 'withdrawal_approved:$withdrawalId',
       );
     } catch (e) {
       debugPrint('Erreur notification retrait approuvé: $e');
@@ -3605,6 +3720,8 @@ class FirestoreService {
         message:
             'Votre demande de retrait de ${amount.toStringAsFixed(0)} FCFA a été rejetée.${reason != null ? ' Raison: $reason' : ''}',
         type: 'withdrawal_rejected',
+        screen: 'driver_history',
+        notificationUid: 'withdrawal_rejected:$withdrawalId',
       );
     } catch (e) {
       debugPrint('Erreur notification retrait rejeté: $e');

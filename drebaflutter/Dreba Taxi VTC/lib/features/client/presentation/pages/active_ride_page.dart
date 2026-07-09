@@ -1187,6 +1187,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                           bookingId: booking.bookingId,
                                           type: 'lost_item',
                                           lostItemReportId: reportId,
+                                          urgency: 'high',
+                                          screen: 'driver_active_ride',
+                                          notificationUid:
+                                              'lost_item:$reportId',
                                         );
                                       }
                                       if (mounted) {

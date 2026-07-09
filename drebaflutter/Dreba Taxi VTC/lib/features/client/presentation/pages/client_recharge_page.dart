@@ -459,6 +459,8 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
               message:
                   'Votre recharge ${_receiptMethod.toUpperCase()} de ${extractedAmount.toStringAsFixed(0)} FCFA a été validée.',
               type: 'recharge_status',
+              screen: 'client_bookings',
+              notificationUid: 'recharge_status:$requestId',
             );
             await RechargeReceiptWidget.showReceiptDialog(
               context,

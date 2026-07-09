@@ -12,7 +12,10 @@ import '../../../../core/widgets/empty_state_widget.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 
 /// Ouvre le bottom sheet de signalement d'objet perdu (utilisé par LostItemsPage.showReportSheet et par le dashboard).
-Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? booking}) async {
+Future<void> _showLostItemReportSheetStatic(
+  BuildContext context, {
+  Booking? booking,
+}) async {
   final firestore = FirestoreService();
   if (booking != null &&
       (booking.bookingId == null || booking.bookingId!.isEmpty)) {
@@ -24,8 +27,9 @@ Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? book
     );
     return;
   }
-  final rideName =
-      booking != null ? RideLabelHelper.rideNameFromBooking(booking) : null;
+  final rideName = booking != null
+      ? RideLabelHelper.rideNameFromBooking(booking)
+      : null;
   final descriptionController = TextEditingController();
   final detailsController = TextEditingController();
   String category = 'Téléphone';
@@ -56,7 +60,9 @@ Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? book
             ),
             decoration: BoxDecoration(
               color: sheetColor,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
             ),
             child: SingleChildScrollView(
               child: Column(
@@ -100,12 +106,18 @@ Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? book
                     ),
                     items: const [
                       DropdownMenuItem(
-                          value: 'Téléphone', child: Text('Téléphone')),
+                        value: 'Téléphone',
+                        child: Text('Téléphone'),
+                      ),
                       DropdownMenuItem(value: 'Sac', child: Text('Sac')),
                       DropdownMenuItem(
-                          value: 'Documents', child: Text('Documents')),
+                        value: 'Documents',
+                        child: Text('Documents'),
+                      ),
                       DropdownMenuItem(
-                          value: 'Vêtements', child: Text('Vêtements')),
+                        value: 'Vêtements',
+                        child: Text('Vêtements'),
+                      ),
                       DropdownMenuItem(value: 'Autre', child: Text('Autre')),
                     ],
                     onChanged: (value) {
@@ -122,13 +134,18 @@ Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? book
                     ),
                     items: const [
                       DropdownMenuItem(
-                          value: 'Pick-up', child: Text('Pick-up')),
+                        value: 'Pick-up',
+                        child: Text('Pick-up'),
+                      ),
+                      DropdownMenuItem(value: 'Arrêt', child: Text('Arrêt')),
                       DropdownMenuItem(
-                          value: 'Arrêt', child: Text('Arrêt')),
+                        value: 'Destination',
+                        child: Text('Destination'),
+                      ),
                       DropdownMenuItem(
-                          value: 'Destination', child: Text('Destination')),
-                      DropdownMenuItem(
-                          value: 'Véhicule', child: Text('Dans le véhicule')),
+                        value: 'Véhicule',
+                        child: Text('Dans le véhicule'),
+                      ),
                       DropdownMenuItem(value: 'Autre', child: Text('Autre')),
                     ],
                     onChanged: (value) {
@@ -164,10 +181,15 @@ Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? book
                       border: OutlineInputBorder(),
                     ),
                     items: const [
-                      DropdownMenuItem(value: 'App', child: Text('Dans l\'app')),
+                      DropdownMenuItem(
+                        value: 'App',
+                        child: Text('Dans l\'app'),
+                      ),
                       DropdownMenuItem(value: 'Appel', child: Text('Appel')),
                       DropdownMenuItem(
-                          value: 'WhatsApp', child: Text('WhatsApp')),
+                        value: 'WhatsApp',
+                        child: Text('WhatsApp'),
+                      ),
                     ],
                     onChanged: (value) {
                       if (value == null) return;
@@ -190,8 +212,9 @@ Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? book
                     children: [
                       Expanded(
                         child: OutlinedButton(
-                          onPressed:
-                              isSubmitting ? null : () => Navigator.pop(ctx),
+                          onPressed: isSubmitting
+                              ? null
+                              : () => Navigator.pop(ctx),
                           child: const Text('Annuler'),
                         ),
                       ),
@@ -201,16 +224,17 @@ Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? book
                           onPressed: isSubmitting
                               ? null
                               : () async {
-                                  final baseDescription =
-                                      descriptionController.text.trim();
-                                  final extraDetails =
-                                      detailsController.text.trim();
+                                  final baseDescription = descriptionController
+                                      .text
+                                      .trim();
+                                  final extraDetails = detailsController.text
+                                      .trim();
                                   if (baseDescription.isEmpty) {
-                                    ScaffoldMessenger.of(context)
-                                        .showSnackBar(
+                                    ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
                                         content: Text(
-                                            'Veuillez décrire l\'objet perdu'),
+                                          'Veuillez décrire l\'objet perdu',
+                                        ),
                                         backgroundColor: AppTheme.errorRed,
                                       ),
                                     );
@@ -218,68 +242,85 @@ Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? book
                                   }
                                   setModalState(() => isSubmitting = true);
                                   try {
-                                    final clientPhone = await SessionService
-                                        .getClientPhoneE164();
+                                    final clientPhone =
+                                        await SessionService.getClientPhoneE164();
                                     final clientName =
                                         await SessionService.getClientName();
                                     if (clientPhone == null) {
                                       throw Exception(
-                                          'Session client introuvable');
+                                        'Session client introuvable',
+                                      );
                                     }
                                     final description = extraDetails.isEmpty
                                         ? baseDescription
                                         : '$baseDescription\nDétails: $extraDetails';
-                                    final reportId =
-                                        await firestore.createLostItemReport(
-                                      bookingId: booking?.bookingId,
-                                      clientPhone: clientPhone,
-                                      clientName:
-                                          clientName ?? 'Client DREBA',
-                                      driverId: booking?.driverId,
-                                      driverName: booking?.driverName,
-                                      driverPhone: booking?.driverPhone,
-                                      category: category,
-                                      description: description,
-                                      lastSeen: lastSeen,
-                                      contactPreference: contactPreference,
-                                      contactValue:
-                                          sharePhone ? clientPhone : null,
-                                      sharePhoneWithDriver: sharePhone,
-                                      pickupAddress: booking?.pickupAddress,
-                                      destinationAddress: booking?.destinationAddress,
-                                      rideDate: booking?.createdAt ?? booking?.scheduledDateTime,
-                                      rideLabel: rideName,
-                                    );
+                                    final reportId = await firestore
+                                        .createLostItemReport(
+                                          bookingId: booking?.bookingId,
+                                          clientPhone: clientPhone,
+                                          clientName:
+                                              clientName ?? 'Client DREBA',
+                                          driverId: booking?.driverId,
+                                          driverName: booking?.driverName,
+                                          driverPhone: booking?.driverPhone,
+                                          category: category,
+                                          description: description,
+                                          lastSeen: lastSeen,
+                                          contactPreference: contactPreference,
+                                          contactValue: sharePhone
+                                              ? clientPhone
+                                              : null,
+                                          sharePhoneWithDriver: sharePhone,
+                                          pickupAddress: booking?.pickupAddress,
+                                          destinationAddress:
+                                              booking?.destinationAddress,
+                                          rideDate:
+                                              booking?.createdAt ??
+                                              booking?.scheduledDateTime,
+                                          rideLabel: rideName,
+                                        );
                                     if (booking?.driverId != null) {
-                                      final rideRef = rideName ?? booking!.bookingId ?? reportId;
+                                      final rideRef =
+                                          rideName ??
+                                          booking!.bookingId ??
+                                          reportId;
                                       await firestore.addDriverNotification(
                                         driverId: booking!.driverId!,
                                         title: 'Objet perdu signalé',
-                                        message: 'Un client signale un objet perdu sur la course $rideRef. Merci de l\'aider à le retrouver. Réf. $reportId',
+                                        message:
+                                            'Un client signale un objet perdu sur la course $rideRef. Merci de l\'aider à le retrouver. Réf. $reportId',
                                         bookingId: booking.bookingId,
                                         type: 'lost_item',
                                         lostItemReportId: reportId,
+                                        urgency: 'high',
+                                        screen: 'driver_active_ride',
+                                        notificationUid: 'lost_item:$reportId',
                                       );
                                     }
                                     if (context.mounted) {
                                       Navigator.pop(ctx);
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
                                         const SnackBar(
                                           content: Text(
-                                              'Signalement enregistré. Nous vous recontacterons.'),
-                                          backgroundColor: AppTheme.primaryGreen,
+                                            'Signalement enregistré. Nous vous recontacterons.',
+                                          ),
+                                          backgroundColor:
+                                              AppTheme.primaryGreen,
                                         ),
                                       );
                                     }
                                   } catch (e) {
                                     if (context.mounted) {
                                       setModalState(() => isSubmitting = false);
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
                                         SnackBar(
                                           content: Text(
-                                              'Erreur: ${e.toString()}'),
+                                            'Erreur: ${e.toString()}',
+                                          ),
                                           backgroundColor: AppTheme.errorRed,
                                         ),
                                       );
@@ -306,17 +347,17 @@ Future<void> _showLostItemReportSheetStatic(BuildContext context, {Booking? book
 class LostItemsPage extends StatefulWidget {
   /// Numéro client E164 (ex: +22780123456). Si null, chargé depuis la session.
   final String? clientPhone;
+
   /// Courses terminées pour proposer "Associer à une course" au signalement.
   final List<Booking>? completedBookings;
 
-  const LostItemsPage({
-    super.key,
-    this.clientPhone,
-    this.completedBookings,
-  });
+  const LostItemsPage({super.key, this.clientPhone, this.completedBookings});
 
   /// Ouvre le bottom sheet de signalement d'objet perdu (depuis l'onglet ou une carte de réservation).
-  static Future<void> showReportSheet(BuildContext context, {Booking? booking}) async {
+  static Future<void> showReportSheet(
+    BuildContext context, {
+    Booking? booking,
+  }) async {
     await _showLostItemReportSheetStatic(context, booking: booking);
   }
 
@@ -374,8 +415,11 @@ class _LostItemsPageState extends State<LostItemsPage>
     var out = items;
     if (_statusFilter != 'all') {
       out = out
-          .where((i) =>
-              (i['status'] ?? 'open').toString().toLowerCase() == _statusFilter)
+          .where(
+            (i) =>
+                (i['status'] ?? 'open').toString().toLowerCase() ==
+                _statusFilter,
+          )
           .toList();
     }
     if (_searchQuery.isNotEmpty) {
@@ -449,7 +493,11 @@ class _LostItemsPageState extends State<LostItemsPage>
   }
 
   Widget _buildDetailRow(
-      BuildContext context, IconData icon, String text, Color color) {
+    BuildContext context,
+    IconData icon,
+    String text,
+    Color color,
+  ) {
     final padding = ResponsiveHelper.spacing(context);
     return Padding(
       padding: EdgeInsets.only(bottom: padding * 0.6),
@@ -513,8 +561,10 @@ class _LostItemsPageState extends State<LostItemsPage>
             ),
             ...completed.take(5).map((b) {
               return ListTile(
-                leading: const Icon(Icons.receipt_long,
-                    color: AppTheme.primaryOrange),
+                leading: const Icon(
+                  Icons.receipt_long,
+                  color: AppTheme.primaryOrange,
+                ),
                 title: Text(
                   RideLabelHelper.rideNameFromBooking(b),
                   style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
@@ -555,7 +605,9 @@ class _LostItemsPageState extends State<LostItemsPage>
     final isDark = theme.brightness == Brightness.dark;
     final sheetColor = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
     final titleColor = theme.colorScheme.onSurface;
-    final detailTextColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
+    final detailTextColor = isDark
+        ? AppTheme.darkTextSecondary
+        : AppTheme.grey600;
     final padding = ResponsiveHelper.spacing(context);
     final status = (item['status'] ?? 'open').toString();
     final statusColor = _statusColor(status);
@@ -575,8 +627,9 @@ class _LostItemsPageState extends State<LostItemsPage>
         ),
         decoration: BoxDecoration(
           color: sheetColor,
-          borderRadius:
-              BorderRadius.vertical(top: Radius.circular(padding * 1.4)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(padding * 1.4),
+          ),
         ),
         child: SingleChildScrollView(
           child: Column(
@@ -606,8 +659,10 @@ class _LostItemsPageState extends State<LostItemsPage>
                     ),
                   ),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: statusColor.withOpacity(isDark ? 0.25 : 0.12),
                       borderRadius: BorderRadius.circular(10),
@@ -672,7 +727,9 @@ class _LostItemsPageState extends State<LostItemsPage>
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
-    final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : AppTheme.grey600;
     final tertiaryColor = isDark ? AppTheme.darkTextTertiary : AppTheme.grey500;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
 
@@ -706,8 +763,10 @@ class _LostItemsPageState extends State<LostItemsPage>
                   color: AppTheme.primaryOrange.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.inventory_2_outlined,
-                    color: AppTheme.primaryOrange),
+                child: const Icon(
+                  Icons.inventory_2_outlined,
+                  color: AppTheme.primaryOrange,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -735,9 +794,7 @@ class _LostItemsPageState extends State<LostItemsPage>
                       ),
                     const SizedBox(height: 6),
                     Text(
-                      createdAt != null
-                          ? _formatDateTime(createdAt)
-                          : '—',
+                      createdAt != null ? _formatDateTime(createdAt) : '—',
                       style: GoogleFonts.poppins(
                         fontSize: 11,
                         color: tertiaryColor,
@@ -755,8 +812,10 @@ class _LostItemsPageState extends State<LostItemsPage>
                 ),
               ),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: statusColor.withOpacity(0.18),
                   borderRadius: BorderRadius.circular(12),
@@ -765,11 +824,7 @@ class _LostItemsPageState extends State<LostItemsPage>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      _statusIcon(status),
-                      size: 14,
-                      color: statusColor,
-                    ),
+                    Icon(_statusIcon(status), size: 14, color: statusColor),
                     const SizedBox(width: 6),
                     Text(
                       _statusLabel(status),
@@ -820,7 +875,9 @@ class _LostItemsPageState extends State<LostItemsPage>
                       physics: const AlwaysScrollableScrollPhysics(),
                       child: ConstrainedBox(
                         constraints: BoxConstraints(minHeight: c.maxHeight),
-                        child: const SkeletonPageLoading(message: 'Chargement...'),
+                        child: const SkeletonPageLoading(
+                          message: 'Chargement...',
+                        ),
                       ),
                     ),
                   );
@@ -831,7 +888,7 @@ class _LostItemsPageState extends State<LostItemsPage>
                 _cachedItems = data;
                 items = _filterItems(data);
               }
-              
+
               if (snapshot.hasError) {
                 return LayoutBuilder(
                   builder: (_, c) => SingleChildScrollView(
@@ -845,7 +902,7 @@ class _LostItemsPageState extends State<LostItemsPage>
                   ),
                 );
               }
-              
+
               return Stack(
                 children: [
                   RefreshIndicator(
@@ -863,26 +920,47 @@ class _LostItemsPageState extends State<LostItemsPage>
                             builder: (ctx) {
                               final t = Theme.of(ctx);
                               final isDark = t.brightness == Brightness.dark;
-                              final fillColor = isDark ? AppTheme.darkCard : AppTheme.grey100;
-                              final borderColor = isDark ? AppTheme.darkBorder : null;
+                              final fillColor = isDark
+                                  ? AppTheme.darkCard
+                                  : AppTheme.grey100;
+                              final borderColor = isDark
+                                  ? AppTheme.darkBorder
+                                  : null;
                               return Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  12,
+                                  16,
+                                  8,
+                                ),
                                 child: TextField(
                                   controller: _searchController,
-                                  onChanged: (v) =>
-                                      setState(() => _searchQuery = v.toLowerCase()),
-                                  style: GoogleFonts.poppins(color: t.colorScheme.onSurface),
+                                  onChanged: (v) => setState(
+                                    () => _searchQuery = v.toLowerCase(),
+                                  ),
+                                  style: GoogleFonts.poppins(
+                                    color: t.colorScheme.onSurface,
+                                  ),
                                   decoration: InputDecoration(
                                     hintText:
                                         'Rechercher (catégorie, description...)',
                                     hintStyle: GoogleFonts.poppins(
-                                        color: t.colorScheme.onSurfaceVariant),
-                                    prefixIcon: Icon(Icons.search, size: 22,
-                                        color: t.colorScheme.onSurfaceVariant),
+                                      color: t.colorScheme.onSurfaceVariant,
+                                    ),
+                                    prefixIcon: Icon(
+                                      Icons.search,
+                                      size: 22,
+                                      color: t.colorScheme.onSurfaceVariant,
+                                    ),
                                     suffixIcon: _searchQuery.isNotEmpty
                                         ? IconButton(
-                                            icon: Icon(Icons.clear, size: 20,
-                                                color: t.colorScheme.onSurfaceVariant),
+                                            icon: Icon(
+                                              Icons.clear,
+                                              size: 20,
+                                              color: t
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                            ),
                                             onPressed: () {
                                               _searchController.clear();
                                               setState(() => _searchQuery = '');
@@ -918,52 +996,78 @@ class _LostItemsPageState extends State<LostItemsPage>
                             builder: (ctx) {
                               final t = Theme.of(ctx);
                               final isDark = t.brightness == Brightness.dark;
-                              final chipBg = isDark ? AppTheme.darkCard : Colors.white;
-                              final chipBorder = isDark ? AppTheme.darkBorder : null;
+                              final chipBg = isDark
+                                  ? AppTheme.darkCard
+                                  : Colors.white;
+                              final chipBorder = isDark
+                                  ? AppTheme.darkBorder
+                                  : null;
                               return SingleChildScrollView(
                                 scrollDirection: Axis.horizontal,
-                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
                                 child: Row(
-                                  children: ['all', 'open', 'in_progress', 'resolved', 'closed']
-                                      .map((s) {
+                                  children:
+                                      [
+                                        'all',
+                                        'open',
+                                        'in_progress',
+                                        'resolved',
+                                        'closed',
+                                      ].map((s) {
                                         final sc = _statusColor(s);
                                         return Padding(
-                                          padding: const EdgeInsets.only(right: 8),
+                                          padding: const EdgeInsets.only(
+                                            right: 8,
+                                          ),
                                           child: FilterChip(
                                             label: Text(_statusLabel(s)),
                                             selected: _statusFilter == s,
-                                            onSelected: (_) =>
-                                                setState(() => _statusFilter = s),
+                                            onSelected: (_) => setState(
+                                              () => _statusFilter = s,
+                                            ),
                                             showCheckmark: false,
                                             backgroundColor: chipBg,
                                             selectedColor: sc,
                                             side: chipBorder != null
                                                 ? BorderSide(
-                                                    color: _statusFilter == s ? sc : chipBorder,
-                                                    width: _statusFilter == s ? 1.4 : 1,
+                                                    color: _statusFilter == s
+                                                        ? sc
+                                                        : chipBorder,
+                                                    width: _statusFilter == s
+                                                        ? 1.4
+                                                        : 1,
                                                   )
                                                 : BorderSide(
                                                     color: _statusFilter == s
                                                         ? sc
                                                         : sc.withOpacity(0.45),
-                                                    width: _statusFilter == s ? 1.4 : 1,
+                                                    width: _statusFilter == s
+                                                        ? 1.4
+                                                        : 1,
                                                   ),
                                             labelStyle: GoogleFonts.poppins(
                                               fontSize: 12,
                                               fontWeight: FontWeight.w600,
                                               color: _statusFilter == s
                                                   ? Colors.white
-                                                  : (isDark ? t.colorScheme.onSurface : sc),
+                                                  : (isDark
+                                                        ? t
+                                                              .colorScheme
+                                                              .onSurface
+                                                        : sc),
                                             ),
                                             shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(18),
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
                                             ),
                                             materialTapTargetSize:
-                                                MaterialTapTargetSize.shrinkWrap,
+                                                MaterialTapTargetSize
+                                                    .shrinkWrap,
                                           ),
                                         );
-                                      })
-                                      .toList(),
+                                      }).toList(),
                                 ),
                               );
                             },
@@ -984,8 +1088,7 @@ class _LostItemsPageState extends State<LostItemsPage>
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 90),
                             sliver: SliverList(
                               delegate: SliverChildBuilderDelegate(
-                                (context, index) =>
-                                    _buildCard(items[index]),
+                                (context, index) => _buildCard(items[index]),
                                 childCount: items.length,
                               ),
                             ),
@@ -1012,8 +1115,11 @@ class _LostItemsPageState extends State<LostItemsPage>
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.add_rounded,
-                                    color: Colors.white, size: 22),
+                                const Icon(
+                                  Icons.add_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
                                 const SizedBox(width: 8),
                                 Text(
                                   'Signaler un objet perdu',

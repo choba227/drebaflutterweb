@@ -3,7 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../../core/services/firestore_service.dart';
+import '../../../../core/services/wallet_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 
@@ -11,8 +11,8 @@ import '../../../../core/utils/haptic_feedback_helper.dart';
 Future<bool> showDriverWithdrawRequestDialog({
   required BuildContext context,
   required String driverId,
+  String? driverPhoneE164,
   required double maxAmount,
-  required FirestoreService firestore,
 }) async {
   const minAmount = 1000.0;
   const quickAmounts = [2000.0, 5000.0, 10000.0, 20000.0];
@@ -31,9 +31,12 @@ Future<bool> showDriverWithdrawRequestDialog({
           final onSurface = theme.colorScheme.onSurface;
           final onSurfaceVariant = theme.colorScheme.onSurfaceVariant;
           return AlertDialog(
-            backgroundColor:
-                isDark ? AppTheme.darkSurfaceContainer : theme.dialogTheme.backgroundColor,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            backgroundColor: isDark
+                ? AppTheme.darkSurfaceContainer
+                : theme.dialogTheme.backgroundColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             title: Text(
               'Retirer mes gains',
               style: GoogleFonts.poppins(
@@ -71,7 +74,9 @@ Future<bool> showDriverWithdrawRequestDialog({
                       for (final amt in quickAmounts)
                         if (amt <= maxAmount)
                           FilterChip(
-                            label: Text('${numberFormat.format(amt.round())} F'),
+                            label: Text(
+                              '${numberFormat.format(amt.round())} F',
+                            ),
                             selected: controller.text == amt.toStringAsFixed(0),
                             onSelected: (_) {
                               controller.text = amt.toStringAsFixed(0);
@@ -107,7 +112,8 @@ Future<bool> showDriverWithdrawRequestDialog({
                       ChoiceChip(
                         label: const Text('Virement'),
                         selected: selectedMethod == 'bank',
-                        onSelected: (_) => setState(() => selectedMethod = 'bank'),
+                        onSelected: (_) =>
+                            setState(() => selectedMethod = 'bank'),
                       ),
                       ChoiceChip(
                         label: const Text('WhatsApp'),
@@ -187,8 +193,9 @@ Future<bool> showDriverWithdrawRequestDialog({
   final method = result['method'] as String?;
   if (amount < minAmount || method == null) return false;
 
-  final ok = await firestore.withdrawDriverEligibleEarnings(
+  final ok = await WalletService.withdrawDriverEligibleEarningsForSession(
     driverId: driverId,
+    phoneE164: driverPhoneE164,
     amount: amount,
     withdrawalMethod: method,
   );

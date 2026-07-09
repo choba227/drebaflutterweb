@@ -203,8 +203,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       await showDriverWithdrawRequestDialog(
         context: context,
         driverId: _driverId!,
+        driverPhoneE164: _driverPhoneE164,
         maxAmount: maxAmount,
-        firestore: _firestore,
       );
     } finally {
       if (mounted) setState(() => _isWithdrawing = false);

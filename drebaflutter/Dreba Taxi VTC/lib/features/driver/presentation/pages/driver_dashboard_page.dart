@@ -610,6 +610,58 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     );
   }
 
+  Future<bool> _confirmWithdrawableUsageForCommission({
+    required double requiredCommission,
+    required CommissionDeductionResult deduction,
+  }) async {
+    final shouldProceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.info_outline_rounded, color: AppTheme.accentGold),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Confirmer l\'utilisation des gains',
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Pour accepter cette course, ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA seront prélevés depuis vos gains retirables.\n\n'
+          'Commission totale : ${requiredCommission.toStringAsFixed(0)} FCFA\n'
+          'Prélevé sur solde opérationnel : ${deduction.fromBalance.toStringAsFixed(0)} FCFA\n'
+          'Prélevé sur gains retirables : ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA',
+          style: GoogleFonts.poppins(fontSize: 14.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          OutlinedButton(
+            onPressed: () {
+              Navigator.pop(ctx, false);
+              context.push(
+                '/driver-recharge?reason=commission'
+                '&required=${requiredCommission.round()}',
+              );
+            },
+            child: const Text('Recharger'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continuer'),
+          ),
+        ],
+      ),
+    );
+    return shouldProceed == true;
+  }
+
   Future<void> _startOnline() async {
     if (_isOnline) return;
     final driverId = _driverId;
@@ -896,6 +948,18 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           );
         }
         return;
+      }
+      final deduction = WalletService.planCommissionDeduction(
+        balance: funds.balance,
+        withdrawableEarnings: funds.withdrawableEarnings,
+        commission: requiredCommission,
+      );
+      if (deduction.fromWithdrawable > 0) {
+        final consented = await _confirmWithdrawableUsageForCommission(
+          requiredCommission: requiredCommission,
+          deduction: deduction,
+        );
+        if (!consented) return;
       }
     }
 

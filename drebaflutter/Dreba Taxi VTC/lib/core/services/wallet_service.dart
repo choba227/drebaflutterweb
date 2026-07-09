@@ -914,6 +914,24 @@ class WalletService {
     String? description,
     String? withdrawalMethod,
   }) async {
+    return requestDriverWithdrawalForSession(
+      driverId: driverId,
+      amount: amount,
+      phoneE164: phoneE164,
+      description: description,
+      withdrawalMethod: withdrawalMethod,
+    );
+  }
+
+  /// Demande de retrait session-aware : crée une demande en attente sans
+  /// débiter le wallet avant approbation admin.
+  static Future<bool> requestDriverWithdrawalForSession({
+    required String driverId,
+    required double amount,
+    String? phoneE164,
+    String? description,
+    String? withdrawalMethod,
+  }) async {
     if (driverId.trim().isEmpty || amount <= 0) return false;
     try {
       final canonical = canonicalDriverWalletId(
@@ -946,18 +964,9 @@ class WalletService {
         final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
         final withdrawableEarnings =
             (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
-        if (amount > withdrawableEarnings || amount > balance) {
+        if (amount > withdrawableEarnings) {
           throw StateError('INSUFFICIENT_CREDIT');
         }
-        final newBalance = balance - amount;
-        final newWithdrawable = withdrawableEarnings - amount;
-
-        tx.set(ref, {
-          'driverId': canonical,
-          'balance': newBalance,
-          'withdrawableEarnings': newWithdrawable,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
 
         final withdrawalRef = FirebaseFirestore.instance
             .collection('driverWithdrawals')
@@ -965,7 +974,8 @@ class WalletService {
         tx.set(withdrawalRef, {
           'driverId': canonical,
           'amount': amount,
-          'eligibleEarningsDeducted': amount,
+          'eligibleEarningsRequested': amount,
+          'eligibleEarningsDeducted': 0.0,
           'rechargeCreditDeducted': 0.0,
           'type': 'earnings_credit_only',
           'withdrawalScope': 'wallet_earnings_only',
@@ -984,20 +994,22 @@ class WalletService {
           'amount': amount,
           'status': 'pending',
           'paymentMethod': withdrawalMethod ?? 'manual',
-          'description': description ?? 'Retrait gains éligibles',
+          'description':
+              description ??
+              'Demande de retrait en attente d\'approbation admin',
           'withdrawalMethod': withdrawalMethod,
           'withdrawalScope': 'wallet_earnings_only',
           'balanceBefore': balance,
-          'balanceAfter': newBalance,
+          'balanceAfter': balance,
           'withdrawableBefore': withdrawableEarnings,
-          'withdrawableAfter': newWithdrawable,
+          'withdrawableAfter': withdrawableEarnings,
           'createdAt': FieldValue.serverTimestamp(),
           'timestamp': FieldValue.serverTimestamp(),
         });
       });
       return true;
     } catch (e) {
-      debugPrint('WalletService withdrawDriverEligibleEarningsForSession: $e');
+      debugPrint('WalletService requestDriverWithdrawalForSession: $e');
       return false;
     }
   }

@@ -198,8 +198,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       await showDriverWithdrawRequestDialog(
         context: context,
         driverId: _driverId!,
+        driverPhoneE164: _driverPhoneE164,
         maxAmount: maxAmount,
-        firestore: _firestore,
       );
     } finally {
       if (mounted) setState(() => _isWithdrawing = false);
@@ -581,11 +581,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ],
         ),
         content: Text(
-          'La commission est prélevée dès l\'acceptation (solde opérationnel, puis gains wallet si besoin).\n\n'
+          'La commission est prélevée à l\'acceptation depuis le solde opérationnel.\n'
+          'Les gains retirables ne sont mobilisés qu\'après votre approbation.\n\n'
           'Commission requise : ${requiredCommission.toStringAsFixed(0)} FCFA\n'
           'Solde opérationnel : ${balance.toStringAsFixed(0)} FCFA\n'
-          'Gains wallet utilisables : ${withdrawable.toStringAsFixed(0)} FCFA\n'
-          'Total disponible : ${operationalFunds.toStringAsFixed(0)} FCFA\n'
+          'Gains retirables (sur confirmation) : ${withdrawable.toStringAsFixed(0)} FCFA\n'
+          'Fonds mobilisables (avec confirmation) : ${operationalFunds.toStringAsFixed(0)} FCFA\n'
           'Recharge conseillée : ${shortfall.toStringAsFixed(0)} FCFA',
           style: GoogleFonts.poppins(fontSize: 15),
         ),
@@ -3516,8 +3517,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Pour accepter une course : ${numberFormat.format(funds.operationalTotal.round())} FCFA disponibles '
-                      '(solde + gains wallet). Commission prélevée à l\'acceptation.',
+                      'Pour accepter une course: ${numberFormat.format(funds.balance.round())} FCFA sur le solde opérationnel. '
+                      'Les gains retirables ne sont utilisés qu\'après confirmation.',
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         color: AppTheme.grey700,
@@ -3720,7 +3721,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               ),
                         const SizedBox(height: 4),
                         Text(
-                          'Crédit pour accepter des courses (recharges + gains)',
+                          'Crédit opérationnel pour accepter des courses',
                           style: GoogleFonts.poppins(
                             fontSize: 11,
                             height: 1.3,

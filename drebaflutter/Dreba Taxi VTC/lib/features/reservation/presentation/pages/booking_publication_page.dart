@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
@@ -58,8 +59,10 @@ class BookingPublicationPage extends StatefulWidget {
     this.draftBooking,
     this.existingBookingId,
     this.autoNav = false,
-  }) : assert(draftBooking != null || existingBookingId != null,
-            'draftBooking ou existingBookingId requis');
+  }) : assert(
+         draftBooking != null || existingBookingId != null,
+         'draftBooking ou existingBookingId requis',
+       );
 
   @override
   State<BookingPublicationPage> createState() => _BookingPublicationPageState();
@@ -100,6 +103,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
   int _elapsedSeconds = 0;
   Timer? _timer;
+  Timer? _simulatedTrafficTimer;
+  int _simulatedTrafficTick = 0;
   List<LatLng>? _routePoints;
   String? _routeCacheKey;
   bool _showFoundOverlay = false;
@@ -109,6 +114,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   void initState() {
     super.initState();
     DriverIconHelper.preloadMapIcons();
+    _startSimulatedTraffic();
 
     // Animation de progression
     _progressController = AnimationController(
@@ -117,8 +123,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     );
 
     if (widget.existingBookingId != null) {
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => _loadExistingBooking());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _loadExistingBooking(),
+      );
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => _publishBooking());
     }
@@ -129,35 +136,49 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     _matchingSubscription?.cancel();
     _bookingStatusSubscription?.cancel();
     _timer?.cancel();
+    _simulatedTrafficTimer?.cancel();
     _progressController.dispose();
     super.dispose();
   }
 
+  void _startSimulatedTraffic() {
+    _simulatedTrafficTimer?.cancel();
+    _simulatedTrafficTimer = Timer.periodic(const Duration(milliseconds: 900), (
+      _,
+    ) {
+      if (!mounted) return;
+      setState(() => _simulatedTrafficTick++);
+    });
+  }
+
   void _startBookingStatusWatch(String bookingId) {
     _bookingStatusSubscription?.cancel();
-    _bookingStatusSubscription =
-        _firestoreService.watchBooking(bookingId).listen((booking) {
-      if (!mounted || booking == null || _navigatedToActiveRide) return;
-      final surge = booking.surgeMultiplier;
-      if (surge != null && surge > 1.0 && surge != _surgeMultiplier) {
-        setState(() => _surgeMultiplier = surge);
-      }
-      final status = booking.status;
-      if (status == 'accepted' || status == 'in_progress') {
-        _navigatedToActiveRide = true;
-        _matchingSubscription?.cancel();
-        _timer?.cancel();
-        HapticFeedbackHelper.success();
-        if (!_showFoundOverlay && mounted) {
-          setState(() => _showFoundOverlay = true);
-        }
-        Future.delayed(const Duration(milliseconds: 1400), () {
-          if (!mounted) return;
-          final route = BookingNavigationHelper.clientRouteForBooking(booking);
-          if (route != null) context.go(route);
+    _bookingStatusSubscription = _firestoreService
+        .watchBooking(bookingId)
+        .listen((booking) {
+          if (!mounted || booking == null || _navigatedToActiveRide) return;
+          final surge = booking.surgeMultiplier;
+          if (surge != null && surge > 1.0 && surge != _surgeMultiplier) {
+            setState(() => _surgeMultiplier = surge);
+          }
+          final status = booking.status;
+          if (status == 'accepted' || status == 'in_progress') {
+            _navigatedToActiveRide = true;
+            _matchingSubscription?.cancel();
+            _timer?.cancel();
+            HapticFeedbackHelper.success();
+            if (!_showFoundOverlay && mounted) {
+              setState(() => _showFoundOverlay = true);
+            }
+            Future.delayed(const Duration(milliseconds: 1400), () {
+              if (!mounted) return;
+              final route = BookingNavigationHelper.clientRouteForBooking(
+                booking,
+              );
+              if (route != null) context.go(route);
+            });
+          }
         });
-      }
-    });
   }
 
   Future<void> _publishBooking() async {
@@ -177,11 +198,12 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         throw Exception('Adresse de départ invalide');
       }
 
-      final pickupLat =
-          _locationCoord(pickupLoc['lat'] ?? pickupLoc['latitude']);
-      final pickupLng = _locationCoord(pickupLoc['lng'] ??
-          pickupLoc['longitude'] ??
-          pickupLoc['lon']);
+      final pickupLat = _locationCoord(
+        pickupLoc['lat'] ?? pickupLoc['latitude'],
+      );
+      final pickupLng = _locationCoord(
+        pickupLoc['lng'] ?? pickupLoc['longitude'] ?? pickupLoc['lon'],
+      );
 
       if (pickupLat == null || pickupLng == null) {
         throw Exception('Coordonnées de départ invalides');
@@ -226,8 +248,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       if (clientLocationMap == null || clientLocationMap.isEmpty) {
         clientLocationMap = normalizedPickup;
       } else {
-        clientLocationMap =
-            FirestorePayloadHelper.normalizeLocationMap(clientLocationMap);
+        clientLocationMap = FirestorePayloadHelper.normalizeLocationMap(
+          clientLocationMap,
+        );
       }
       if (!kIsWeb &&
           (clientLocationMap.isEmpty ||
@@ -293,8 +316,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       if (draft.paymentTiming == 'now' && draft.clientId != null) {
         final clientId = draft.clientId!;
         final rideEst = draft.estimatedPrice ?? 0.0;
-        final outstanding =
-            await ClientOutstandingService.getOutstandingAmount(clientId);
+        final outstanding = await ClientOutstandingService.getOutstandingAmount(
+          clientId,
+        );
         final totalDue = rideEst + outstanding;
         if (draft.paymentMethod == 'wallet') {
           final ok = await WalletService.debitClientWallet(
@@ -312,7 +336,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
               'cancelledBy': 'system',
             });
             throw Exception(
-                'Débit portefeuille impossible. Rechargez votre solde.');
+              'Débit portefeuille impossible. Rechargez votre solde.',
+            );
           }
           await _firestoreService.updateBooking(_bookingId!, {
             'walletPrepaidAmount': totalDue,
@@ -439,7 +464,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         booking.status == 'in_progress' ||
         booking.status == 'completed') {
       if (mounted) {
-        final route = BookingNavigationHelper.clientRouteForBooking(booking) ??
+        final route =
+            BookingNavigationHelper.clientRouteForBooking(booking) ??
             '${BookingNavigationHelper.waitingDriverPrefix}/${booking.bookingId ?? id}';
         context.go(route);
       }
@@ -449,11 +475,10 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     _loadedBooking = booking;
     _startBookingStatusWatch(_bookingId!);
     final pickupLoc = booking.pickupLocation;
-    final pickupLat =
-        _locationCoord(pickupLoc['lat'] ?? pickupLoc['latitude']);
-    final pickupLng = _locationCoord(pickupLoc['lng'] ??
-        pickupLoc['longitude'] ??
-        pickupLoc['lon']);
+    final pickupLat = _locationCoord(pickupLoc['lat'] ?? pickupLoc['latitude']);
+    final pickupLng = _locationCoord(
+      pickupLoc['lng'] ?? pickupLoc['longitude'] ?? pickupLoc['lon'],
+    );
     if (pickupLat == null || pickupLng == null) {
       setState(() {
         _error = 'Coordonnées de départ invalides';
@@ -483,7 +508,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     bool restartCycle = false,
   }) {
     final draft = widget.draftBooking;
-    final updatedBooking = existingBooking ??
+    final updatedBooking =
+        existingBooking ??
         Booking(
           bookingId: bookingId,
           status: draft!.status,
@@ -521,47 +547,47 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     // Lancer le batch matching
     _matchingSubscription = _batchMatchingService
         .startBatchMatching(
-      booking: updatedBooking,
-      pickupLat: pickupLat,
-      pickupLng: pickupLng,
-      initialRadiusKm: 5.0,
-      timeoutSeconds: BatchMatchingService.defaultTimeoutSeconds,
-      maxDriversPerBatch: 10,
-    )
+          booking: updatedBooking,
+          pickupLat: pickupLat,
+          pickupLng: pickupLng,
+          initialRadiusKm: 5.0,
+          timeoutSeconds: BatchMatchingService.defaultTimeoutSeconds,
+          maxDriversPerBatch: 10,
+        )
         .listen(
-      (state) {
-        if (!mounted) return;
-        _animateProgressForStatus(state.status);
-        setState(() {
-          _currentState = state;
-          _statusMessage = state.message;
+          (state) {
+            if (!mounted) return;
+            _animateProgressForStatus(state.status);
+            setState(() {
+              _currentState = state;
+              _statusMessage = state.message;
 
-          // Le surge multiplier sera mis à jour automatiquement par le service
-          // On peut le récupérer depuis le booking si nécessaire
+              // Le surge multiplier sera mis à jour automatiquement par le service
+              // On peut le récupérer depuis le booking si nécessaire
 
-          if (state.status == BatchMatchingStatus.accepted) {
-            _onDriverAccepted();
-          } else if (state.status == BatchMatchingStatus.failed) {
-            _onMatchingFailed(
-              booking: updatedBooking,
-              pickupLat: pickupLat,
-              pickupLng: pickupLng,
-            );
-          }
-        });
-      },
-      onError: (error) {
-        if (!mounted) return;
-        setState(() {
-          _error = FirestoreErrorHelper.userFriendlyMessage(error);
-          _isSearching = false;
-        });
-      },
-      onDone: () {
-        // Le stream se termine naturellement par cycle (succès/échec).
-        // En cas d'échec, la relance est gérée par _onMatchingFailed().
-      },
-    );
+              if (state.status == BatchMatchingStatus.accepted) {
+                _onDriverAccepted();
+              } else if (state.status == BatchMatchingStatus.failed) {
+                _onMatchingFailed(
+                  booking: updatedBooking,
+                  pickupLat: pickupLat,
+                  pickupLng: pickupLng,
+                );
+              }
+            });
+          },
+          onError: (error) {
+            if (!mounted) return;
+            setState(() {
+              _error = FirestoreErrorHelper.userFriendlyMessage(error);
+              _isSearching = false;
+            });
+          },
+          onDone: () {
+            // Le stream se termine naturellement par cycle (succès/échec).
+            // En cas d'échec, la relance est gérée par _onMatchingFailed().
+          },
+        );
   }
 
   void _animateProgressForStatus(BatchMatchingStatus status) {
@@ -826,11 +852,12 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
     if (existingId != null && existingBooking != null) {
       final pickupLoc = existingBooking.pickupLocation;
-      final pickupLat =
-          _locationCoord(pickupLoc['lat'] ?? pickupLoc['latitude']);
-      final pickupLng = _locationCoord(pickupLoc['lng'] ??
-          pickupLoc['longitude'] ??
-          pickupLoc['lon']);
+      final pickupLat = _locationCoord(
+        pickupLoc['lat'] ?? pickupLoc['latitude'],
+      );
+      final pickupLng = _locationCoord(
+        pickupLoc['lng'] ?? pickupLoc['longitude'] ?? pickupLoc['lon'],
+      );
       if (pickupLat == null || pickupLng == null) {
         setState(() {
           _error = 'Coordonnées de départ invalides';
@@ -858,9 +885,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final isDark = theme.brightness == Brightness.dark;
     final appBarBg =
         theme.appBarTheme.backgroundColor ?? theme.scaffoldBackgroundColor;
-    final appBarFg = theme.appBarTheme.iconTheme?.color ??
+    final appBarFg =
+        theme.appBarTheme.iconTheme?.color ??
         (isDark ? AppTheme.darkAccentYellow : AppTheme.primaryBlack);
-    final titleColor = theme.appBarTheme.titleTextStyle?.color ??
+    final titleColor =
+        theme.appBarTheme.titleTextStyle?.color ??
         (isDark ? Colors.white : AppTheme.primaryBlack);
 
     return PopScope(
@@ -870,42 +899,42 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         _onClosePressed();
       },
       child: Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: appBarBg,
-        elevation: 0,
-        leading: (_isPublishing && _error == null)
-            ? null
-            : IconButton(
-                icon: Icon(Icons.close, color: appBarFg),
-                onPressed: _onClosePressed,
-                tooltip: 'Fermer',
-              ),
-        title: Text(
-          bookingSearchTitle(
-            isPublishing: _isPublishing,
-            showFound: _showFoundOverlay,
-            state: _currentState,
-          ),
-          style: GoogleFonts.inter(
-            fontSize: ResponsiveHelper.subtitleFontSize(context) + 2,
-            fontWeight: FontWeight.w700,
-            color: titleColor,
+        backgroundColor: theme.scaffoldBackgroundColor,
+        appBar: AppBar(
+          backgroundColor: appBarBg,
+          elevation: 0,
+          leading: (_isPublishing && _error == null)
+              ? null
+              : IconButton(
+                  icon: Icon(Icons.close, color: appBarFg),
+                  onPressed: _onClosePressed,
+                  tooltip: 'Fermer',
+                ),
+          title: Text(
+            bookingSearchTitle(
+              isPublishing: _isPublishing,
+              showFound: _showFoundOverlay,
+              state: _currentState,
+            ),
+            style: GoogleFonts.inter(
+              fontSize: ResponsiveHelper.subtitleFontSize(context) + 2,
+              fontWeight: FontWeight.w700,
+              color: titleColor,
+            ),
           ),
         ),
+        body: Stack(
+          children: [
+            _buildContent(),
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: ConnectivityBanner(),
+            ),
+          ],
+        ),
       ),
-      body: Stack(
-        children: [
-          _buildContent(),
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: ConnectivityBanner(),
-          ),
-        ],
-      ),
-    ),
     );
   }
 
@@ -929,30 +958,112 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     return LatLng(lat.toDouble(), lng.toDouble());
   }
 
-  List<Marker> _buildRealMatchMarkers(BatchMatchingState? state) {
-    final matches = state?.topMatches;
-    if (matches == null || matches.isEmpty) return const <Marker>[];
+  int _targetSimulatedCarsCount(BatchMatchingState? state) {
+    final found = state?.driversFound ?? 0;
+    final notified = state?.driversNotified ?? 0;
+    final top = state?.topMatches?.length ?? 0;
+    final raw = math.max(found, math.max(notified, top + 2));
+    final boosted = raw + (found / 2).round();
+    return boosted.clamp(4, 13);
+  }
+
+  LatLng _offsetByMeters(LatLng origin, double meters, double bearingDeg) {
+    const earthRadiusM = 6378137.0;
+    final bearing = bearingDeg * math.pi / 180.0;
+    final dist = meters / earthRadiusM;
+    final lat1 = origin.latitude * math.pi / 180.0;
+    final lon1 = origin.longitude * math.pi / 180.0;
+    final lat2 = math.asin(
+      math.sin(lat1) * math.cos(dist) +
+          math.cos(lat1) * math.sin(dist) * math.cos(bearing),
+    );
+    final lon2 =
+        lon1 +
+        math.atan2(
+          math.sin(bearing) * math.sin(dist) * math.cos(lat1),
+          math.cos(dist) - math.sin(lat1) * math.sin(lat2),
+        );
+    return LatLng(lat2 * 180.0 / math.pi, lon2 * 180.0 / math.pi);
+  }
+
+  Marker _buildSimulatedCarMarker({
+    required int index,
+    required LatLng center,
+    required double searchRadiusMeters,
+  }) {
+    const serviceCycle = ['SIMPLE', 'STANDARD', 'VIP'];
+    final serviceType = serviceCycle[index % serviceCycle.length];
+    final baseBearing = (index * 41) % 360;
+    final speed = 1.8 + (index % 4) * 0.45;
+    final bearing = (baseBearing + _simulatedTrafficTick * speed) % 360;
+    final ring = 220 + (index % 5) * 80;
+    final wobble =
+        math.sin((_simulatedTrafficTick * 0.45) + index * 0.7) * 24.0;
+    final radius = (ring + wobble).clamp(
+      120.0,
+      math.max(220.0, searchRadiusMeters * 0.55),
+    );
+    final position = _offsetByMeters(center, radius, bearing);
+    final safePosition = MapBounds.containsPosition(position)
+        ? position
+        : center;
+    final icon =
+        DriverIconHelper.getCachedMapIcon(serviceType) ??
+        BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
+    return Marker(
+      markerId: MarkerId('sim_driver_$index'),
+      position: safePosition,
+      icon: icon,
+      flat: true,
+      rotation: bearing,
+      anchor: const Offset(0.5, 0.5),
+      zIndexInt: 3,
+    );
+  }
+
+  List<Marker> _buildMatchingMapMarkers(
+    BatchMatchingState? state, {
+    required LatLng? center,
+    required double searchRadiusMeters,
+  }) {
+    if (center == null) return const <Marker>[];
     final markers = <Marker>[];
+    final matches = state?.topMatches;
     final booking = _bookingForMap;
-    final topThree = matches.take(3).toList();
-    for (var i = 0; i < topThree.length; i++) {
-      final loc = _latLngFromMap(topThree[i].driver.location);
-      if (loc == null) continue;
-      final serviceType = topThree[i].driver.serviceType ??
-          booking?.serviceType ??
-          booking?.taxiCategory;
-      final icon = DriverIconHelper.getCachedMapIcon(serviceType) ??
-          BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
+    final simulatedCount = _targetSimulatedCarsCount(state);
+    for (var i = 0; i < simulatedCount; i++) {
       markers.add(
-        Marker(
-          markerId: MarkerId('real_match_$i'),
-          position: loc,
-          icon: icon,
-          flat: true,
-          anchor: const Offset(0.5, 0.5),
-          zIndexInt: 8 - i,
+        _buildSimulatedCarMarker(
+          index: i,
+          center: center,
+          searchRadiusMeters: searchRadiusMeters,
         ),
       );
+    }
+
+    if (matches != null && matches.isNotEmpty) {
+      final topThree = matches.take(3).toList();
+      for (var i = 0; i < topThree.length; i++) {
+        final loc = _latLngFromMap(topThree[i].driver.location);
+        if (loc == null) continue;
+        final serviceType =
+            topThree[i].driver.serviceType ??
+            booking?.serviceType ??
+            booking?.taxiCategory;
+        final icon =
+            DriverIconHelper.getCachedMapIcon(serviceType) ??
+            BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
+        markers.add(
+          Marker(
+            markerId: MarkerId('real_match_$i'),
+            position: loc,
+            icon: icon,
+            flat: true,
+            anchor: const Offset(0.5, 0.5),
+            zIndexInt: 10 - i,
+          ),
+        );
+      }
     }
     return markers;
   }
@@ -975,16 +1086,21 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final detailsBg = isDark ? AppTheme.darkSurfaceContainer : Colors.grey[50]!;
     final subtleBg = isDark ? AppTheme.darkSurfaceContainer : Colors.grey[100]!;
     final textPrimary = isDark ? Colors.white : const Color(0xFF0F172A);
-    final textSecondary =
-        isDark ? AppTheme.darkTextSecondary : const Color(0xFF475569);
+    final textSecondary = isDark
+        ? AppTheme.darkTextSecondary
+        : const Color(0xFF475569);
     final hp = ResponsiveHelper.horizontalPadding(context);
     final sp = ResponsiveHelper.spacing(context);
     final bottomInset = MediaQuery.of(context).padding.bottom;
-    final searchRadiusM = ((state?.currentRadius ?? 5.0) * 1000).clamp(800.0, 15000.0);
-    final tripPrice = (booking?.lockedPrice ??
-            booking?.quotedPrice ??
-            booking?.estimatedPrice)
-        ?.toStringAsFixed(0) ??
+    final searchRadiusM = ((state?.currentRadius ?? 5.0) * 1000).clamp(
+      800.0,
+      15000.0,
+    );
+    final tripPrice =
+        (booking?.lockedPrice ??
+                booking?.quotedPrice ??
+                booking?.estimatedPrice)
+            ?.toStringAsFixed(0) ??
         '0';
     final surge = _surgeMultiplier ?? booking?.surgeMultiplier;
     final pickupAddress = booking?.pickupAddress ?? 'Départ non défini';
@@ -1017,7 +1133,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             pickupLocation: pickup,
             destinationLocation: destination,
             clientLocation: clientLocation,
-            customMarkers: _buildRealMatchMarkers(state),
+            customMarkers: _buildMatchingMapMarkers(
+              state,
+              center: clientLocation ?? pickup ?? destination,
+              searchRadiusMeters: searchRadiusM,
+            ),
             routePointsForAnimation: routePoints,
             polylines: routePoints != null && routePoints.length >= 2
                 ? [
@@ -1035,7 +1155,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             showZoomControls: false,
             scrollGesturesEnabled: false,
             zoomGesturesEnabled: false,
-            animatePulse: true,
+            animatePulse: false,
             searchRadiusMeters: searchRadiusM,
           ),
         ),
@@ -1051,8 +1171,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
               padding: EdgeInsets.fromLTRB(hp, 10, hp, bottomInset + 16),
               decoration: BoxDecoration(
                 color: cardBg,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withOpacity(isDark ? 0.35 : 0.12),
@@ -1070,8 +1191,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                         width: 46,
                         height: 6,
                         decoration: BoxDecoration(
-                          color:
-                              isDark ? AppTheme.darkBorder : Colors.grey[300],
+                          color: isDark
+                              ? AppTheme.darkBorder
+                              : Colors.grey[300],
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
@@ -1177,8 +1299,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                         color: detailsBg,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color:
-                              isDark ? AppTheme.darkBorder : Colors.grey[200]!,
+                          color: isDark
+                              ? AppTheme.darkBorder
+                              : Colors.grey[200]!,
                         ),
                       ),
                       child: Column(
@@ -1240,8 +1363,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                                   shape: BoxShape.circle,
                                   boxShadow: [
                                     BoxShadow(
-                                      color: AppTheme.primaryGreen
-                                          .withOpacity(0.35),
+                                      color: AppTheme.primaryGreen.withOpacity(
+                                        0.35,
+                                      ),
                                       blurRadius: 6,
                                       spreadRadius: 3,
                                     ),
@@ -1275,8 +1399,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                                     color: AppTheme.accentGold,
                                     boxShadow: [
                                       BoxShadow(
-                                        color: AppTheme.accentGold
-                                            .withOpacity(0.4),
+                                        color: AppTheme.accentGold.withOpacity(
+                                          0.4,
+                                        ),
                                         blurRadius: 6,
                                         spreadRadius: 3,
                                       ),
@@ -1431,8 +1556,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : Colors.grey[600]!;
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : Colors.grey[600]!;
 
     final hp = ResponsiveHelper.horizontalPadding(context);
     final sp = ResponsiveHelper.spacing(context);
@@ -1441,171 +1567,176 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final bodySize = ResponsiveHelper.bodyFontSize(context);
     final iconSize = ResponsiveHelper.iconSize(context);
     return Container(
-      padding: EdgeInsets.all(hp * 1.25),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppTheme.primaryGreen.withOpacity(0.1),
-            AppTheme.primaryGreen.withOpacity(0.05),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(br * 1.5),
-        border: Border.all(
-          color: AppTheme.primaryGreen.withOpacity(0.3),
-          width: ResponsiveHelper.borderWidth(context),
-        ),
-        boxShadow: ResponsiveHelper.cardShadows(context),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+          padding: EdgeInsets.all(hp * 1.25),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                AppTheme.primaryGreen.withOpacity(0.1),
+                AppTheme.primaryGreen.withOpacity(0.05),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(br * 1.5),
+            border: Border.all(
+              color: AppTheme.primaryGreen.withOpacity(0.3),
+              width: ResponsiveHelper.borderWidth(context),
+            ),
+            boxShadow: ResponsiveHelper.cardShadows(context),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: EdgeInsets.all(sp),
-                decoration: BoxDecoration(
-                  color: AppTheme.accentGold.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(br * 0.9),
-                ),
-                child: Icon(
-                  Icons.star,
-                  color: AppTheme.accentGold,
-                  size: iconSize,
-                ),
+              Row(
+                children: [
+                  Container(
+                    padding: EdgeInsets.all(sp),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accentGold.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(br * 0.9),
+                    ),
+                    child: Icon(
+                      Icons.star,
+                      color: AppTheme.accentGold,
+                      size: iconSize,
+                    ),
+                  ),
+                  SizedBox(width: sp),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Meilleur match trouvé',
+                          style: GoogleFonts.inter(
+                            fontSize: titleSize + 2,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primaryGreen,
+                          ),
+                        ),
+                        SizedBox(height: sp * 0.5),
+                        Text(
+                          'En attente de réponse...',
+                          style: GoogleFonts.inter(
+                            fontSize: bodySize - 2,
+                            color: secondaryColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ScoreBadge(score: match.matchScore, showPercentage: true),
+                ],
               ),
-              SizedBox(width: sp),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              SizedBox(height: sp * 2),
+              Container(
+                padding: EdgeInsets.all(sp * 1.5),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(br),
+                ),
+                child: Row(
                   children: [
-                    Text(
-                      'Meilleur match trouvé',
-                      style: GoogleFonts.inter(
-                        fontSize: titleSize + 2,
-                        fontWeight: FontWeight.w700,
+                    Container(
+                      width: iconSize * 2,
+                      height: iconSize * 2,
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryGreen.withOpacity(0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.person,
                         color: AppTheme.primaryGreen,
+                        size: iconSize + 4,
                       ),
                     ),
-                    SizedBox(height: sp * 0.5),
-                    Text(
-                      'En attente de réponse...',
-                      style: GoogleFonts.inter(
-                        fontSize: bodySize - 2,
-                        color: secondaryColor,
+                    SizedBox(width: sp),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${match.driver.firstName} ${match.driver.lastName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: false,
+                            style: GoogleFonts.inter(
+                              fontSize: bodySize + 2,
+                              fontWeight: FontWeight.w700,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
+                          SizedBox(height: sp * 0.5),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.location_on,
+                                size: iconSize - 6,
+                                color: secondaryColor,
+                              ),
+                              SizedBox(width: sp * 0.5),
+                              Text(
+                                _formatDistance(match.distanceKm),
+                                style: GoogleFonts.inter(
+                                  fontSize: bodySize - 1,
+                                  color: secondaryColor,
+                                ),
+                              ),
+                              SizedBox(width: sp),
+                              Icon(
+                                Icons.access_time,
+                                size: iconSize - 6,
+                                color: secondaryColor,
+                              ),
+                              SizedBox(width: sp * 0.5),
+                              Text(
+                                '${match.estimatedMinutes} min',
+                                style: GoogleFonts.inter(
+                                  fontSize: bodySize - 1,
+                                  color: secondaryColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    // La note du chauffeur sera affichée via le score de matching
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: sp,
+                        vertical: sp * 0.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.accentGold.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(br * 0.75),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.star,
+                            size: iconSize - 6,
+                            color: AppTheme.accentGold,
+                          ),
+                          SizedBox(width: sp * 0.5),
+                          Text(
+                            'Chauffeur vérifié',
+                            style: GoogleFonts.inter(
+                              fontSize: bodySize - 2,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.accentGold,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-              ScoreBadge(
-                score: match.matchScore,
-                showPercentage: true,
-              ),
             ],
           ),
-          SizedBox(height: sp * 2),
-          Container(
-            padding: EdgeInsets.all(sp * 1.5),
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular(br),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: iconSize * 2,
-                  height: iconSize * 2,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryGreen.withOpacity(0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.person,
-                    color: AppTheme.primaryGreen,
-                    size: iconSize + 4,
-                  ),
-                ),
-                SizedBox(width: sp),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${match.driver.firstName} ${match.driver.lastName}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        softWrap: false,
-                        style: GoogleFonts.inter(
-                          fontSize: bodySize + 2,
-                          fontWeight: FontWeight.w700,
-                          color: theme.colorScheme.onSurface,
-                        ),
-                      ),
-                      SizedBox(height: sp * 0.5),
-                      Row(
-                        children: [
-                          Icon(Icons.location_on,
-                              size: iconSize - 6, color: secondaryColor),
-                          SizedBox(width: sp * 0.5),
-                          Text(
-                            _formatDistance(match.distanceKm),
-                            style: GoogleFonts.inter(
-                              fontSize: bodySize - 1,
-                              color: secondaryColor,
-                            ),
-                          ),
-                          SizedBox(width: sp),
-                          Icon(Icons.access_time,
-                              size: iconSize - 6, color: secondaryColor),
-                          SizedBox(width: sp * 0.5),
-                          Text(
-                            '${match.estimatedMinutes} min',
-                            style: GoogleFonts.inter(
-                              fontSize: bodySize - 1,
-                              color: secondaryColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                // La note du chauffeur sera affichée via le score de matching
-                Container(
-                  padding:
-                      EdgeInsets.symmetric(horizontal: sp, vertical: sp * 0.5),
-                  decoration: BoxDecoration(
-                    color: AppTheme.accentGold.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(br * 0.75),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.star,
-                        size: iconSize - 6,
-                        color: AppTheme.accentGold,
-                      ),
-                      SizedBox(width: sp * 0.5),
-                      Text(
-                        'Chauffeur vérifié',
-                        style: GoogleFonts.inter(
-                          fontSize: bodySize - 2,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.accentGold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    )
+        )
         .animate()
         .fadeIn(duration: 400.ms)
         .slideY(begin: -0.2, end: 0, duration: 400.ms, curve: Curves.easeOut);
@@ -1627,8 +1758,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final isDark = theme.brightness == Brightness.dark;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
     final borderColor = isDark ? AppTheme.darkBorder : Colors.grey[200]!;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : Colors.grey[600]!;
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : Colors.grey[600]!;
 
     final hp = ResponsiveHelper.horizontalPadding(context);
     final sp = ResponsiveHelper.spacing(context);
@@ -1649,8 +1781,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         children: [
           Row(
             children: [
-              Icon(Icons.people_outline,
-                  size: iconSize, color: AppTheme.primaryOrange),
+              Icon(
+                Icons.people_outline,
+                size: iconSize,
+                color: AppTheme.primaryOrange,
+              ),
               SizedBox(width: sp),
               Text(
                 'Autres chauffeurs à proximité',
@@ -1675,8 +1810,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                       color: AppTheme.primaryOrange.withOpacity(0.12),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(Icons.person,
-                        size: 20, color: AppTheme.primaryOrange),
+                    child: Icon(
+                      Icons.person,
+                      size: 20,
+                      color: AppTheme.primaryOrange,
+                    ),
                   ),
                   SizedBox(width: sp),
                   Expanded(
@@ -1716,10 +1854,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                       ],
                     ),
                   ),
-                  ScoreBadge(
-                    score: match.matchScore,
-                    showPercentage: false,
-                  ),
+                  ScoreBadge(score: match.matchScore, showPercentage: false),
                 ],
               ),
             );
@@ -1732,8 +1867,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   Widget _buildErrorState() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : Colors.grey[600]!;
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : Colors.grey[600]!;
 
     final hp = ResponsiveHelper.horizontalPadding(context);
     final sp = ResponsiveHelper.sectionSpacing(context);
@@ -1761,8 +1897,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
               child: Icon(
                 isMatchingFail ? Icons.search_off_rounded : Icons.error_outline,
                 size: iconSize * 2.5,
-                color:
-                    isMatchingFail ? AppTheme.primaryOrange : AppTheme.errorRed,
+                color: isMatchingFail
+                    ? AppTheme.primaryOrange
+                    : AppTheme.errorRed,
               ),
             ),
             SizedBox(height: sp),
@@ -1839,10 +1976,12 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
-    final borderColor =
-        isDark ? AppTheme.darkBorder : AppTheme.primaryOrange.withOpacity(0.35);
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : Colors.grey[700]!;
+    final borderColor = isDark
+        ? AppTheme.darkBorder
+        : AppTheme.primaryOrange.withOpacity(0.35);
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : Colors.grey[700]!;
 
     final hp = ResponsiveHelper.horizontalPadding(context);
     final sp = ResponsiveHelper.spacing(context);
@@ -1850,91 +1989,98 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final br = ResponsiveHelper.borderRadius(context);
 
     return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () async {
-          HapticFeedbackHelper.light();
-          final uri = Uri.parse('tel:$_drebaPhone');
-          if (await canLaunchUrl(uri)) {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          }
-        },
-        borderRadius: BorderRadius.circular(br * 1.5),
-        child: Container(
-          padding:
-              EdgeInsets.symmetric(horizontal: hp * 1.4, vertical: sp * 1.2),
-          decoration: BoxDecoration(
-            color: cardBg,
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () async {
+              HapticFeedbackHelper.light();
+              final uri = Uri.parse('tel:$_drebaPhone');
+              if (await canLaunchUrl(uri)) {
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              }
+            },
             borderRadius: BorderRadius.circular(br * 1.5),
-            border: Border.all(color: borderColor, width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: AppTheme.primaryOrange.withOpacity(isDark ? 0.15 : 0.12),
-                blurRadius: 20,
-                offset: const Offset(0, 6),
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: hp * 1.4,
+                vertical: sp * 1.2,
               ),
-            ],
-          ),
-          child: Row(
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryOrange.withOpacity(0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.phone_in_talk_rounded,
-                  size: 28,
-                  color: AppTheme.primaryOrange,
-                ),
-              ),
-              SizedBox(width: sp),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Réserver par téléphone',
-                      style: GoogleFonts.inter(
-                        fontSize: bodySize + 1,
-                        fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.onSurface,
-                      ),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(br * 1.5),
+                border: Border.all(color: borderColor, width: 1.5),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.primaryOrange.withOpacity(
+                      isDark ? 0.15 : 0.12,
                     ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Appelez Dreba pour une réservation à l\'appel',
-                      style: GoogleFonts.inter(
-                        fontSize: bodySize - 1,
-                        color: secondaryColor,
-                      ),
+                    blurRadius: 20,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryOrange.withOpacity(0.14),
+                      shape: BoxShape.circle,
                     ),
-                  ],
-                ),
+                    child: Icon(
+                      Icons.phone_in_talk_rounded,
+                      size: 28,
+                      color: AppTheme.primaryOrange,
+                    ),
+                  ),
+                  SizedBox(width: sp),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Réserver par téléphone',
+                          style: GoogleFonts.inter(
+                            fontSize: bodySize + 1,
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Appelez Dreba pour une réservation à l\'appel',
+                          style: GoogleFonts.inter(
+                            fontSize: bodySize - 1,
+                            color: secondaryColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 16,
+                    color: AppTheme.primaryOrange,
+                  ),
+                ],
               ),
-              Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 16,
-                color: AppTheme.primaryOrange,
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
-    )
+        )
         .animate()
         .fadeIn(duration: 400.ms, curve: Curves.easeOut)
         .scale(
-            begin: const Offset(0.92, 0.92),
-            end: const Offset(1, 1),
-            duration: 350.ms,
-            curve: Curves.easeOut)
+          begin: const Offset(0.92, 0.92),
+          end: const Offset(1, 1),
+          duration: 350.ms,
+          curve: Curves.easeOut,
+        )
         .then()
         .shimmer(
-            duration: 1200.ms, color: AppTheme.primaryOrange.withOpacity(0.08));
+          duration: 1200.ms,
+          color: AppTheme.primaryOrange.withOpacity(0.08),
+        );
   }
 
   // Helper conservé pour réutilisation future (ex: résumé détaillé).
@@ -1942,8 +2088,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   Widget _buildSummaryRow(IconData icon, String label, String value) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : Colors.grey[600]!;
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : Colors.grey[600]!;
 
     final sp = ResponsiveHelper.spacing(context);
     final bodySize = ResponsiveHelper.bodyFontSize(context);
@@ -1955,10 +2102,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         Expanded(
           child: Text(
             label,
-            style: GoogleFonts.inter(
-              fontSize: bodySize,
-              color: secondaryColor,
-            ),
+            style: GoogleFonts.inter(fontSize: bodySize, color: secondaryColor),
           ),
         ),
         Flexible(

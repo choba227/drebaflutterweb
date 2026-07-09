@@ -19,16 +19,19 @@ class RideContactCard extends StatelessWidget {
     this.avatarUrl,
     this.rating,
     this.onCall,
+    this.compact = false,
   });
 
   final String name;
   final String? subtitle;
+
   /// Partie du sous-titre à souligner (ex. plaque) — affichée en accent avec soulignement.
   final String? subtitleHighlight;
   final String? phone;
   final String? avatarUrl;
   final double? rating;
   final VoidCallback? onCall;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -36,8 +39,12 @@ class RideContactCard extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final surfaceColor = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
     final titleColor = isDark ? Colors.white : AppTheme.primaryBlack;
-    final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-    final accentColor = isDark ? AppTheme.darkAccentYellow : AppTheme.accentGold;
+    final secondaryColor = isDark
+        ? AppTheme.darkTextSecondary
+        : AppTheme.grey600;
+    final accentColor = isDark
+        ? AppTheme.darkAccentYellow
+        : AppTheme.accentGold;
     final hp = ResponsiveHelper.horizontalPadding(context);
     final sp = ResponsiveHelper.spacing(context);
     final br = ResponsiveHelper.borderRadius(context);
@@ -45,22 +52,28 @@ class RideContactCard extends StatelessWidget {
     final titleSize = ResponsiveHelper.subtitleFontSize(context);
     final iconSize = ResponsiveHelper.iconSize(context);
 
-    final canCall = (phone != null && phone!.trim().isNotEmpty) || onCall != null;
+    final canCall =
+        (phone != null && phone!.trim().isNotEmpty) || onCall != null;
+
+    final compactFactor = compact ? 0.82 : 1.0;
 
     return Container(
       margin: EdgeInsets.symmetric(horizontal: hp),
-      padding: EdgeInsets.symmetric(horizontal: hp * 1.2, vertical: sp * 1.4),
+      padding: EdgeInsets.symmetric(
+        horizontal: hp * 1.2 * compactFactor,
+        vertical: sp * 1.4 * compactFactor,
+      ),
       decoration: BoxDecoration(
-        color: surfaceColor.withOpacity(0.98),
-        borderRadius: BorderRadius.circular(br + 4),
+        color: surfaceColor.withValues(alpha: 0.98),
+        borderRadius: BorderRadius.circular(br + (compact ? 2 : 4)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.35 : 0.06),
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.06),
             blurRadius: 20,
             offset: const Offset(0, 4),
           ),
           BoxShadow(
-            color: accentColor.withOpacity(0.08),
+            color: accentColor.withValues(alpha: 0.08),
             blurRadius: 12,
             offset: const Offset(0, 2),
           ),
@@ -73,31 +86,43 @@ class RideContactCard extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               Container(
-                width: iconSize * 3.2,
-                height: iconSize * 3.2,
+                width: iconSize * (compact ? 2.8 : 3.2),
+                height: iconSize * (compact ? 2.8 : 3.2),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(br + 2),
-                  color: accentColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(br + (compact ? 1 : 2)),
+                  color: accentColor.withValues(alpha: 0.12),
                   boxShadow: [
                     BoxShadow(
-                      color: accentColor.withOpacity(0.15),
+                      color: accentColor.withValues(alpha: 0.15),
                       blurRadius: 10,
                       offset: const Offset(0, 2),
                     ),
                   ],
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(br + 2),
+                  borderRadius: BorderRadius.circular(br + (compact ? 1 : 2)),
                   child: avatarUrl != null && avatarUrl!.isNotEmpty
                       ? CachedNetworkImage(
                           imageUrl: avatarUrl!,
                           fit: BoxFit.cover,
-                          width: iconSize * 3.2,
-                          height: iconSize * 3.2,
-                          placeholder: (_, __) => Icon(Icons.person_rounded, size: iconSize * 1.6, color: accentColor),
-                          errorWidget: (_, __, ___) => Icon(Icons.person_rounded, size: iconSize * 1.6, color: accentColor),
+                          width: iconSize * (compact ? 2.8 : 3.2),
+                          height: iconSize * (compact ? 2.8 : 3.2),
+                          placeholder: (_, _) => Icon(
+                            Icons.person_rounded,
+                            size: iconSize * (compact ? 1.35 : 1.6),
+                            color: accentColor,
+                          ),
+                          errorWidget: (_, _, _) => Icon(
+                            Icons.person_rounded,
+                            size: iconSize * (compact ? 1.35 : 1.6),
+                            color: accentColor,
+                          ),
                         )
-                      : Icon(Icons.person_rounded, size: iconSize * 1.6, color: accentColor),
+                      : Icon(
+                          Icons.person_rounded,
+                          size: iconSize * (compact ? 1.35 : 1.6),
+                          color: accentColor,
+                        ),
                 ),
               ),
               if (rating != null && rating! > 0) ...[
@@ -105,11 +130,20 @@ class RideContactCard extends StatelessWidget {
                   right: -4,
                   bottom: -4,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: accentColor,
                       borderRadius: BorderRadius.circular(10),
-                      boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 6, offset: const Offset(0, 2))],
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.2),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -117,13 +151,17 @@ class RideContactCard extends StatelessWidget {
                         Text(
                           rating!.toStringAsFixed(1),
                           style: GoogleFonts.poppins(
-                            fontSize: 12,
+                            fontSize: compact ? 10.5 : 12,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
                         ),
                         const SizedBox(width: 3),
-                        Icon(Icons.star_rounded, size: 14, color: Colors.white),
+                        Icon(
+                          Icons.star_rounded,
+                          size: compact ? 12 : 14,
+                          color: Colors.white,
+                        ),
                       ],
                     ),
                   ),
@@ -131,7 +169,7 @@ class RideContactCard extends StatelessWidget {
               ],
             ],
           ),
-          SizedBox(width: sp * 1.5),
+          SizedBox(width: sp * (compact ? 1.0 : 1.5)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,7 +178,7 @@ class RideContactCard extends StatelessWidget {
                 Text(
                   name,
                   style: GoogleFonts.poppins(
-                    fontSize: titleSize + 1,
+                    fontSize: titleSize + (compact ? -0.5 : 1),
                     fontWeight: FontWeight.w700,
                     color: titleColor,
                     letterSpacing: -0.2,
@@ -149,8 +187,15 @@ class RideContactCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (subtitle != null && subtitle!.isNotEmpty) ...[
-                  SizedBox(height: sp * 0.3),
-                  _buildSubtitle(context, subtitle!, subtitleHighlight, secondaryColor, accentColor, bodySize),
+                  SizedBox(height: sp * (compact ? 0.2 : 0.3)),
+                  _buildSubtitle(
+                    context,
+                    subtitle!,
+                    subtitleHighlight,
+                    secondaryColor,
+                    accentColor,
+                    bodySize,
+                  ),
                 ],
               ],
             ),
@@ -159,9 +204,9 @@ class RideContactCard extends StatelessWidget {
             SizedBox(width: sp),
             Material(
               color: accentColor,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(compact ? 14 : 16),
               elevation: 2,
-              shadowColor: accentColor.withOpacity(0.4),
+              shadowColor: accentColor.withValues(alpha: 0.4),
               child: InkWell(
                 onTap: () {
                   HapticFeedbackHelper.light();
@@ -169,15 +214,21 @@ class RideContactCard extends StatelessWidget {
                     onCall!();
                   } else if (phone != null && phone!.trim().isNotEmpty) {
                     final tel = phone!.replaceAll(RegExp(r'[\s\-\.]'), '');
-                    final uri = Uri.parse(tel.startsWith('+') ? 'tel:$tel' : 'tel:$tel');
+                    final uri = Uri.parse(
+                      tel.startsWith('+') ? 'tel:$tel' : 'tel:$tel',
+                    );
                     launchUrl(uri);
                   }
                 },
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(compact ? 14 : 16),
                 child: SizedBox(
-                  width: 52,
-                  height: 52,
-                  child: Icon(Icons.phone_rounded, color: Colors.white, size: 26),
+                  width: compact ? 44 : 52,
+                  height: compact ? 44 : 52,
+                  child: Icon(
+                    Icons.phone_rounded,
+                    color: Colors.white,
+                    size: compact ? 21 : 26,
+                  ),
                 ),
               ),
             ),
@@ -198,7 +249,10 @@ class RideContactCard extends StatelessWidget {
     if (highlight == null || highlight.isEmpty || !text.contains(highlight)) {
       return Text(
         text,
-        style: GoogleFonts.poppins(fontSize: bodySize - 1, color: secondaryColor),
+        style: GoogleFonts.poppins(
+          fontSize: compact ? bodySize - 2 : bodySize - 1,
+          color: secondaryColor,
+        ),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       );
@@ -209,13 +263,16 @@ class RideContactCard extends StatelessWidget {
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       text: TextSpan(
-        style: GoogleFonts.poppins(fontSize: bodySize - 1, color: secondaryColor),
+        style: GoogleFonts.poppins(
+          fontSize: compact ? bodySize - 2 : bodySize - 1,
+          color: secondaryColor,
+        ),
         children: [
           if (before.isNotEmpty) TextSpan(text: before),
           TextSpan(
             text: highlight,
             style: GoogleFonts.poppins(
-              fontSize: bodySize - 1,
+              fontSize: compact ? bodySize - 2 : bodySize - 1,
               color: accentColor,
               fontWeight: FontWeight.w600,
               decoration: TextDecoration.underline,

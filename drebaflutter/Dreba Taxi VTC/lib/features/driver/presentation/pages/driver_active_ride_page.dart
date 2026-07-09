@@ -22,7 +22,6 @@ import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/services/dreba_navigation_service.dart';
 import '../../../../core/widgets/driver/navigation_app_picker_sheet.dart';
-import 'driver_in_app_navigation_page.dart';
 import '../../../../core/widgets/ride_phase_status_banner.dart';
 import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
@@ -74,9 +73,6 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   /// Durée et distance de la dernière route calculée (pour affichage ETA).
   double? _lastRouteDurationSeconds;
   double? _lastRouteDistanceMeters;
-
-  /// Proposition d'ouverture de la navigation affichée une seule fois par course.
-  bool _navOfferShown = false;
 
   /// Throttle: recalcul itinéraire max toutes les 25 s (évite plantages/lag).
   DateTime? _lastRouteUpdate;
@@ -361,44 +357,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   }
 
   Future<void> _openNavigation(LatLng target) async {
-    final pos = _driverPositionNotifier.value;
-    final origin = pos != null
-        ? LatLng(pos.latitude, pos.longitude)
-        : _getPickupLatLng();
-    if (!mounted || _isDisposed) return;
-
-    if (DrebaNavigationService.isPlatformSupported) {
-      final label = _navigationLabelForTarget(target);
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => DriverInAppNavigationPage(
-            target: target,
-            destinationLabel: label,
-            bookingId: widget.bookingId,
-            origin: origin,
-          ),
-          fullscreenDialog: true,
-        ),
-      );
-      return;
-    }
-
-    if (DrebaNavigationService.allowsExternalNavigationFallback) {
-      await showExternalNavigationPicker(
-        context,
-        target: target,
-        origin: origin,
-      );
-      return;
-    }
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Navigation intégrée indisponible sur cet appareil.'),
-        ),
-      );
-    }
+    await _openExternalNavigation(target);
   }
 
   Future<void> _openExternalNavigation(LatLng target) async {
@@ -409,66 +368,6 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         : _getPickupLatLng();
     if (!mounted || _isDisposed) return;
     await showExternalNavigationPicker(context, target: target, origin: origin);
-  }
-
-  String _navigationLabelForTarget(LatLng target) {
-    final pickup = _getPickupLatLng();
-    final dest = _getDestLatLng();
-    if (pickup != null &&
-        (pickup.latitude - target.latitude).abs() < 0.0001 &&
-        (pickup.longitude - target.longitude).abs() < 0.0001) {
-      final rawAddress = _booking?.pickupAddress;
-      final address = rawAddress?.trim();
-      return (address != null && address.isNotEmpty)
-          ? address
-          : 'Point de prise en charge';
-    }
-    if (dest != null &&
-        (dest.latitude - target.latitude).abs() < 0.0001 &&
-        (dest.longitude - target.longitude).abs() < 0.0001) {
-      final rawAddress = _booking?.destinationAddress;
-      final address = rawAddress?.trim();
-      return (address != null && address.isNotEmpty) ? address : 'Destination';
-    }
-    return 'Destination';
-  }
-
-  void _showNavOfferDialog(LatLng target) {
-    final useInApp = DrebaNavigationService.isPlatformSupported;
-    final allowExternal =
-        DrebaNavigationService.allowsExternalNavigationFallback;
-    showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Navigation'),
-        content: Text(
-          useInApp
-              ? 'Lancer la navigation intégrée vers le point de prise en charge ?'
-              : 'Ouvrir la navigation vers le point de prise en charge ?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Non'),
-          ),
-          if (useInApp && allowExternal)
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx, false);
-                _openExternalNavigation(target);
-              },
-              child: const Text('Maps / Waze'),
-            ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.accentGold),
-            child: Text(useInApp ? 'Oui, naviguer' : 'Oui, ouvrir'),
-          ),
-        ],
-      ),
-    ).then((open) {
-      if (open == true && mounted && !_isDisposed) _openNavigation(target);
-    });
   }
 
   Future<void> _openRideChat() async {
@@ -846,16 +745,6 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         : AppTheme.primaryBlack;
     final appBarTitleColor = isDark ? Colors.white : AppTheme.primaryBlack;
 
-    if (status == 'driver_approaching' &&
-        nextTarget != null &&
-        !_navOfferShown) {
-      _navOfferShown = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _isDisposed) return;
-        _showNavOfferDialog(nextTarget);
-      });
-    }
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -880,7 +769,10 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           automaticallyImplyLeading: false,
           actions: [
             IconButton(
-              icon: Icon(Icons.emergency_rounded, color: AppTheme.errorRed),
+              icon: const Icon(
+                Icons.emergency_rounded,
+                color: AppTheme.errorRed,
+              ),
               tooltip: 'SOS',
               onPressed: _onSOS,
             ),
@@ -916,7 +808,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             const ConnectivityBanner(),
             if (_booking?.clientName != null || _booking?.clientPhone != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
                 child: RideContactCard(
                   name: _clientDetails != null
                       ? _clientDetails!.fullName
@@ -927,11 +819,12 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                       ? 'Client DREBA'
                       : null,
                   avatarUrl: _clientDetails?.profilePhotoUrl,
+                  compact: true,
                 ),
               ),
             if ((_booking?.clientId ?? '').isNotEmpty)
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
                 child: ClientReliabilityBadge(
                   clientId: _booking?.clientId,
                   clientName: _booking?.clientName,
@@ -939,7 +832,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                 ),
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
               child: RideTimelineStepper(
                 variant: RideTimelineVariant.driver,
                 bookingStatus: _booking?.status ?? 'accepted',
@@ -948,7 +841,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
               child: RidePhaseStatusBanner(
                 rideStatus: status,
                 forDriver: true,
@@ -956,14 +849,14 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: SizedBox(
-                width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: Align(
+                alignment: Alignment.centerRight,
                 child: RideChatButton(
                   onTap: _openRideChat,
                   unreadCount: _chatUnreadCount,
-                  compact: false,
-                  label: 'Message au client',
+                  compact: true,
+                  label: 'Message',
                 ),
               ),
             ),
@@ -1074,14 +967,14 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     final surfaceColor = Theme.of(context).colorScheme.surface;
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.36,
+        maxHeight: MediaQuery.of(context).size.height * 0.31,
       ),
       child: Container(
         padding: EdgeInsets.fromLTRB(
           hp,
-          vp,
+          vp * 0.72,
           hp,
-          MediaQuery.of(context).padding.bottom + vp,
+          MediaQuery.of(context).padding.bottom + (vp * 0.72),
         ),
         decoration: BoxDecoration(
           color: surfaceColor,
@@ -1096,41 +989,41 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                 _buildAddressRow(
                   Icons.trip_origin,
                   _booking!.pickupAddress,
-                  iconSize,
-                  bodySize,
+                  iconSize - 1,
+                  bodySize - 0.8,
                 ),
               if (_booking?.destinationAddress != null) ...[
-                SizedBox(height: sp),
+                SizedBox(height: sp * 0.7),
                 _buildAddressRow(
                   Icons.location_on,
                   _booking!.destinationAddress!,
-                  iconSize,
-                  bodySize,
+                  iconSize - 1,
+                  bodySize - 0.8,
                 ),
               ],
               if ((status == 'driver_approaching' || status.isEmpty) &&
                   (distanceToPickup != null ||
                       _lastRouteDurationSeconds != null)) ...[
-                SizedBox(height: sp),
+                SizedBox(height: sp * 0.7),
                 _buildDistanceEtaRow(
                   distanceMeters: distanceToPickup ?? _lastRouteDistanceMeters,
                   durationSeconds: _lastRouteDurationSeconds,
                   label: 'jusqu\'au point de prise en charge',
-                  bodySize: bodySize,
+                  bodySize: bodySize - 0.8,
                 ),
               ],
               if ((status == 'en_route' || status == 'departed') &&
                   (distanceToDest != null ||
                       _lastRouteDurationSeconds != null)) ...[
-                SizedBox(height: sp),
+                SizedBox(height: sp * 0.7),
                 _buildDistanceEtaRow(
                   distanceMeters: distanceToDest ?? _lastRouteDistanceMeters,
                   durationSeconds: _lastRouteDurationSeconds,
                   label: 'jusqu\'à la destination',
-                  bodySize: bodySize,
+                  bodySize: bodySize - 0.8,
                 ),
               ],
-              SizedBox(height: sp),
+              SizedBox(height: sp * 0.7),
               Row(
                 children: [
                   if ((status == 'driver_approaching' || status.isEmpty) &&
@@ -1140,20 +1033,25 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                         onPressed: _isUpdating
                             ? null
                             : () => _openNavigation(nextTarget),
-                        onLongPress:
-                            _isUpdating ||
-                                !DrebaNavigationService
-                                    .allowsExternalNavigationFallback
-                            ? null
-                            : () => _openExternalNavigation(nextTarget),
-                        icon: Icon(Icons.navigation, size: iconSize + 2),
-                        label: const Text('Navigation'),
+                        icon: Icon(
+                          Icons.navigation_rounded,
+                          size: iconSize - 1,
+                        ),
+                        label: Text(
+                          'GPS',
+                          style: GoogleFonts.poppins(
+                            fontSize: bodySize - 1,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.accentGold,
                           foregroundColor: Colors.white,
                           padding: EdgeInsets.symmetric(
-                            vertical: btnHeight * 0.5,
+                            vertical: btnHeight * 0.4,
                           ),
+                          minimumSize: Size(0, btnHeight * 0.78),
+                          visualDensity: VisualDensity.compact,
                         ),
                       ),
                     ),
@@ -1225,20 +1123,25 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                           onPressed: _isUpdating
                               ? null
                               : () => _openNavigation(nextTarget),
-                          onLongPress:
-                              _isUpdating ||
-                                  !DrebaNavigationService
-                                      .allowsExternalNavigationFallback
-                              ? null
-                              : () => _openExternalNavigation(nextTarget),
-                          icon: Icon(Icons.navigation, size: iconSize + 2),
-                          label: const Text('Navigation destination'),
+                          icon: Icon(
+                            Icons.navigation_rounded,
+                            size: iconSize - 1,
+                          ),
+                          label: Text(
+                            'GPS',
+                            style: GoogleFonts.poppins(
+                              fontSize: bodySize - 1,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppTheme.accentGold,
                             foregroundColor: Colors.white,
                             padding: EdgeInsets.symmetric(
-                              vertical: btnHeight * 0.5,
+                              vertical: btnHeight * 0.4,
                             ),
+                            minimumSize: Size(0, btnHeight * 0.78),
+                            visualDensity: VisualDensity.compact,
                           ),
                         ),
                       ),

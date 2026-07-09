@@ -21,6 +21,7 @@ import '../../../../core/services/payment_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/services/route_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/constants/map_bounds.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
@@ -999,10 +1000,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final ring = 220 + (index % 5) * 80;
     final wobble =
         math.sin((_simulatedTrafficTick * 0.45) + index * 0.7) * 24.0;
-    final radius = (ring + wobble).clamp(
-      120.0,
-      math.max(220.0, searchRadiusMeters * 0.55),
-    );
+    final radius = (ring + wobble)
+        .clamp(120.0, math.max(220.0, searchRadiusMeters * 0.55))
+        .toDouble();
     final position = _offsetByMeters(center, radius, bearing);
     final safePosition = MapBounds.containsPosition(position)
         ? position

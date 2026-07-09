@@ -133,6 +133,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   /// Throttle : évite rebuild complet à chaque mise à jour position chauffeur (réduit lag/plantage).
   StreamSubscription<Booking?>? _bookingSubscription;
   Booking? _pendingBooking;
+  bool _hasSeenBooking = false;
   Timer? _rebuildThrottleTimer;
   Timer? _autoCollapseTopPanelTimer;
   static const Duration _rebuildThrottleDuration = Duration(milliseconds: 1500);
@@ -275,8 +276,14 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       _rebuildThrottleTimer?.cancel();
       _rebuildThrottleTimer = null;
       setState(() => _booking = null);
+      if (_hasSeenBooking) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_isDisposed && mounted) _goBackToDashboard();
+        });
+      }
       return;
     }
+    _hasSeenBooking = true;
     final prevStatus = _booking?.rideStatus ?? '';
     final newStatus = booking.rideStatus ?? 'driver_approaching';
     final statusChanged = prevStatus != newStatus;
@@ -1539,6 +1546,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           builder: (context) {
             final booking = _booking;
             if (booking == null) {
+              if (_hasSeenBooking) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!_isDisposed && mounted) _goBackToDashboard();
+                });
+              }
               return const SkeletonPageLoading(
                 message: 'Chargement de la course...',
               );

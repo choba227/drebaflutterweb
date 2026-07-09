@@ -29,7 +29,6 @@ import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/client_booking_fare_display.dart';
 import '../../../../core/widgets/pickup_wait_countdown_banner.dart';
-import '../../../../core/widgets/ride_phase_status_banner.dart';
 import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 
@@ -72,6 +71,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   bool _isNotifyingComingOut = false;
   bool _isDisposed = false;
   bool _redirectedToLegacy = false;
+  bool _hasSeenBooking = false;
   bool _isBottomPanelCollapsed = false;
   int _chatUnreadCount = 0;
   bool _chatSheetOpen = false;
@@ -143,8 +143,14 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     if (_isDisposed || !mounted) return;
     if (booking == null) {
       setState(() => _booking = null);
+      if (_hasSeenBooking) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_isDisposed && mounted) _goBackToDashboard();
+        });
+      }
       return;
     }
+    _hasSeenBooking = true;
 
     final locationChanged = _markDriverLocationIfChanged(booking);
     final statusChanged =
@@ -490,6 +496,33 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     if (plate != null && plate.isNotEmpty) parts.add(plate.toUpperCase());
     if (parts.isNotEmpty) return parts.join(' • ');
     return 'Véhicule en approche';
+  }
+
+  Widget _buildDriverOrVehiclePhoto({
+    required double size,
+    required double iconSize,
+    BorderRadius? borderRadius,
+  }) {
+    final profileUrl = (_driverDetails?.profilePhotoUrl ?? '').trim();
+    final vehicleUrl = (_driverDetails?.vehiclePhotoUrl ?? '').trim();
+    final imageUrl = profileUrl.isNotEmpty
+        ? profileUrl
+        : (vehicleUrl.isNotEmpty ? vehicleUrl : '');
+    final fallbackIcon = Icon(Icons.person_rounded, size: iconSize);
+    final image = imageUrl.isNotEmpty
+        ? CachedNetworkImage(
+            imageUrl: imageUrl,
+            fit: BoxFit.cover,
+            errorWidget: (_, __, ___) => fallbackIcon,
+          )
+        : fallbackIcon;
+    if (borderRadius != null) {
+      return ClipRRect(
+        borderRadius: borderRadius,
+        child: SizedBox(width: size, height: size, child: image),
+      );
+    }
+    return SizedBox(width: size, height: size, child: image);
   }
 
   String _statusLabel() {
@@ -961,14 +994,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                           compact: true,
                         ),
                         const SizedBox(height: 12),
-                        RidePhaseStatusBanner(
-                          rideStatus:
-                              booking.rideStatus ?? 'driver_approaching',
-                          forDriver: false,
-                          etaMinutes: _effectiveEtaMinutes,
-                          compact: true,
-                        ),
-                        const SizedBox(height: 12),
                         Row(
                           children: [
                             Expanded(
@@ -1046,22 +1071,11 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                                 color: AppTheme.primaryOrange.withValues(
                                   alpha: 0.15,
                                 ),
-                                child:
-                                    (_driverDetails?.profilePhotoUrl ?? '')
-                                        .isNotEmpty
-                                    ? CachedNetworkImage(
-                                        imageUrl:
-                                            _driverDetails!.profilePhotoUrl!,
-                                        fit: BoxFit.cover,
-                                        errorWidget: (_, __, ___) => const Icon(
-                                          Icons.person_rounded,
-                                          size: 32,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.person_rounded,
-                                        size: 32,
-                                      ),
+                                child: _buildDriverOrVehiclePhoto(
+                                  size: 64,
+                                  iconSize: 32,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -1276,12 +1290,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                           compact: true,
                         ),
                         const SizedBox(height: 12),
-                        RidePhaseStatusBanner(
-                          rideStatus: 'driver_arrived',
-                          forDriver: false,
-                          compact: true,
-                        ),
-                        const SizedBox(height: 12),
                         Text(
                           'Votre chauffeur vous attend',
                           style: GoogleFonts.poppins(
@@ -1327,23 +1335,11 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                                   color: AppTheme.primaryOrange.withValues(
                                     alpha: 0.15,
                                   ),
-                                  child:
-                                      (_driverDetails?.profilePhotoUrl ?? '')
-                                          .isNotEmpty
-                                      ? CachedNetworkImage(
-                                          imageUrl:
-                                              _driverDetails!.profilePhotoUrl!,
-                                          fit: BoxFit.cover,
-                                          errorWidget: (_, __, ___) =>
-                                              const Icon(
-                                                Icons.person_rounded,
-                                                size: 30,
-                                              ),
-                                        )
-                                      : const Icon(
-                                          Icons.person_rounded,
-                                          size: 30,
-                                        ),
+                                  child: _buildDriverOrVehiclePhoto(
+                                    size: 58,
+                                    iconSize: 30,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -1428,7 +1424,6 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                           child: const Text('Partager mon trajet'),
                         ),
                         const SizedBox(height: 4),
-                        _buildAcceptanceGraceBanner(),
                         TextButton(
                           onPressed: _isCancelling ? null : _cancelCurrentRide,
                           style: TextButton.styleFrom(
@@ -1484,6 +1479,11 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   Widget build(BuildContext context) {
     final booking = _booking;
     if (booking == null) {
+      if (_hasSeenBooking) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_isDisposed && mounted) _goBackToDashboard();
+        });
+      }
       return const SkeletonPageLoading(
         message: 'Chargement du suivi chauffeur...',
       );
@@ -1733,24 +1733,11 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                                       color: AppTheme.primaryOrange.withValues(
                                         alpha: 0.14,
                                       ),
-                                      child:
-                                          (_driverDetails?.profilePhotoUrl ??
-                                                  '')
-                                              .isNotEmpty
-                                          ? CachedNetworkImage(
-                                              imageUrl: _driverDetails!
-                                                  .profilePhotoUrl!,
-                                              fit: BoxFit.cover,
-                                              errorWidget: (_, __, ___) =>
-                                                  const Icon(
-                                                    Icons.person_rounded,
-                                                    size: 30,
-                                                  ),
-                                            )
-                                          : const Icon(
-                                              Icons.person_rounded,
-                                              size: 30,
-                                            ),
+                                      child: _buildDriverOrVehiclePhoto(
+                                        size: 62,
+                                        iconSize: 30,
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: 12),

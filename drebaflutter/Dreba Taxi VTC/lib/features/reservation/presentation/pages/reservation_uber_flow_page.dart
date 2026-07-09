@@ -3109,6 +3109,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     int? etaMinutes,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final normalizedServiceType = serviceType.toLowerCase();
+    final vehicleScale = normalizedServiceType == 'simple' ? 1.16 : 1.10;
     final passiveBorderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
     final passiveTextColor = isDark
         ? AppTheme.darkTextSecondary
@@ -3150,13 +3152,16 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         child: Column(
           children: [
             SizedBox(
-              width: 48,
-              height: 48,
-              child: DrebaVehicleImage(
-                serviceType: serviceType,
-                width: 48,
-                height: 48,
-                fallbackColor: accentColor,
+              width: 54,
+              height: 54,
+              child: Transform.scale(
+                scale: vehicleScale,
+                child: DrebaVehicleImage(
+                  serviceType: serviceType,
+                  width: 54,
+                  height: 54,
+                  fallbackColor: accentColor,
+                ),
               ),
             ),
             const SizedBox(height: 7),

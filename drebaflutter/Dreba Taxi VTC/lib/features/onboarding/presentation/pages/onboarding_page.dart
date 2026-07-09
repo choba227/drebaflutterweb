@@ -475,18 +475,21 @@ class _CategoryCard extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 82,
-            height: 50,
+            width: 88,
+            height: 56,
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(10),
             ),
             alignment: Alignment.center,
-            child: DrebaVehicleImage(
-              serviceType: serviceType,
-              width: 74,
-              height: 44,
-              fallbackColor: color,
+            child: Transform.scale(
+              scale: serviceType == 'simple' ? 1.16 : 1.10,
+              child: DrebaVehicleImage(
+                serviceType: serviceType,
+                width: 78,
+                height: 46,
+                fallbackColor: color,
+              ),
             ),
           ),
           const SizedBox(width: 14),

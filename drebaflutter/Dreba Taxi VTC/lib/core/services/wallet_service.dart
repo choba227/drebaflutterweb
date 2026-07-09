@@ -405,6 +405,7 @@ class WalletService {
   static Future<void> prepareDriverWalletSession({
     String? driverId,
     String? phoneE164,
+    bool forceConsolidation = false,
   }) async {
     final canonical = canonicalDriverWalletId(
       driverId: driverId,
@@ -421,7 +422,10 @@ class WalletService {
     if (lookupIds.length <= 1) return;
 
     final consolidationKey = lookupIds.join('|');
-    if (_driverWalletConsolidationAttempted.contains(consolidationKey)) return;
+    if (!forceConsolidation &&
+        _driverWalletConsolidationAttempted.contains(consolidationKey)) {
+      return;
+    }
     _driverWalletConsolidationAttempted.add(consolidationKey);
 
     try {
@@ -900,6 +904,102 @@ class WalletService {
       balance: balance,
       withdrawableEarnings: withdrawable,
     );
+  }
+
+  /// Retrait session-aware : consolide UID+téléphone avant de débiter.
+  static Future<bool> withdrawDriverEligibleEarningsForSession({
+    required String driverId,
+    required double amount,
+    String? phoneE164,
+    String? description,
+    String? withdrawalMethod,
+  }) async {
+    if (driverId.trim().isEmpty || amount <= 0) return false;
+    try {
+      final canonical = canonicalDriverWalletId(
+        driverId: driverId,
+        phoneE164: phoneE164,
+      );
+      if (canonical == null || canonical.isEmpty) return false;
+      final lookupIds = driverWalletLookupIds(
+        driverId: driverId,
+        phoneE164: phoneE164,
+      );
+
+      await prepareDriverWalletSession(
+        driverId: canonical,
+        phoneE164: phoneE164,
+        forceConsolidation: true,
+      );
+      await repairWithdrawableEarningsIfUndershot(
+        canonical,
+        force: true,
+        lookupIds: lookupIds,
+      );
+
+      final ref = FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(canonical);
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data() ?? {};
+        final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
+        final withdrawableEarnings =
+            (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+        if (amount > withdrawableEarnings || amount > balance) {
+          throw StateError('INSUFFICIENT_CREDIT');
+        }
+        final newBalance = balance - amount;
+        final newWithdrawable = withdrawableEarnings - amount;
+
+        tx.set(ref, {
+          'driverId': canonical,
+          'balance': newBalance,
+          'withdrawableEarnings': newWithdrawable,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
+        final withdrawalRef = FirebaseFirestore.instance
+            .collection('driverWithdrawals')
+            .doc();
+        tx.set(withdrawalRef, {
+          'driverId': canonical,
+          'amount': amount,
+          'eligibleEarningsDeducted': amount,
+          'rechargeCreditDeducted': 0.0,
+          'type': 'earnings_credit_only',
+          'withdrawalScope': 'wallet_earnings_only',
+          'description': description ?? 'Retrait gains éligibles',
+          'withdrawalMethod': withdrawalMethod,
+          'status': 'pending',
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+
+        final transactionRef = FirebaseFirestore.instance
+            .collection('transactions')
+            .doc();
+        tx.set(transactionRef, {
+          'driverId': canonical,
+          'type': 'withdrawal',
+          'amount': amount,
+          'status': 'pending',
+          'paymentMethod': withdrawalMethod ?? 'manual',
+          'description': description ?? 'Retrait gains éligibles',
+          'withdrawalMethod': withdrawalMethod,
+          'withdrawalScope': 'wallet_earnings_only',
+          'balanceBefore': balance,
+          'balanceAfter': newBalance,
+          'withdrawableBefore': withdrawableEarnings,
+          'withdrawableAfter': newWithdrawable,
+          'createdAt': FieldValue.serverTimestamp(),
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+      });
+      return true;
+    } catch (e) {
+      debugPrint('WalletService withdrawDriverEligibleEarningsForSession: $e');
+      return false;
+    }
   }
 
   static Stream<DriverWalletFunds> watchDriverWalletFunds(String driverId) {

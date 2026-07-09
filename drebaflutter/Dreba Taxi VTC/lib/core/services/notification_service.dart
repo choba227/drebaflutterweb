@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -9,6 +10,7 @@ import '../config/firebase_initializer.dart';
 import '../models/booking_model.dart';
 import '../theme/app_theme.dart';
 import 'firestore_service.dart';
+import 'app_analytics_service.dart';
 import 'session_service.dart';
 import 'sound_service.dart';
 import '../utils/booking_navigation_helper.dart';
@@ -58,15 +60,15 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       'Notifications Taxi DREBA – courses, réservations, portefeuille';
   const AndroidNotificationChannel backgroundChannel =
       AndroidNotificationChannel(
-    channelId,
-    channelName,
-    description: channelDescription,
-    importance: Importance.max,
-    playSound: true,
-    enableVibration: true,
-    showBadge: true,
-    sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
-  );
+        channelId,
+        channelName,
+        description: channelDescription,
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        showBadge: true,
+        sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
+      );
 
   final localNotifications = FlutterLocalNotificationsPlugin();
 
@@ -77,9 +79,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     );
     await localNotifications.initialize(settings: initSettings);
 
-    final androidPlatform =
-        localNotifications.resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+    final androidPlatform = localNotifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     await androidPlatform?.createNotificationChannel(backgroundChannel);
 
     final type = message.data['type']?.toString() ?? 'notification';
@@ -91,7 +94,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final payload = bookingId.isNotEmpty ? '$type:$bookingId' : null;
 
     await localNotifications.show(
-      id: message.messageId?.hashCode ??
+      id:
+          message.messageId?.hashCode ??
           (DateTime.now().millisecondsSinceEpoch % 100000),
       title: (titleFromData != null && titleFromData.isNotEmpty)
           ? titleFromData
@@ -115,7 +119,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
           playSound: true,
           enableVibration: true,
           vibrationPattern: _vibrationPattern(urgent: urgent),
-          sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
+          sound: RawResourceAndroidNotificationSound(
+            _kAndroidNotificationSound,
+          ),
         ),
         iOS: const DarwinNotificationDetails(
           presentAlert: true,
@@ -178,15 +184,15 @@ class NotificationService {
       'Notifications Taxi DREBA – courses, réservations, portefeuille';
   static const AndroidNotificationChannel _androidChannel =
       AndroidNotificationChannel(
-    _channelId,
-    _channelName,
-    description: _channelDescription,
-    importance: Importance.max,
-    playSound: true,
-    sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
-    enableVibration: true,
-    showBadge: true,
-  );
+        _channelId,
+        _channelName,
+        description: _channelDescription,
+        importance: Importance.max,
+        playSound: true,
+        sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
+        enableVibration: true,
+        showBadge: true,
+      );
 
   static final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -200,6 +206,25 @@ class NotificationService {
   static String? _lastDriverId;
   static String? _lastClientPhoneE164;
   static String? _lastClientId;
+  static DateTime? _lastNavigationAt;
+  static String? _lastNavigationFingerprint;
+
+  static bool _shouldSkipDuplicateNavigation({
+    required String fingerprint,
+    Duration window = const Duration(milliseconds: 1200),
+  }) {
+    final now = DateTime.now();
+    final lastAt = _lastNavigationAt;
+    final lastFingerprint = _lastNavigationFingerprint;
+    if (lastAt != null &&
+        lastFingerprint == fingerprint &&
+        now.difference(lastAt) <= window) {
+      return true;
+    }
+    _lastNavigationAt = now;
+    _lastNavigationFingerprint = fingerprint;
+    return false;
+  }
 
   static Future<void> initialize({bool requestPermission = true}) async {
     // Skip on web - notifications not fully supported
@@ -218,7 +243,8 @@ class NotificationService {
     try {
       if (!_backgroundHandlerRegistered) {
         FirebaseMessaging.onBackgroundMessage(
-            firebaseMessagingBackgroundHandler);
+          firebaseMessagingBackgroundHandler,
+        );
         _backgroundHandlerRegistered = true;
       }
 
@@ -239,9 +265,10 @@ class NotificationService {
       );
 
       if (!_androidChannelCreated) {
-        final androidPlatform =
-            _localNotifications.resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin>();
+        final androidPlatform = _localNotifications
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
         await androidPlatform?.createNotificationChannel(_androidChannel);
         await androidPlatform?.requestNotificationsPermission();
         _androidChannelCreated = true;
@@ -284,12 +311,13 @@ class NotificationService {
       );
       final authorized =
           settings.authorizationStatus == AuthorizationStatus.authorized ||
-              settings.authorizationStatus == AuthorizationStatus.provisional;
+          settings.authorizationStatus == AuthorizationStatus.provisional;
       if (!authorized) return false;
 
-      final androidPlatform =
-          _localNotifications.resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
+      final androidPlatform = _localNotifications
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       await androidPlatform?.requestNotificationsPermission();
 
       // Get FCM token (ne pas logger le token en production - données sensibles)
@@ -331,7 +359,139 @@ class NotificationService {
     final parts = response.payload!.split(':');
     final type = parts.length > 1 ? parts[0] : 'new_booking';
     final bookingId = parts.length > 1 ? parts[1] : parts[0];
-    _navigateFromPayload(type, bookingId);
+    _navigateFromPayload(type, bookingId, source: 'local_notification_tap');
+  }
+
+  /// Point d'entrée commun pour clics in-app (cloche) et push.
+  static Future<void> handleInAppNotificationTap({
+    String? type,
+    String? bookingId,
+    String? screen,
+    String source = 'in_app_bell',
+  }) async {
+    final resolvedType = (type ?? '').trim().isEmpty
+        ? 'booking_update'
+        : type!.trim();
+    final resolvedBookingId = (bookingId ?? '').trim();
+    await _navigateFromPayload(
+      resolvedType,
+      resolvedBookingId,
+      screen: screen,
+      source: source,
+    );
+  }
+
+  static Future<void> _safeLogEvent({
+    required String name,
+    Map<String, Object>? parameters,
+  }) async {
+    try {
+      await AppAnalyticsService.logEvent(name: name, parameters: parameters);
+    } catch (_) {}
+  }
+
+  static void _goTracked({
+    required String route,
+    required String type,
+    required String source,
+    required bool isFallback,
+    String? bookingId,
+    String? screen,
+  }) {
+    AppRouter.router.go(route);
+    unawaited(
+      _safeLogEvent(
+        name: isFallback
+            ? 'notification_route_fallback'
+            : 'notification_route_success',
+        parameters: {
+          'type': type,
+          'route': route,
+          'source': source,
+          if (bookingId != null && bookingId.isNotEmpty)
+            'booking_id': bookingId,
+          if (screen != null && screen.isNotEmpty) 'screen': screen,
+        },
+      ),
+    );
+  }
+
+  static String _defaultRouteForNotificationType({
+    required String type,
+    required bool isDriver,
+    required bool isClient,
+  }) {
+    final t = type.trim().toLowerCase();
+    if (isClient) {
+      switch (t) {
+        case 'recharge_status':
+        case 'wallet_update':
+        case 'payment_update':
+          return '/client-dashboard?tab=2';
+        case 'bookings':
+        case 'history':
+          return '/client-dashboard?tab=3';
+        default:
+          return '/client-dashboard?tab=0';
+      }
+    }
+    if (isDriver) {
+      switch (t) {
+        case 'withdrawal_status':
+        case 'finance_update':
+          return '/driver-dashboard?tab=3';
+        case 'history':
+          return '/driver-dashboard?tab=2';
+        default:
+          return '/driver-dashboard?tab=1';
+      }
+    }
+    return '/welcome';
+  }
+
+  static String? _routeFromScreenHint({
+    required String screen,
+    required bool isDriver,
+    required bool isClient,
+    required String bookingId,
+  }) {
+    final s = screen.trim().toLowerCase();
+    if (s.isEmpty) return null;
+    if (isDriver) {
+      switch (s) {
+        case 'driver_requests':
+        case 'driver_rides':
+        case 'requests':
+          return '/driver-dashboard?tab=1';
+        case 'driver_history':
+        case 'history':
+          return '/driver-dashboard?tab=3';
+        case 'driver_active_ride':
+        case 'driver_trip':
+        case 'active_ride':
+          return bookingId.isNotEmpty ? '/driver-active-ride/$bookingId' : null;
+      }
+    }
+    if (isClient) {
+      switch (s) {
+        case 'client_matching':
+        case 'matching':
+          return bookingId.isNotEmpty ? '/driver-selection/$bookingId' : null;
+        case 'client_waiting':
+        case 'waiting_driver':
+          return bookingId.isNotEmpty
+              ? '${BookingNavigationHelper.waitingDriverPrefix}/$bookingId'
+              : null;
+        case 'client_bookings':
+        case 'bookings':
+        case 'history':
+          return '/client-dashboard?tab=3';
+        case 'client_home':
+        case 'home':
+          return '/client-dashboard?tab=0';
+      }
+    }
+    return null;
   }
 
   static void _handleMessageOpenedApp(RemoteMessage message) {
@@ -342,20 +502,27 @@ class NotificationService {
     final type = (message.data['type'] as String?)?.trim().isNotEmpty == true
         ? (message.data['type'] as String).trim()
         : 'new_booking';
-    final bookingId = (message.data['bookingId'] ??
-            message.data['booking_id'] ??
-            message.data['booking'] ??
-            message.data['id'] ??
-            '')
-        .toString()
-        .trim();
-    final screen = (message.data['screen'] ??
-            message.data['target'] ??
-            message.data['route'] ??
-            '')
-        .toString()
-        .trim();
-    _navigateFromPayload(type, bookingId, screen: screen);
+    final bookingId =
+        (message.data['bookingId'] ??
+                message.data['booking_id'] ??
+                message.data['booking'] ??
+                message.data['id'] ??
+                '')
+            .toString()
+            .trim();
+    final screen =
+        (message.data['screen'] ??
+                message.data['target'] ??
+                message.data['route'] ??
+                '')
+            .toString()
+            .trim();
+    _navigateFromPayload(
+      type,
+      bookingId,
+      screen: screen,
+      source: 'push_opened_app',
+    );
   }
 
   /// Types de notification supportés (backend peut envoyer) :
@@ -368,24 +535,67 @@ class NotificationService {
     String type,
     String bookingId, {
     String? screen,
+    String source = 'unknown',
   }) async {
     try {
-      if (bookingId.isNotEmpty) {
-        final driverId = await SessionService.getDriverId();
-        final clientPhone = await SessionService.getClientPhoneE164();
-        final isDriver = driverId != null && driverId.isNotEmpty;
-        final isClient = clientPhone != null && clientPhone.isNotEmpty;
-        final s = (screen ?? '').trim().toLowerCase();
+      unawaited(
+        _safeLogEvent(
+          name: 'notification_opened',
+          parameters: {
+            'type': type,
+            'source': source,
+            if (bookingId.isNotEmpty) 'booking_id': bookingId,
+            if (screen != null && screen.trim().isNotEmpty)
+              'screen': screen.trim(),
+          },
+        ),
+      );
+      final driverId = await SessionService.getDriverId();
+      final clientPhone = await SessionService.getClientPhoneE164();
+      final isDriver = driverId != null && driverId.isNotEmpty;
+      final isClient = clientPhone != null && clientPhone.isNotEmpty;
+      final s = (screen ?? '').trim().toLowerCase();
+      final fingerprint = '$source|$type|$bookingId|$s';
+      if (_shouldSkipDuplicateNavigation(fingerprint: fingerprint)) {
+        unawaited(
+          _safeLogEvent(
+            name: 'notification_route_duplicate_skipped',
+            parameters: {
+              'type': type,
+              'source': source,
+              if (bookingId.isNotEmpty) 'booking_id': bookingId,
+              if (s.isNotEmpty) 'screen': s,
+            },
+          ),
+        );
+        return;
+      }
 
+      if (bookingId.isNotEmpty) {
         if (type == 'ride_chat' && bookingId.isNotEmpty) {
           if (isDriver) {
-            AppRouter.router.go('/driver-active-ride/$bookingId');
+            _goTracked(
+              route: '/driver-active-ride/$bookingId',
+              type: type,
+              source: source,
+              isFallback: false,
+              bookingId: bookingId,
+              screen: screen,
+            );
             return;
           }
           if (isClient) {
-            final route =
-                await BookingNavigationHelper.clientRouteForBookingId(bookingId);
-            AppRouter.router.go(route);
+            final route = await BookingNavigationHelper.clientRouteForBookingId(
+              bookingId,
+            );
+            _goTracked(
+              route: route,
+              type: type,
+              source: source,
+              isFallback: false,
+              bookingId: bookingId,
+              screen: screen,
+            );
             return;
           }
         }
@@ -398,16 +608,37 @@ class NotificationService {
               case 'driver_requests':
               case 'driver_rides':
               case 'requests':
-                AppRouter.router.go('/driver-dashboard?tab=1');
+                _goTracked(
+                  route: '/driver-dashboard?tab=1',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
                 return;
               case 'driver_active_ride':
               case 'driver_trip':
               case 'active_ride':
-                AppRouter.router.go('/driver-active-ride/$bookingId');
+                _goTracked(
+                  route: '/driver-active-ride/$bookingId',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
                 return;
               case 'driver_history':
               case 'history':
-                AppRouter.router.go('/driver-dashboard?tab=3');
+                _goTracked(
+                  route: '/driver-dashboard?tab=3',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
                 return;
             }
           }
@@ -415,25 +646,54 @@ class NotificationService {
             switch (s) {
               case 'client_matching':
               case 'matching':
-                AppRouter.router.go('/driver-selection/$bookingId');
+                _goTracked(
+                  route: '/driver-selection/$bookingId',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
                 return;
               case 'client_waiting':
               case 'waiting_driver':
-                AppRouter.router.go(
-                    '${BookingNavigationHelper.waitingDriverPrefix}/$bookingId');
+                _goTracked(
+                  route:
+                      '${BookingNavigationHelper.waitingDriverPrefix}/$bookingId',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
                 return;
               case 'client_active_ride':
               case 'client_trip':
               case 'active_ride':
                 final clientRoute =
                     await BookingNavigationHelper.clientRouteForBookingId(
-                        bookingId);
-                AppRouter.router.go(clientRoute);
+                      bookingId,
+                    );
+                _goTracked(
+                  route: clientRoute,
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
                 return;
               case 'client_bookings':
               case 'bookings':
               case 'history':
-                AppRouter.router.go('/client-dashboard?tab=3');
+                _goTracked(
+                  route: '/client-dashboard?tab=3',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
                 return;
             }
           }
@@ -455,18 +715,46 @@ class NotificationService {
           // - Si la course est acceptée/en cours et assignée au chauffeur, on ouvre la course active.
           // - Sinon fallback dashboard.
           if (status == 'pending' || type == 'new_booking') {
-            AppRouter.router.go('/driver-dashboard?tab=1');
+            _goTracked(
+              route: '/driver-dashboard?tab=1',
+              type: type,
+              source: source,
+              isFallback: false,
+              bookingId: bookingId,
+              screen: screen,
+            );
           } else if ((status == 'accepted' ||
                   status == 'in_progress' ||
                   status == 'arrived' ||
                   status == 'en_route' ||
                   status == 'departed') &&
               (bookingDriverId.isEmpty || bookingDriverId == driverId)) {
-            AppRouter.router.go('/driver-active-ride/$bookingId');
+            _goTracked(
+              route: '/driver-active-ride/$bookingId',
+              type: type,
+              source: source,
+              isFallback: false,
+              bookingId: bookingId,
+              screen: screen,
+            );
           } else if (status == 'completed' || status == 'cancelled') {
-            AppRouter.router.go('/driver-dashboard?tab=3'); // Historique
+            _goTracked(
+              route: '/driver-dashboard?tab=3',
+              type: type,
+              source: source,
+              isFallback: false,
+              bookingId: bookingId,
+              screen: screen,
+            );
           } else {
-            AppRouter.router.go('/driver-dashboard?tab=1');
+            _goTracked(
+              route: '/driver-dashboard?tab=1',
+              type: type,
+              source: source,
+              isFallback: true,
+              bookingId: bookingId,
+              screen: screen,
+            );
           }
           return;
         }
@@ -481,39 +769,123 @@ class NotificationService {
 
           final status = (booking?.status ?? '').trim();
           if (status == 'pending') {
-            AppRouter.router.go('/driver-selection/$bookingId');
+            _goTracked(
+              route: '/driver-selection/$bookingId',
+              type: type,
+              source: source,
+              isFallback: false,
+              bookingId: bookingId,
+              screen: screen,
+            );
           } else if (status == 'accepted' || status == 'in_progress') {
-            final route =
-                await BookingNavigationHelper.clientRouteForBookingId(bookingId);
-            AppRouter.router.go(route);
+            final route = await BookingNavigationHelper.clientRouteForBookingId(
+              bookingId,
+            );
+            _goTracked(
+              route: route,
+              type: type,
+              source: source,
+              isFallback: false,
+              bookingId: bookingId,
+              screen: screen,
+            );
           } else if (status == 'completed' || status == 'cancelled') {
             // Retour vers l'historique/réservations du client.
-            AppRouter.router.go('/client-dashboard?tab=3');
+            _goTracked(
+              route: '/client-dashboard?tab=3',
+              type: type,
+              source: source,
+              isFallback: false,
+              bookingId: bookingId,
+              screen: screen,
+            );
           } else {
             // Fallback si statut inconnu : on suit le "type" de notification.
             if (type == 'booking_update') {
               final route =
                   await BookingNavigationHelper.clientRouteForBookingId(
-                      bookingId);
-              AppRouter.router.go(route);
+                    bookingId,
+                  );
+              _goTracked(
+                route: route,
+                type: type,
+                source: source,
+                isFallback: true,
+                bookingId: bookingId,
+                screen: screen,
+              );
             } else {
-              AppRouter.router.go('/driver-selection/$bookingId');
+              _goTracked(
+                route: _defaultRouteForNotificationType(
+                  type: type,
+                  isDriver: isDriver,
+                  isClient: isClient,
+                ),
+                type: type,
+                source: source,
+                isFallback: true,
+                bookingId: bookingId,
+                screen: screen,
+              );
             }
           }
           return;
         }
 
         // Aucun session trouvée : fallback vers l'accueil.
-        AppRouter.router.go('/welcome');
+        _goTracked(
+          route: '/welcome',
+          type: type,
+          source: source,
+          isFallback: true,
+          bookingId: bookingId,
+          screen: screen,
+        );
         return;
       }
-      if (type == 'booking_update') {
-        AppRouter.router.go('/client-dashboard?tab=0');
-      } else {
-        AppRouter.router.go('/driver-dashboard?tab=1');
+      if (s.isNotEmpty) {
+        final hintedRoute = _routeFromScreenHint(
+          screen: s,
+          isDriver: isDriver,
+          isClient: isClient,
+          bookingId: bookingId,
+        );
+        if (hintedRoute != null && hintedRoute.isNotEmpty) {
+          _goTracked(
+            route: hintedRoute,
+            type: type,
+            source: source,
+            isFallback: false,
+            bookingId: bookingId,
+            screen: s,
+          );
+          return;
+        }
       }
+      _goTracked(
+        route: _defaultRouteForNotificationType(
+          type: type,
+          isDriver: isDriver,
+          isClient: isClient,
+        ),
+        type: type,
+        source: source,
+        isFallback: true,
+        bookingId: bookingId,
+        screen: screen,
+      );
     } catch (e) {
       debugPrint('NotificationService navigate error: $e');
+      unawaited(
+        _safeLogEvent(
+          name: 'notification_route_error',
+          parameters: {
+            'type': type,
+            'source': source,
+            if (bookingId.isNotEmpty) 'booking_id': bookingId,
+          },
+        ),
+      );
     }
   }
 
@@ -523,10 +895,12 @@ class NotificationService {
     final urgent = _isUrgentNotificationType(type, urgency: urgency);
     final bookingId = message.data['bookingId'] as String? ?? '';
     final payload = bookingId.isNotEmpty ? '$type:$bookingId' : null;
-    final title = message.notification?.title?.trim() ??
+    final title =
+        message.notification?.title?.trim() ??
         (message.data['title'] as String?)?.trim() ??
         'Taxi DREBA';
-    final body = message.notification?.body?.trim() ??
+    final body =
+        message.notification?.body?.trim() ??
         (message.data['body'] as String?)?.trim() ??
         'Nouvelle notification';
     final id = message.messageId?.hashCode ?? message.hashCode;

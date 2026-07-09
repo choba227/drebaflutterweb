@@ -40,8 +40,10 @@ class GrowthCampaignService {
         }
 
         final deliveredKey = 'campaignDelivered_${doc.id}';
-        final clientDoc =
-            await _firestore.collection('clients').doc(clientId).get();
+        final clientDoc = await _firestore
+            .collection('clients')
+            .doc(clientId)
+            .get();
         final delivered = clientDoc.data()?[deliveredKey];
         if (delivered != null) continue;
 
@@ -56,9 +58,12 @@ class GrowthCampaignService {
 
         await _firestoreService.addClientNotification(
           clientPhoneE164: phoneKey,
+          clientId: clientId,
           title: title,
           message: body,
           type: 'promo',
+          screen: 'client_bookings',
+          notificationUid: 'promo:${doc.id}',
         );
         await _firestore.collection('clients').doc(clientId).set({
           deliveredKey: FieldValue.serverTimestamp(),

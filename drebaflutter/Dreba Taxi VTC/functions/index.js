@@ -63,6 +63,33 @@ function stringifyFcmData(extraData = {}) {
   return out;
 }
 
+function notificationUidForType(type, { bookingId = '', entityId = '' } = {}) {
+  const normalizedType = String(type || 'notification').trim().toLowerCase();
+  const bId = String(bookingId || '').trim();
+  const eId = String(entityId || '').trim();
+  if (normalizedType === 'ride_chat') return '';
+  if (bId) return `${normalizedType}:${bId}`;
+  if (eId) return `${normalizedType}:${eId}`;
+  return '';
+}
+
+async function writeInboxNotification({
+  db,
+  collectionName,
+  recipientId,
+  item,
+}) {
+  const recipient = String(recipientId || '').trim();
+  if (!recipient) return;
+  const colRef = db.collection(collectionName).doc(recipient).collection('items');
+  const uid = String(item.notificationUid || '').trim();
+  if (uid) {
+    await colRef.doc(uid).set(item, { merge: true });
+    return;
+  }
+  await colRef.add(item);
+}
+
 /**
  * Payload push style grandes apps VTC : son custom, vibration, heads-up, TTL course.
  */
@@ -75,6 +102,7 @@ function buildVtcPushMessage({
   screen = '',
   urgency,
   role = '',
+  notificationUid = '',
   extraData = {},
 }) {
   const normalizedType = String(type || 'notification');
@@ -86,6 +114,7 @@ function buildVtcPushMessage({
   const data = stringifyFcmData({
     type: normalizedType,
     bookingId,
+    notificationUid,
     screen: resolvedScreen,
     title,
     body,
@@ -470,6 +499,7 @@ exports.notifyDriversOnNewBooking = functions.firestore
 
       const title = 'Nouvelle demande';
       const body = `${pickupAddress} • ${Math.round(distance * 10) / 10} km`;
+      const notificationUid = notificationUidForType('new_booking', { bookingId });
 
       messages.push(buildVtcPushMessage({
         token: fcmToken,
@@ -480,6 +510,7 @@ exports.notifyDriversOnNewBooking = functions.firestore
         screen: 'driver_requests',
         urgency: 'critical',
         role: 'driver',
+        notificationUid,
         extraData: {
           distanceKm: String(Math.round(distance * 10) / 10),
         },
@@ -491,6 +522,9 @@ exports.notifyDriversOnNewBooking = functions.firestore
         message: body,
         bookingId,
         type: 'new_booking',
+        urgency: 'critical',
+        screen: 'driver_requests',
+        notificationUid,
       });
     }
 
@@ -504,19 +538,24 @@ exports.notifyDriversOnNewBooking = functions.firestore
 
       for (const n of notificationsToWrite) {
         try {
-          await db.collection('driverNotifications')
-            .doc(n.driverId)
-            .collection('items')
-            .add({
+          await writeInboxNotification({
+            db,
+            collectionName: 'driverNotifications',
+            recipientId: n.driverId,
+            item: {
               title: n.title,
               message: n.message,
               bookingId: n.bookingId,
               type: n.type,
+              urgency: n.urgency || fcmUrgencyForType(n.type),
+              screen: n.screen || fcmScreenForType(n.type, 'driver'),
+              notificationUid: n.notificationUid || '',
               isRead: false,
               pushDelivered: true,
               pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
               createdAt: admin.firestore.FieldValue.serverTimestamp(),
-            });
+            },
+          });
         } catch (err) {
           console.error('Write notification error:', err);
         }
@@ -552,15 +591,22 @@ async function sendClientBookingNotification(
     return;
   }
 
+  const resolvedType = type || 'booking_update';
+  const notificationUid = notificationUidForType(resolvedType, { bookingId });
+  const resolvedScreen = screen || fcmScreenForType(resolvedType, 'client');
+  const resolvedUrgency = fcmUrgencyForType(resolvedType);
+
   try {
     await sendVtcPush({
       token,
       title,
       body,
-      type: type || 'booking_update',
+      type: resolvedType,
       bookingId,
-      screen: screen || '',
+      screen: resolvedScreen,
+      urgency: resolvedUrgency,
       role: 'client',
+      notificationUid,
       extraData: {
         status: String(after.status || ''),
         rideStatus: String(after.rideStatus || ''),
@@ -572,22 +618,26 @@ async function sendClientBookingNotification(
   }
 
   try {
-    await db.collection('clientNotifications')
-      .doc(normalizedPhone)
-      .collection('items')
-      .add({
+    await writeInboxNotification({
+      db,
+      collectionName: 'clientNotifications',
+      recipientId: normalizedPhone,
+      item: {
         title,
         message: body,
         bookingId,
-        type: type || 'booking_update',
+        type: resolvedType,
+        urgency: resolvedUrgency,
+        ...(resolvedScreen ? { screen: resolvedScreen } : {}),
+        ...(notificationUid ? { notificationUid } : {}),
         status: after.status || '',
         rideStatus: after.rideStatus || '',
-        ...(screen ? { screen } : {}),
         isRead: false,
         pushDelivered: true,
         pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+      },
+    });
   } catch (err) {
     console.error('Write client notification error:', err);
   }
@@ -763,6 +813,9 @@ exports.notifyClientOnNotificationCreate = functions.firestore
     const type = String(data.type || 'booking_update');
     const bookingId = data.bookingId ? String(data.bookingId) : '';
     const screen = fcmScreenForType(type, 'client') || (data.screen ? String(data.screen) : '');
+    const urgency = String(data.urgency || fcmUrgencyForType(type));
+    const notificationUid =
+      String(data.notificationUid || notificationUidForType(type, { bookingId }) || '');
 
     try {
       await sendVtcPush({
@@ -772,6 +825,8 @@ exports.notifyClientOnNotificationCreate = functions.firestore
         type,
         bookingId,
         screen,
+        urgency,
+        notificationUid,
         role: 'client',
         extraData: {
           notificationId: context.params.itemId,
@@ -813,6 +868,12 @@ exports.notifyDriverOnNotificationCreate = functions.firestore
     const type = String(data.type || 'new_booking');
     const bookingId = data.bookingId ? String(data.bookingId) : '';
     const screen = fcmScreenForType(type, 'driver') || (data.screen ? String(data.screen) : '');
+    const urgency = String(
+      data.urgency ||
+      (type === 'new_booking' ? 'critical' : fcmUrgencyForType(type)),
+    );
+    const notificationUid =
+      String(data.notificationUid || notificationUidForType(type, { bookingId }) || '');
 
     try {
       await sendVtcPush({
@@ -823,7 +884,8 @@ exports.notifyDriverOnNotificationCreate = functions.firestore
         bookingId,
         screen,
         role: 'driver',
-        urgency: type === 'new_booking' ? 'critical' : undefined,
+        urgency,
+        notificationUid,
         extraData: {
           notificationId: context.params.itemId,
         },
@@ -883,6 +945,9 @@ exports.notifyClientOnRechargeUpdate = functions.firestore
 
     let title = '';
     let body = '';
+    const type = newStatus === 'approved' ? 'recharge_approved' : 'recharge_rejected';
+    const notificationUid = notificationUidForType(type, { entityId: requestId });
+    const screen = 'client_bookings';
 
     if (newStatus === 'approved') {
       title = 'Recharge approuvée';
@@ -899,7 +964,10 @@ exports.notifyClientOnRechargeUpdate = functions.firestore
         token,
         title,
         body,
-        type: 'recharge_update',
+        type,
+        screen,
+        urgency: 'normal',
+        notificationUid,
         role: 'client',
         extraData: {
           requestId,
@@ -908,21 +976,26 @@ exports.notifyClientOnRechargeUpdate = functions.firestore
       });
 
       // Créer aussi une notification dans clientNotifications pour l'historique
-      await db.collection('clientNotifications')
-        .doc(phoneE164)
-        .collection('items')
-        .add({
+      await writeInboxNotification({
+        db,
+        collectionName: 'clientNotifications',
+        recipientId: phoneE164,
+        item: {
           title,
           message: body,
-          type: newStatus === 'approved' ? 'recharge_approved' : 'recharge_rejected',
+          type,
           requestId,
+          screen,
+          urgency: 'normal',
+          notificationUid,
           amount,
           method,
           isRead: false,
           pushDelivered: true,
           pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
+        },
+      });
 
       console.log(`Sent client recharge notification for ${requestId} status ${newStatus}`);
     } catch (err) {
@@ -966,6 +1039,9 @@ exports.notifyDriverOnRechargeUpdate = functions.firestore
 
     let title = '';
     let body = '';
+    const type = newStatus === 'approved' ? 'recharge_approved' : 'recharge_rejected';
+    const notificationUid = notificationUidForType(type, { entityId: requestId });
+    const screen = 'driver_history';
 
     if (newStatus === 'approved') {
       title = 'Recharge approuvée';
@@ -982,7 +1058,10 @@ exports.notifyDriverOnRechargeUpdate = functions.firestore
         token,
         title,
         body,
-        type: 'recharge_update',
+        type,
+        screen,
+        urgency: 'normal',
+        notificationUid,
         role: 'driver',
         extraData: {
           requestId,
@@ -991,21 +1070,26 @@ exports.notifyDriverOnRechargeUpdate = functions.firestore
       });
 
       // Créer aussi une notification dans driverNotifications pour l'historique
-      await db.collection('driverNotifications')
-        .doc(driverId)
-        .collection('items')
-        .add({
+      await writeInboxNotification({
+        db,
+        collectionName: 'driverNotifications',
+        recipientId: driverId,
+        item: {
           title,
           message: body,
-          type: newStatus === 'approved' ? 'recharge_approved' : 'recharge_rejected',
+          type,
           requestId,
+          screen,
+          urgency: 'normal',
+          notificationUid,
           amount,
           method,
           isRead: false,
           pushDelivered: true,
           pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
+        },
+      });
 
       console.log(`Sent driver recharge notification for ${requestId} status ${newStatus}`);
     } catch (err) {
@@ -1117,6 +1201,9 @@ exports.notifyDriverOnWithdrawalUpdate = functions.firestore
 
     let title = '';
     let body = '';
+    const type = 'withdrawal_update';
+    const notificationUid = notificationUidForType(type, { entityId: withdrawalId });
+    const screen = 'driver_history';
 
     switch (newStatus) {
       case 'approved':
@@ -1140,7 +1227,10 @@ exports.notifyDriverOnWithdrawalUpdate = functions.firestore
         token,
         title,
         body,
-        type: 'withdrawal_update',
+        type,
+        screen,
+        urgency: 'normal',
+        notificationUid,
         role: 'driver',
         extraData: {
           withdrawalId,
@@ -1149,21 +1239,26 @@ exports.notifyDriverOnWithdrawalUpdate = functions.firestore
       });
 
       // Créer aussi une notification dans driverNotifications pour l'historique
-      await db.collection('driverNotifications')
-        .doc(driverId)
-        .collection('items')
-        .add({
+      await writeInboxNotification({
+        db,
+        collectionName: 'driverNotifications',
+        recipientId: driverId,
+        item: {
           title,
           message: body,
-          type: 'withdrawal_update',
+          type,
           withdrawalId,
+          screen,
+          urgency: 'normal',
+          notificationUid,
           status: newStatus,
           amount,
           isRead: false,
           pushDelivered: true,
           pushDeliveredAt: admin.firestore.FieldValue.serverTimestamp(),
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
+        },
+      });
 
       console.log(`Sent driver withdrawal notification for ${withdrawalId} status ${newStatus}`);
     } catch (err) {

@@ -83,8 +83,10 @@ class MatchingService {
           if (driverLoc == null) continue;
 
           final driverLat = (driverLoc['lat'] ?? driverLoc['latitude']) as num?;
-          final driverLng = (driverLoc['lng'] ?? driverLoc['longitude'] ?? driverLoc['lon']) as num?;
-          
+          final driverLng =
+              (driverLoc['lng'] ?? driverLoc['longitude'] ?? driverLoc['lon'])
+                  as num?;
+
           if (driverLat == null || driverLng == null) continue;
 
           final distanceKm = _calculateDistance(
@@ -98,20 +100,23 @@ class MatchingService {
           final estimatedMinutes = (distanceKm * 2).round().clamp(1, 60);
 
           // Calculer les scores
-          final driverScore = await _scoringService.calculateDriverScore(driver.driverId);
-          final clientScore = clientId.isNotEmpty 
+          final driverScore = await _scoringService.calculateDriverScore(
+            driver.driverId,
+          );
+          final clientScore = clientId.isNotEmpty
               ? await _clientScoringService.calculateClientScore(clientId)
               : null;
-          
+
           // Calculer le score de compatibilité bidirectionnel
-          final compatibilityScore = await _clientScoringService.calculateBidirectionalCompatibilityScore(
-            driverId: driver.driverId,
-            clientId: clientId,
-            distanceKm: distanceKm,
-            driverRating: null, // Sera calculé dans le service
-            driverScore: driverScore,
-            clientScore: clientScore,
-          );
+          final compatibilityScore = await _clientScoringService
+              .calculateBidirectionalCompatibilityScore(
+                driverId: driver.driverId,
+                clientId: clientId,
+                distanceKm: distanceKm,
+                driverRating: null, // Sera calculé dans le service
+                driverScore: driverScore,
+                clientScore: clientScore,
+              );
 
           // Récupérer les stats pour les facteurs
           final stats = await _scoringService.getDriverStats(driver.driverId);
@@ -133,21 +138,24 @@ class MatchingService {
           final walletScore = balance >= minBal * 1.5
               ? 1.0
               : balance >= minBal
-                  ? 0.75
-                  : (balance / minBal).clamp(0.0, 0.4);
-          final matchScore = (compatibilityScore * 0.55) +
+              ? 0.75
+              : (balance / minBal).clamp(0.0, 0.4);
+          final matchScore =
+              (compatibilityScore * 0.55) +
               (driverScore * 0.25) +
               (walletScore * 0.20);
 
-          matches.add(DriverMatch(
-            driverId: driver.driverId,
-            driver: driver,
-            matchScore: matchScore,
-            compatibilityScore: compatibilityScore,
-            distanceKm: distanceKm,
-            estimatedMinutes: estimatedMinutes,
-            scoreFactors: scoreFactors,
-          ));
+          matches.add(
+            DriverMatch(
+              driverId: driver.driverId,
+              driver: driver,
+              matchScore: matchScore,
+              compatibilityScore: compatibilityScore,
+              distanceKm: distanceKm,
+              estimatedMinutes: estimatedMinutes,
+              scoreFactors: scoreFactors,
+            ),
+          );
         } catch (e) {
           debugPrint('Erreur calcul match pour ${driver.driverId}: $e');
           continue;
@@ -189,7 +197,10 @@ class MatchingService {
     } else if (distanceKm <= 10.0) {
       distanceScore = 0.8 - ((distanceKm - 5.0) / 5.0) * 0.3;
     } else {
-      distanceScore = (0.5 - ((distanceKm - 10.0) / 10.0) * 0.5).clamp(0.0, 1.0);
+      distanceScore = (0.5 - ((distanceKm - 10.0) / 10.0) * 0.5).clamp(
+        0.0,
+        1.0,
+      );
     }
     factors['distance'] = distanceScore * 100;
 
@@ -216,7 +227,7 @@ class MatchingService {
   Future<double> _getHistoryScore(String driverId, String clientId) async {
     try {
       if (clientId.isEmpty) return 0.5;
-      
+
       // Utiliser la méthode du client scoring service (qui gère l'historique bidirectionnel)
       return await _clientScoringService.getHistoryScore(driverId, clientId);
     } catch (e) {
@@ -231,12 +242,18 @@ class MatchingService {
   }
 
   /// Calcule la distance en km entre deux points (formule Haversine)
-  double _calculateDistance(double lat1, double lon1, double lat2, double lon2) {
+  double _calculateDistance(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
     const double earthRadius = 6371; // Rayon de la Terre en km
     final double dLat = _toRadians(lat2 - lat1);
     final double dLon = _toRadians(lon2 - lon1);
 
-    final double a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+    final double a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
         math.cos(_toRadians(lat1)) *
             math.cos(_toRadians(lat2)) *
             math.sin(dLon / 2) *
@@ -269,9 +286,13 @@ class MatchingService {
           await _firestoreService.addDriverNotification(
             driverId: match.driverId,
             title: 'Nouvelle demande de course',
-            message: 'Une course proche de vous est disponible. Ouvrez l\'app pour accepter.',
+            message:
+                'Une course proche de vous est disponible. Ouvrez l\'app pour accepter.',
             bookingId: bookingId,
             type: 'new_booking',
+            urgency: 'high',
+            screen: 'driver_requests',
+            notificationUid: 'new_booking:$bookingId',
           );
           notified++;
           notifiedIds.add(match.driverId);
@@ -294,4 +315,3 @@ class MatchingService {
     }
   }
 }
-

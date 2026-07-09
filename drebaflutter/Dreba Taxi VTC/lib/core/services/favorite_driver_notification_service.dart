@@ -24,8 +24,9 @@ class FavoriteDriverNotificationService {
           .get();
       if (clientsSnap.docs.isEmpty) return;
 
-      final since =
-          DateTime.now().subtract(const Duration(hours: _cooldownHours));
+      final since = DateTime.now().subtract(
+        const Duration(hours: _cooldownHours),
+      );
       for (final doc in clientsSnap.docs) {
         final clientId = doc.id;
         final data = doc.data();
@@ -38,10 +39,13 @@ class FavoriteDriverNotificationService {
 
         await _firestoreService.addClientNotification(
           clientPhoneE164: phoneE164,
+          clientId: clientId,
           title: '$driverName est en ligne',
           message:
               'Votre chauffeur favori est disponible. Réservez une course en un clic.',
           type: 'favorite_driver_online',
+          screen: 'client_bookings',
+          notificationUid: 'favorite_driver_online:$driverId:$clientId',
         );
         await doc.reference.set({
           lastKey: FieldValue.serverTimestamp(),

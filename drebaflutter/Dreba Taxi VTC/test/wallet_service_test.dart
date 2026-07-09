@@ -14,11 +14,14 @@ void main() {
       expect(WalletService.isServiceBlockedByDebt(-2000), isFalse);
     });
 
-    test('isServiceBlockedByDebt retourne true en dessous de -2000', () {
-      expect(WalletService.isServiceBlockedByDebt(-2001), isTrue);
-      expect(WalletService.isServiceBlockedByDebt(-3000), isTrue);
-      expect(WalletService.isServiceBlockedByDebt(-5000), isTrue);
-    });
+    test(
+      'isServiceBlockedByDebt reste false (legacy, remplacé par outstanding)',
+      () {
+        expect(WalletService.isServiceBlockedByDebt(-2001), isFalse);
+        expect(WalletService.isServiceBlockedByDebt(-3000), isFalse);
+        expect(WalletService.isServiceBlockedByDebt(-5000), isFalse);
+      },
+    );
 
     test('debtLimitFCFA est strictement positif', () {
       expect(WalletService.debtLimitFCFA, greaterThan(0));
@@ -49,6 +52,26 @@ void main() {
       expect(
         WalletService.canonicalClientWalletId(phoneE164: '+22790123456'),
         '90123456',
+      );
+    });
+
+    test('driverWalletLookupIds inclut UID et téléphone normalisé', () {
+      expect(
+        WalletService.driverWalletLookupIds(
+          driverId: 'driver_uid_1',
+          phoneE164: '+227 90 12 34 56',
+        ),
+        {'driver_uid_1', '90123456'},
+      );
+    });
+
+    test('canonicalDriverWalletId préfère driverId session', () {
+      expect(
+        WalletService.canonicalDriverWalletId(
+          driverId: 'driver_uid_1',
+          phoneE164: '+22790123456',
+        ),
+        'driver_uid_1',
       );
     });
   });

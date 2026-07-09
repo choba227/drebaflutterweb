@@ -135,6 +135,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   StreamSubscription<Booking?>? _bookingSubscription;
   Booking? _pendingBooking;
   Timer? _rebuildThrottleTimer;
+  Timer? _autoCollapseTopPanelTimer;
   static const Duration _rebuildThrottleDuration = Duration(milliseconds: 1500);
 
   @override
@@ -147,25 +148,31 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       if (!_isDisposed && mounted) setState(() {});
     });
     _loadClientPosition();
-    _connectivitySubscription =
-        Connectivity().onConnectivityChanged.listen((results) {
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((
+      results,
+    ) {
       if (_isDisposed || !mounted) return;
-      final offline = results.isNotEmpty &&
+      final offline =
+          results.isNotEmpty &&
           results.every((r) => r == ConnectivityResult.none);
       if (offline != _isOffline) setState(() => _isOffline = offline);
     });
     Connectivity().checkConnectivity().then((results) {
       if (_isDisposed || !mounted) return;
-      final offline = results.isNotEmpty &&
+      final offline =
+          results.isNotEmpty &&
           results.every((r) => r == ConnectivityResult.none);
       if (offline != _isOffline) setState(() => _isOffline = offline);
     });
-    _bookingSubscription =
-        _firestore.watchBooking(widget.bookingId).listen(_onBookingUpdate);
-    unawaited(SentryMonitoringService.activeRideOpened(
-      bookingId: widget.bookingId,
-      role: 'client',
-    ));
+    _bookingSubscription = _firestore
+        .watchBooking(widget.bookingId)
+        .listen(_onBookingUpdate);
+    unawaited(
+      SentryMonitoringService.activeRideOpened(
+        bookingId: widget.bookingId,
+        role: 'client',
+      ),
+    );
     _chatListener = RideChatInAppListener(
       firestore: _firestore,
       bookingId: widget.bookingId,
@@ -176,6 +183,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         setState(() => _chatUnreadCount += delta);
       },
     )..start();
+    _scheduleAutoCollapseTopPanel();
+  }
+
+  void _scheduleAutoCollapseTopPanel() {
+    _autoCollapseTopPanelTimer?.cancel();
+    _autoCollapseTopPanelTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted || _topPanelCollapsed) return;
+      setState(() => _topPanelCollapsed = true);
+    });
   }
 
   Future<void> _ensureTripRoutePolyline() async {
@@ -185,8 +201,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
     final stored = _booking?.routeCoordinates;
     if (stored != null && stored.length >= 3) {
-      final points =
-          stored.map((c) => LatLng(c[0], c[1])).toList(growable: false);
+      final points = stored
+          .map((c) => LatLng(c[0], c[1]))
+          .toList(growable: false);
       if (mounted) setState(() => _tripRoutePoints = points);
       return;
     }
@@ -226,11 +243,17 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       decoration: BoxDecoration(
         color: AppTheme.successGreen.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.successGreen.withValues(alpha: 0.28)),
+        border: Border.all(
+          color: AppTheme.successGreen.withValues(alpha: 0.28),
+        ),
       ),
       child: Row(
         children: [
-          const Icon(Icons.lock_outline, size: 18, color: AppTheme.successGreen),
+          const Icon(
+            Icons.lock_outline,
+            size: 18,
+            color: AppTheme.successGreen,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -292,7 +315,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     unawaited(_ensureTripRoutePolyline());
     final clientId = booking.clientId ?? '';
     if (clientId.isNotEmpty &&
-        (newStatus == 'arrived_destination' || booking.status == 'in_progress')) {
+        (newStatus == 'arrived_destination' ||
+            booking.status == 'in_progress')) {
       _loadOutstandingPreview(clientId);
     }
     if (prevStatus != newStatus) {
@@ -364,6 +388,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     _bookingSubscription = null;
     _rebuildThrottleTimer?.cancel();
     _rebuildThrottleTimer = null;
+    _autoCollapseTopPanelTimer?.cancel();
+    _autoCollapseTopPanelTimer = null;
     _chatListener?.dispose();
     _chatListener = null;
     _successCommentController.dispose();
@@ -484,7 +510,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     if (startLat == null ||
         startLng == null ||
         endLat == null ||
-        endLng == null) return;
+        endLng == null)
+      return;
     _lastEtaApiCallTime = DateTime.now();
     try {
       final result = await RouteService.calculateRoute(
@@ -646,10 +673,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
   Future<void> _loadOutstandingPreview(String clientId) async {
     try {
-      final total =
-          await ClientOutstandingService.getOutstandingAmount(clientId);
-      final lines =
-          await ClientOutstandingService.getPendingCharges(clientId);
+      final total = await ClientOutstandingService.getOutstandingAmount(
+        clientId,
+      );
+      final lines = await ClientOutstandingService.getPendingCharges(clientId);
       if (!_isDisposed && mounted) {
         setState(() {
           _outstandingTotal = total;
@@ -665,7 +692,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final b = _booking!;
     final rideFare = _contractRideFare();
     final distKm = b.estimatedDistance != null
-        ? (BookingEstimateHelper.distanceKmFromStored(b.estimatedDistance) ?? 0.0)
+        ? (BookingEstimateHelper.distanceKmFromStored(b.estimatedDistance) ??
+              0.0)
         : 0.0;
     return RideInvoice(
       bookingId: b.bookingId ?? widget.bookingId,
@@ -765,7 +793,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         clientId: clientId,
         contacts: [], // Contacts optionnels, peut être ajouté plus tard
       );
-      final shareCode = shareResult['shareCode'] as String? ??
+      final shareCode =
+          shareResult['shareCode'] as String? ??
           shareResult['shareId'] as String? ??
           '';
 
@@ -775,8 +804,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       final url = dest != null
           ? 'https://www.google.com/maps/dir/?api=1&destination=${dest.latitude},${dest.longitude}'
           : (pickup != null
-              ? 'https://www.google.com/maps?q=${pickup.latitude},${pickup.longitude}'
-              : 'https://www.google.com/maps?q=${position.latitude},${position.longitude}');
+                ? 'https://www.google.com/maps?q=${pickup.latitude},${pickup.longitude}'
+                : 'https://www.google.com/maps?q=${position.latitude},${position.longitude}');
       final trackDeepLink = DeepLinkService.getTrackDeepLink(
         bookingId: _booking!.bookingId ?? '',
         shareCode: shareCode,
@@ -862,18 +891,16 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              channel == 'whatsapp'
-                  ? 'Ouverture WhatsApp…'
-                  : 'Ouverture SMS…',
+              channel == 'whatsapp' ? 'Ouverture WhatsApp…' : 'Ouverture SMS…',
             ),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Erreur: $e')));
       }
     }
   }
@@ -916,8 +943,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               ),
               decoration: BoxDecoration(
                 color: Theme.of(ctx).colorScheme.surface,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
               ),
               child: SingleChildScrollView(
                 child: Column(
@@ -968,12 +996,18 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       ),
                       items: const [
                         DropdownMenuItem(
-                            value: 'Téléphone', child: Text('Téléphone')),
+                          value: 'Téléphone',
+                          child: Text('Téléphone'),
+                        ),
                         DropdownMenuItem(value: 'Sac', child: Text('Sac')),
                         DropdownMenuItem(
-                            value: 'Documents', child: Text('Documents')),
+                          value: 'Documents',
+                          child: Text('Documents'),
+                        ),
                         DropdownMenuItem(
-                            value: 'Vêtements', child: Text('Vêtements')),
+                          value: 'Vêtements',
+                          child: Text('Vêtements'),
+                        ),
                         DropdownMenuItem(value: 'Autre', child: Text('Autre')),
                       ],
                       onChanged: (value) {
@@ -990,12 +1024,18 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       ),
                       items: const [
                         DropdownMenuItem(
-                            value: 'Pick-up', child: Text('Pick-up')),
+                          value: 'Pick-up',
+                          child: Text('Pick-up'),
+                        ),
                         DropdownMenuItem(value: 'Arrêt', child: Text('Arrêt')),
                         DropdownMenuItem(
-                            value: 'Destination', child: Text('Destination')),
+                          value: 'Destination',
+                          child: Text('Destination'),
+                        ),
                         DropdownMenuItem(
-                            value: 'Véhicule', child: Text('Dans le véhicule')),
+                          value: 'Véhicule',
+                          child: Text('Dans le véhicule'),
+                        ),
                         DropdownMenuItem(value: 'Autre', child: Text('Autre')),
                       ],
                       onChanged: (value) {
@@ -1032,10 +1072,14 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       ),
                       items: const [
                         DropdownMenuItem(
-                            value: 'App', child: Text('Dans l\'app')),
+                          value: 'App',
+                          child: Text('Dans l\'app'),
+                        ),
                         DropdownMenuItem(value: 'Appel', child: Text('Appel')),
                         DropdownMenuItem(
-                            value: 'WhatsApp', child: Text('WhatsApp')),
+                          value: 'WhatsApp',
+                          child: Text('WhatsApp'),
+                        ),
                       ],
                       onChanged: (value) {
                         if (value == null) return;
@@ -1058,8 +1102,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       children: [
                         Expanded(
                           child: OutlinedButton(
-                            onPressed:
-                                isSubmitting ? null : () => Navigator.pop(ctx),
+                            onPressed: isSubmitting
+                                ? null
+                                : () => Navigator.pop(ctx),
                             child: const Text('Annuler'),
                           ),
                         ),
@@ -1071,14 +1116,16 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                 : () async {
                                     final baseDescription =
                                         descriptionController.text.trim();
-                                    final extraDetails =
-                                        detailsController.text.trim();
+                                    final extraDetails = detailsController.text
+                                        .trim();
                                     if (baseDescription.isEmpty) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
                                         const SnackBar(
                                           content: Text(
-                                              'Veuillez décrire l\'objet perdu'),
+                                            'Veuillez décrire l\'objet perdu',
+                                          ),
                                           backgroundColor: AppTheme.errorRed,
                                         ),
                                       );
@@ -1089,43 +1136,48 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                         : '$baseDescription\nDétails: $extraDetails';
                                     setModalState(() => isSubmitting = true);
                                     try {
-                                      final clientPhone = await SessionService
-                                          .getClientPhoneE164();
+                                      final clientPhone =
+                                          await SessionService.getClientPhoneE164();
                                       final clientName =
                                           await SessionService.getClientName();
                                       if (clientPhone == null) {
                                         throw Exception(
-                                            'Session client introuvable');
+                                          'Session client introuvable',
+                                        );
                                       }
                                       final rideName =
                                           RideLabelHelper.rideNameFromBooking(
-                                              booking);
-                                      final reportId =
-                                          await _firestore.createLostItemReport(
-                                        bookingId: booking.bookingId!,
-                                        clientPhone: clientPhone,
-                                        clientName:
-                                            clientName ?? 'Client DREBA',
-                                        driverId: booking.driverId,
-                                        driverName: booking.driverName,
-                                        driverPhone: booking.driverPhone,
-                                        category: category,
-                                        description: description,
-                                        lastSeen: lastSeen,
-                                        contactPreference: contactPreference,
-                                        contactValue:
-                                            sharePhone ? clientPhone : null,
-                                        sharePhoneWithDriver: sharePhone,
-                                        pickupAddress:
-                                            booking.pickupAddress.isNotEmpty
+                                            booking,
+                                          );
+                                      final reportId = await _firestore
+                                          .createLostItemReport(
+                                            bookingId: booking.bookingId!,
+                                            clientPhone: clientPhone,
+                                            clientName:
+                                                clientName ?? 'Client DREBA',
+                                            driverId: booking.driverId,
+                                            driverName: booking.driverName,
+                                            driverPhone: booking.driverPhone,
+                                            category: category,
+                                            description: description,
+                                            lastSeen: lastSeen,
+                                            contactPreference:
+                                                contactPreference,
+                                            contactValue: sharePhone
+                                                ? clientPhone
+                                                : null,
+                                            sharePhoneWithDriver: sharePhone,
+                                            pickupAddress:
+                                                booking.pickupAddress.isNotEmpty
                                                 ? booking.pickupAddress
                                                 : null,
-                                        destinationAddress:
-                                            booking.destinationAddress,
-                                        rideDate: booking.createdAt ??
-                                            booking.scheduledDateTime,
-                                        rideLabel: rideName,
-                                      );
+                                            destinationAddress:
+                                                booking.destinationAddress,
+                                            rideDate:
+                                                booking.createdAt ??
+                                                booking.scheduledDateTime,
+                                            rideLabel: rideName,
+                                          );
                                       if (booking.driverId != null) {
                                         await _firestore.addDriverNotification(
                                           driverId: booking.driverId!,
@@ -1139,11 +1191,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                       }
                                       if (mounted) {
                                         Navigator.pop(ctx);
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
                                           SnackBar(
                                             content: Text(
-                                                'Signalement envoyé. Réf: $reportId'),
+                                              'Signalement envoyé. Réf: $reportId',
+                                            ),
                                             backgroundColor:
                                                 AppTheme.successGreen,
                                           ),
@@ -1151,11 +1205,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                       }
                                     } catch (e) {
                                       if (mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
                                           SnackBar(
-                                            content:
-                                                Text('Erreur: ${e.toString()}'),
+                                            content: Text(
+                                              'Erreur: ${e.toString()}',
+                                            ),
                                             backgroundColor: AppTheme.errorRed,
                                           ),
                                         );
@@ -1163,7 +1219,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                     } finally {
                                       if (mounted) {
                                         setModalState(
-                                            () => isSubmitting = false);
+                                          () => isSubmitting = false,
+                                        );
                                       }
                                     }
                                   },
@@ -1173,8 +1230,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                     width: 20,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color:
-                                          Theme.of(context).colorScheme.onError,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onError,
                                     ),
                                   )
                                 : const Text('Envoyer'),
@@ -1198,16 +1256,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   void _goBackToDashboard() {
     FocusManager.instance.primaryFocus?.unfocus();
     if (!mounted) return;
-    context.go('/client-dashboard?tab=0');
+    final reset = DateTime.now().millisecondsSinceEpoch;
+    context.go('/client-dashboard?tab=0&reset=$reset');
   }
 
   void _blockRideExit() {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text(
-          'Terminez ou annulez la course pour quitter cet écran.',
-        ),
+        content: Text('Terminez ou annulez la course pour quitter cet écran.'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -1262,7 +1319,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             backgroundColor: AppTheme.errorRed,
           ),
         );
-        if (mounted) context.go('/client-dashboard?tab=0');
+        if (mounted) _goBackToDashboard();
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1281,7 +1338,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final bookingId = widget.bookingId;
     final alreadyRated = await _firestore.hasRideRating(bookingId);
     if (!mounted || alreadyRated) {
-      if (mounted) context.go('/client-dashboard?tab=0');
+      if (mounted) _goBackToDashboard();
       return;
     }
     final result = await showRateRideDialog(context);
@@ -1319,7 +1376,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         }
       }
     }
-    if (mounted) context.go('/client-dashboard?tab=0');
+    if (mounted) _goBackToDashboard();
   }
 
   Future<void> _completeRide() async {
@@ -1379,7 +1436,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
     if (!mounted) return;
     final distKm = BookingEstimateHelper.distanceKmForCompletion(_booking!);
-    final durMin = BookingEstimateHelper.durationMinutesForCompletion(_booking!);
+    final durMin = BookingEstimateHelper.durationMinutesForCompletion(
+      _booking!,
+    );
 
     RideCompletionResult result;
     try {
@@ -1399,7 +1458,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-              'Impossible de finaliser la course. Vérifiez votre connexion et réessayez.'),
+            'Impossible de finaliser la course. Vérifiez votre connexion et réessayez.',
+          ),
           backgroundColor: AppTheme.errorRed,
           action: SnackBarAction(
             label: 'Réessayer',
@@ -1477,12 +1537,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             final booking = _booking;
             if (booking == null) {
               return const SkeletonPageLoading(
-                  message: 'Chargement de la course...');
+                message: 'Chargement de la course...',
+              );
             }
             final rideStatus = booking.rideStatus ?? 'driver_approaching';
             if (_previousRideStatus == null) _previousRideStatus = rideStatus;
 
-            if (BookingNavigationHelper.isPrePickupPhaseFromStatus(rideStatus)) {
+            if (BookingNavigationHelper.isPrePickupPhaseFromStatus(
+              rideStatus,
+            )) {
               return ClientDriverWaitingPage(
                 bookingId: widget.bookingId,
                 embeddedInUnifiedRide: true,
@@ -1495,7 +1558,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               final driver = _getDriverLatLng();
               final pickup = _getPickupLatLng();
               final dest = _getDestLatLng();
-              final canEta = driver != null &&
+              final canEta =
+                  driver != null &&
                   ((rideStatus == 'driver_approaching' && pickup != null) ||
                       ((rideStatus == 'en_route' || rideStatus == 'departed') &&
                           dest != null));
@@ -1528,8 +1592,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 });
               } else {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!_isDisposed && mounted)
-                    context.go('/client-dashboard?tab=0');
+                  if (!_isDisposed && mounted) _goBackToDashboard();
                 });
               }
               return const Center(child: CircularProgressIndicator());
@@ -1546,9 +1609,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             return Stack(
               fit: StackFit.expand,
               children: [
-                Positioned.fill(
-                  child: RepaintBoundary(child: _buildMap()),
-                ),
+                Positioned.fill(child: RepaintBoundary(child: _buildMap())),
                 SafeArea(
                   child: Stack(
                     fit: StackFit.expand,
@@ -1584,8 +1645,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                             child: _bottomPanelCollapsed
                                 ? _buildCollapsedBottomBar(showEndOfRide)
                                 : showEndOfRide
-                                    ? _buildEndOfRidePanel()
-                                    : _buildSafetyPanel(),
+                                ? _buildEndOfRidePanel()
+                                : _buildSafetyPanel(),
                           ),
                         ),
                       ),
@@ -1610,7 +1671,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
     final markers = <Marker>[];
     if (driver != null) {
-      final icon = DriverIconHelper.getCachedMapIcon(
+      final icon =
+          DriverIconHelper.getCachedMapIcon(
             _booking?.serviceType ?? _booking?.taxiCategory ?? '',
           ) ??
           BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
@@ -1645,8 +1707,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         dest != null &&
         storedCoords != null &&
         storedCoords.length >= 3) {
-      final coords =
-          storedCoords.map((c) => LatLng(c[0], c[1])).toList();
+      final coords = storedCoords.map((c) => LatLng(c[0], c[1])).toList();
       polylines = [
         Polyline(
           polylineId: const PolylineId('active-route'),
@@ -1697,8 +1758,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               onTap: () => setState(() => _topPanelCollapsed = false),
               borderRadius: BorderRadius.circular(24),
               child: Padding(
-                padding:
-                    EdgeInsets.symmetric(horizontal: hp * 0.8, vertical: 12),
+                padding: EdgeInsets.symmetric(
+                  horizontal: hp * 0.8,
+                  vertical: 12,
+                ),
                 child: Row(
                   children: [
                     Material(
@@ -1732,25 +1795,34 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: AppTheme.primaryOrange.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                            color: AppTheme.primaryOrange.withOpacity(0.3),
-                            width: 1),
+                          color: AppTheme.primaryOrange.withOpacity(0.3),
+                          width: 1,
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.expand_less_rounded,
-                              size: 22, color: AppTheme.primaryOrange),
+                          Icon(
+                            Icons.expand_less_rounded,
+                            size: 22,
+                            color: AppTheme.primaryOrange,
+                          ),
                           const SizedBox(width: 6),
-                          Text('Ouvrir',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.primaryOrange)),
+                          Text(
+                            'Ouvrir',
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.primaryOrange,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1794,8 +1866,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               onTap: () => setState(() => _bottomPanelCollapsed = false),
               borderRadius: BorderRadius.circular(24),
               child: Padding(
-                padding:
-                    EdgeInsets.symmetric(horizontal: hp * 1.5, vertical: 16),
+                padding: EdgeInsets.symmetric(
+                  horizontal: hp * 1.5,
+                  vertical: 16,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1811,8 +1885,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.expand_less_rounded,
-                            size: 24, color: AppTheme.primaryOrange),
+                        Icon(
+                          Icons.expand_less_rounded,
+                          size: 24,
+                          color: AppTheme.primaryOrange,
+                        ),
                         SizedBox(width: hp * 0.5),
                         Text(
                           showEndOfRide
@@ -1869,8 +1946,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 onTap: () => setState(() => _driverCardVisible = true),
                 borderRadius: BorderRadius.circular(br + 4),
                 child: Container(
-                  padding:
-                      EdgeInsets.symmetric(horizontal: hp, vertical: sp * 1.5),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: hp,
+                    vertical: sp * 1.5,
+                  ),
                   decoration: BoxDecoration(
                     color:
                         (isDark ? AppTheme.darkSurfaceContainer : Colors.white)
@@ -1888,8 +1967,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                     children: [
                       CircleAvatar(
                         radius: 20,
-                        backgroundColor:
-                            AppTheme.primaryOrange.withOpacity(0.15),
+                        backgroundColor: AppTheme.primaryOrange.withOpacity(
+                          0.15,
+                        ),
                         child: _driverDetails?.profilePhotoUrl != null
                             ? ClipRRect(
                                 borderRadius: BorderRadius.circular(20),
@@ -1899,16 +1979,20 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                   width: 40,
                                   height: 40,
                                   placeholder: (_, __) => Icon(
-                                      Icons.person_rounded,
-                                      color: AppTheme.primaryOrange),
+                                    Icons.person_rounded,
+                                    color: AppTheme.primaryOrange,
+                                  ),
                                   errorWidget: (_, __, ___) => Icon(
-                                      Icons.person_rounded,
-                                      color: AppTheme.primaryOrange),
+                                    Icons.person_rounded,
+                                    color: AppTheme.primaryOrange,
+                                  ),
                                 ),
                               )
-                            : Icon(Icons.person_rounded,
+                            : Icon(
+                                Icons.person_rounded,
                                 color: AppTheme.primaryOrange,
-                                size: iconSize + 2),
+                                size: iconSize + 2,
+                              ),
                       ),
                       SizedBox(width: sp),
                       Expanded(
@@ -1921,8 +2005,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      Icon(Icons.expand_less_rounded,
-                          color: AppTheme.primaryOrange, size: 22),
+                      Icon(
+                        Icons.expand_less_rounded,
+                        color: AppTheme.primaryOrange,
+                        size: 22,
+                      ),
                     ],
                   ),
                 ),
@@ -1931,8 +2018,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           ),
           SizedBox(width: sp * 0.5),
           Material(
-            color:
-                (isDark ? AppTheme.grey800 : AppTheme.grey100).withOpacity(0.9),
+            color: (isDark ? AppTheme.grey800 : AppTheme.grey100).withOpacity(
+              0.9,
+            ),
             borderRadius: BorderRadius.circular(12),
             child: IconButton(
               onPressed: () => setState(() => _topPanelCollapsed = true),
@@ -1957,42 +2045,40 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       vehicleParts.add(driver.plate!);
     }
     final subtitle = vehicleParts.isEmpty ? null : vehicleParts.join(' • ');
-    final subtitleHighlight =
-        (driver?.plate ?? '').trim().isEmpty ? null : driver!.plate;
+    final subtitleHighlight = (driver?.plate ?? '').trim().isEmpty
+        ? null
+        : driver!.plate;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
-    final sp = ResponsiveHelper.spacing(context);
 
     return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: EdgeInsets.only(left: hp * 0.5, right: sp),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Material(
-                color: (isDark ? AppTheme.grey800 : Colors.white)
-                    .withOpacity(0.95),
-                borderRadius: BorderRadius.circular(14),
-                elevation: 0,
-                shadowColor: Colors.transparent,
-                child: IconButton(
-                  onPressed: () {
-                    HapticFeedbackHelper.light();
-                    _blockRideExit();
-                  },
-                  icon: const Icon(Icons.arrow_back_rounded),
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    foregroundColor: theme.colorScheme.onSurface,
-                  ),
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: hp * 0.5),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
+                  Material(
+                    color: (isDark ? AppTheme.grey800 : Colors.white)
+                        .withOpacity(0.95),
+                    borderRadius: BorderRadius.circular(14),
+                    elevation: 0,
+                    shadowColor: Colors.transparent,
+                    child: IconButton(
+                      onPressed: () {
+                        HapticFeedbackHelper.light();
+                        _blockRideExit();
+                      },
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        foregroundColor: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
                   _ModernPillButton(
                     icon: Icons.keyboard_arrow_down_rounded,
                     label: 'Masquer',
@@ -2003,27 +2089,28 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                   ),
                 ],
               ),
-            ],
-          ),
-        ),
-        RideContactCard(
-          name: name,
-          subtitle: subtitle,
-          subtitleHighlight: subtitleHighlight,
-          phone: null,
-          avatarUrl: driver?.profilePhotoUrl,
-          rating: _driverRating,
-        ),
-      ],
-    )
+            ),
+            RideContactCard(
+              name: name,
+              subtitle: subtitle,
+              subtitleHighlight: subtitleHighlight,
+              phone: null,
+              avatarUrl: driver?.profilePhotoUrl,
+              rating: _driverRating,
+            ),
+          ],
+        )
         .animate()
         .fadeIn(duration: 280.ms)
         .slideY(begin: -0.08, end: 0, curve: Curves.easeOut, duration: 280.ms);
   }
 
   Widget _buildStatusCard(String rideStatus) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
     final br = ResponsiveHelper.borderRadius(context);
+    final contentInset = hp * 0.5;
     final driverLatLng = _getDriverLatLng();
     final pickupLatLng = _getPickupLatLng();
     final destLatLng = _getDestLatLng();
@@ -2053,8 +2140,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       }
     }
     final distanceKm = distanceMeters != null ? distanceMeters / 1000 : null;
-    final etaMinFallback =
-        distanceKm != null ? (distanceKm / 0.5).round().clamp(1, 999) : null;
+    final etaMinFallback = distanceKm != null
+        ? (distanceKm / 0.5).round().clamp(1, 999)
+        : null;
     final displayKm = _etaApiKm ?? distanceKm;
     final displayEtaMin = _etaApiMinutes ?? etaMinFallback;
     String? distanceSubtitle;
@@ -2076,16 +2164,20 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           ),
           const SizedBox(height: 10),
         ],
-        RidePhaseStatusBanner(
-          rideStatus: rideStatus,
-          forDriver: false,
-          etaMinutes: displayEtaMin,
-          distanceLabel: distanceSubtitle,
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: contentInset),
+          child: RidePhaseStatusBanner(
+            rideStatus: rideStatus,
+            forDriver: false,
+            etaMinutes: displayEtaMin,
+            distanceLabel: distanceSubtitle,
+            compact: true,
+          ),
         ),
         if (_booking != null) ...[
           const SizedBox(height: 10),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: hp * 0.5),
+            padding: EdgeInsets.symmetric(horizontal: contentInset),
             child: ClientBookingFareDisplay(
               booking: _booking!,
               mainFontSize: 15,
@@ -2096,20 +2188,42 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             (pickupLatLng != null || destLatLng != null)) ...[
           const SizedBox(height: 12),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: hp * 0.25),
+            padding: EdgeInsets.symmetric(horizontal: contentInset),
             child: SizedBox(
               width: double.infinity,
               child: FilledButton.tonalIcon(
                 onPressed: () =>
                     _openRideInMaps(rideStatus, pickupLatLng, destLatLng),
-                icon: const Icon(Icons.map_outlined, size: 20),
-                label: const Text('Ouvrir dans Maps'),
+                icon: const Icon(Icons.map_outlined, size: 18),
+                label: const Text(
+                  'Ouvrir dans Maps',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.primaryOrange.withOpacity(0.15),
-                  foregroundColor: AppTheme.primaryOrange,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  backgroundColor: isDark
+                      ? theme.colorScheme.surfaceContainerHighest.withValues(
+                          alpha: 0.92,
+                        )
+                      : theme.colorScheme.surfaceContainerHighest.withValues(
+                          alpha: 0.85,
+                        ),
+                  foregroundColor: theme.colorScheme.onSurface,
+                  textStyle: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  minimumSize: const Size.fromHeight(36),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(br + 2),
+                    side: BorderSide(
+                      color: theme.colorScheme.outline.withValues(alpha: 0.24),
+                    ),
                   ),
                 ),
               ),
@@ -2121,7 +2235,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   Future<void> _openRideInMaps(
-      String rideStatus, LatLng? pickup, LatLng? dest) async {
+    String rideStatus,
+    LatLng? pickup,
+    LatLng? dest,
+  ) async {
     LatLng? target;
     if (rideStatus == 'driver_approaching' && pickup != null) {
       target = pickup;
@@ -2171,15 +2288,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final bookingClientName = booking.clientName?.trim();
     final clientName =
         (sessionClientName != null && sessionClientName.isNotEmpty)
-            ? sessionClientName
-            : ((bookingClientName != null && bookingClientName.isNotEmpty)
-                ? bookingClientName
-                : 'Client');
+        ? sessionClientName
+        : ((bookingClientName != null && bookingClientName.isNotEmpty)
+              ? bookingClientName
+              : 'Client');
     final senderId = (clientId != null && clientId.isNotEmpty)
         ? clientId
         : ((clientPhone != null && clientPhone.isNotEmpty)
-            ? clientPhone
-            : (booking.clientId ?? booking.clientPhone ?? 'client_unknown'));
+              ? clientPhone
+              : (booking.clientId ?? booking.clientPhone ?? 'client_unknown'));
 
     if (!mounted) return;
     setState(() {
@@ -2202,8 +2319,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
   Widget _buildSafetyPanel() {
     final booking = _booking;
-    final penaltyPreview =
-        booking == null ? 0.0 : _estimateClientCancellationPenalty(booking);
+    final penaltyPreview = booking == null
+        ? 0.0
+        : _estimateClientCancellationPenalty(booking);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
@@ -2247,19 +2365,27 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                   },
                   borderRadius: BorderRadius.circular(10),
                   child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.keyboard_arrow_down_rounded,
-                            size: 20, color: AppTheme.primaryOrange),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: AppTheme.primaryOrange,
+                        ),
                         const SizedBox(width: 4),
-                        Text('Masquer',
-                            style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.primaryOrange)),
+                        Text(
+                          'Masquer',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.primaryOrange,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -2329,10 +2455,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 foregroundColor: AppTheme.errorRed,
                 disabledBackgroundColor: AppTheme.errorRed.withOpacity(0.06),
                 disabledForegroundColor: AppTheme.errorRed.withOpacity(0.6),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 14,
+                ),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(br + 2)),
+                  borderRadius: BorderRadius.circular(br + 2),
+                ),
               ),
             ),
           ),
@@ -2341,13 +2470,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             penaltyPreview <= 0
                 ? 'Annulation avant acceptation: aucune pénalité.'
                 : penaltyPreview == 300
-                    ? 'Pénalité appliquée après arrivée du chauffeur: 300 FCFA.'
-                    : 'Pénalité d\'annulation après acceptation: 100 FCFA.',
+                ? 'Pénalité appliquée après arrivée du chauffeur: 300 FCFA.'
+                : 'Pénalité d\'annulation après acceptation: 100 FCFA.',
             textAlign: TextAlign.center,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              color: AppTheme.grey600,
-            ),
+            style: GoogleFonts.poppins(fontSize: 12, color: AppTheme.grey600),
           ),
         ],
       ),
@@ -2370,40 +2496,79 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     required Color color,
     required VoidCallback onTap,
   }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final borderRadius = BorderRadius.circular(20);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-          decoration: BoxDecoration(
-            color: color.withOpacity(0.08),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: color.withOpacity(0.2), width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: color.withOpacity(0.06),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: color, size: 30),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: color,
-                  letterSpacing: -0.2,
+        borderRadius: borderRadius,
+        splashColor: color.withValues(alpha: 0.14),
+        child: ClipRRect(
+          borderRadius: borderRadius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 126),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    color.withValues(alpha: isDark ? 0.30 : 0.18),
+                    AppTheme.primaryOrange.withValues(
+                      alpha: isDark ? 0.22 : 0.12,
+                    ),
+                    Colors.white.withValues(alpha: isDark ? 0.08 : 0.36),
+                  ],
                 ),
+                borderRadius: borderRadius,
+                border: Border.all(
+                  color: color.withValues(alpha: isDark ? 0.52 : 0.34),
+                  width: 1.1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: isDark ? 0.22 : 0.14),
+                    blurRadius: 16,
+                    spreadRadius: 0.2,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
               ),
-            ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(
+                        alpha: isDark ? 0.14 : 0.44,
+                      ),
+                      border: Border.all(
+                        color: color.withValues(alpha: isDark ? 0.55 : 0.30),
+                      ),
+                    ),
+                    child: Icon(icon, color: color, size: 20),
+                  ),
+                  const SizedBox(height: 9),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onSurface,
+                      letterSpacing: -0.1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -2439,8 +2604,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       textAlign: TextAlign.center,
                       style: GoogleFonts.poppins(
                         fontSize: 10,
-                        fontWeight:
-                            isActive ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: isActive
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         color: isActive
                             ? AppTheme.primaryOrange
                             : AppTheme.grey600,
@@ -2513,18 +2679,26 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                     borderRadius: BorderRadius.circular(10),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.keyboard_arrow_down_rounded,
-                              size: 20, color: AppTheme.primaryOrange),
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 20,
+                            color: AppTheme.primaryOrange,
+                          ),
                           const SizedBox(width: 4),
-                          Text('Masquer',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.primaryOrange)),
+                          Text(
+                            'Masquer',
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.primaryOrange,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -2562,14 +2736,18 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             Text(
               'Mode de paiement en fin de course',
               style: GoogleFonts.poppins(
-                  fontSize: 14, fontWeight: FontWeight.w600),
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 'Vous pouvez changer le mode de paiement ci-dessous avant de terminer.',
                 style: GoogleFonts.poppins(
-                    fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
+                  fontSize: 12,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
             const SizedBox(height: 10),
@@ -2577,8 +2755,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               spacing: 10,
               runSpacing: 10,
               children: [
-                _paymentChip('wallet', 'Portefeuille',
-                    Icons.account_balance_wallet_rounded),
+                _paymentChip(
+                  'wallet',
+                  'Portefeuille',
+                  Icons.account_balance_wallet_rounded,
+                ),
                 _paymentChip('cash', 'Espèces', Icons.payments_rounded),
                 _paymentChip('nita', 'NITA', Icons.qr_code_rounded),
                 _paymentChip('amana', 'AMANA', Icons.qr_code_rounded),
@@ -2600,8 +2781,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.qr_code_scanner_rounded,
-                          color: AppTheme.accentGold, size: 22),
+                      Icon(
+                        Icons.qr_code_scanner_rounded,
+                        color: AppTheme.accentGold,
+                        size: 22,
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
@@ -2649,7 +2833,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
                         decoration: BoxDecoration(
                           color: selected
                               ? AppTheme.accentGold
@@ -2666,8 +2852,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                           v == 0 ? 'Aucun' : '$v FCFA',
                           style: GoogleFonts.poppins(
                             fontSize: 13,
-                            fontWeight:
-                                selected ? FontWeight.w700 : FontWeight.w500,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
                             color: selected
                                 ? Colors.white
                                 : Theme.of(context).colorScheme.onSurface,
@@ -2698,7 +2885,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 ),
               ),
             FilledButton(
-              onPressed: (_isCompleting ||
+              onPressed:
+                  (_isCompleting ||
                       _isOffline ||
                       _booking?.status == 'completed' ||
                       _booking?.status == 'completing')
@@ -2709,7 +2897,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
+                  borderRadius: BorderRadius.circular(14),
+                ),
                 elevation: 0,
               ),
               child: _isCompleting
@@ -2726,17 +2915,19 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                           ? 'Connexion requise'
                           : 'Payer · ${(_previewInvoiceForEndOfRide().clientTotalCharged ?? _previewInvoiceForEndOfRide().finalPrice).toStringAsFixed(0)} FCFA',
                       style: GoogleFonts.poppins(
-                          fontWeight: FontWeight.w600, fontSize: 16),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                      ),
                     ),
             ),
             const SizedBox(height: 8),
             TextButton(
               onPressed: _openLostItemSheet,
-              style: TextButton.styleFrom(
-                foregroundColor: AppTheme.grey600,
+              style: TextButton.styleFrom(foregroundColor: AppTheme.grey600),
+              child: Text(
+                'Signaler un objet perdu',
+                style: GoogleFonts.poppins(fontSize: 14),
               ),
-              child: Text('Signaler un objet perdu',
-                  style: GoogleFonts.poppins(fontSize: 14)),
             ),
           ],
         ),
@@ -2788,13 +2979,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                   margin: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     color: cardBg.withValues(alpha: 0.98),
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(24)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
                     border: Border.all(color: borderColor),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black
-                            .withValues(alpha: isDark ? 0.32 : 0.14),
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.32 : 0.14,
+                        ),
                         blurRadius: 24,
                         offset: const Offset(0, -6),
                       ),
@@ -2860,10 +3053,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                   ),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 4),
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: AppTheme.primaryOrange
-                                          .withValues(alpha: 0.16),
+                                      color: AppTheme.primaryOrange.withValues(
+                                        alpha: 0.16,
+                                      ),
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Text(
@@ -2942,17 +3138,21 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                                 child: Container(
                                   width: 56,
                                   height: 56,
-                                  color: AppTheme.primaryOrange
-                                      .withValues(alpha: 0.14),
-                                  child: (_driverDetails?.profilePhotoUrl ?? '')
+                                  color: AppTheme.primaryOrange.withValues(
+                                    alpha: 0.14,
+                                  ),
+                                  child:
+                                      (_driverDetails?.profilePhotoUrl ?? '')
                                           .isNotEmpty
                                       ? CachedNetworkImage(
                                           imageUrl:
                                               _driverDetails!.profilePhotoUrl!,
                                           fit: BoxFit.cover,
                                           errorWidget: (_, __, ___) =>
-                                              const Icon(Icons.person,
-                                                  size: 28),
+                                              const Icon(
+                                                Icons.person,
+                                                size: 28,
+                                              ),
                                         )
                                       : const Icon(Icons.person, size: 28),
                                 ),
@@ -2993,7 +3193,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                         FilledButton.icon(
                           onPressed: () {
                             setState(
-                                () => _endOfRideStage = _EndOfRideStage.payment);
+                              () => _endOfRideStage = _EndOfRideStage.payment,
+                            );
                             AppAnalyticsService.logEndOfRideStep(
                               step: 'payment',
                               bookingId: widget.bookingId,
@@ -3052,11 +3253,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   String _estimatedDistanceLabel() {
-    return BookingEstimateHelper.formatDistanceLabel(_booking?.estimatedDistance);
+    return BookingEstimateHelper.formatDistanceLabel(
+      _booking?.estimatedDistance,
+    );
   }
 
   String _estimatedDurationLabel() {
-    return BookingEstimateHelper.formatDurationLabel(_booking?.estimatedDuration);
+    return BookingEstimateHelper.formatDurationLabel(
+      _booking?.estimatedDuration,
+    );
   }
 
   Widget _buildCompletionSuccessStage() {
@@ -3197,13 +3402,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                         color: AppTheme.primaryOrange.withValues(alpha: 0.14),
                         child:
                             (_driverDetails?.profilePhotoUrl ?? '').isNotEmpty
-                                ? CachedNetworkImage(
-                                    imageUrl: _driverDetails!.profilePhotoUrl!,
-                                    fit: BoxFit.cover,
-                                    errorWidget: (_, __, ___) =>
-                                        const Icon(Icons.person, size: 26),
-                                  )
-                                : const Icon(Icons.person, size: 26),
+                            ? CachedNetworkImage(
+                                imageUrl: _driverDetails!.profilePhotoUrl!,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) =>
+                                    const Icon(Icons.person, size: 26),
+                              )
+                            : const Icon(Icons.person, size: 26),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -3230,7 +3435,9 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: AppTheme.primaryOrange.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(999),
@@ -3394,7 +3601,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       } catch (_) {}
     }
     if (!mounted) return;
-    context.go('/client-dashboard?tab=0');
+    _goBackToDashboard();
   }
 
   String _effectivePaymentMethod() {
@@ -3428,9 +3635,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon,
-                  size: 20,
-                  color: selected ? Colors.white : AppTheme.primaryOrange),
+              Icon(
+                icon,
+                size: 20,
+                color: selected ? Colors.white : AppTheme.primaryOrange,
+              ),
               const SizedBox(width: 8),
               Text(
                 label,
@@ -3446,7 +3655,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       ),
     );
   }
-
 }
 
 /// Bouton pill moderne pour actions secondaires (ex. Masquer).
@@ -3463,18 +3671,22 @@ class _ModernPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final radius = BorderRadius.circular(14);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: radius,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
             color: AppTheme.primaryOrange.withOpacity(isDark ? 0.15 : 0.1),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: radius,
             border: Border.all(
-                color: AppTheme.primaryOrange.withOpacity(0.25), width: 1),
+              color: AppTheme.primaryOrange.withOpacity(0.25),
+              width: 1,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

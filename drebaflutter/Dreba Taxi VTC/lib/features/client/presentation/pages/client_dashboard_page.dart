@@ -1,5 +1,7 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/utils/booking_navigation_helper.dart';
@@ -46,6 +48,7 @@ class ClientDashboardPage extends StatefulWidget {
   });
 
   final int initialTabIndex;
+
   /// Nonce URL pour réinitialiser le flux réservation après annulation.
   final int reservationFlowKey;
 
@@ -106,12 +109,46 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
   ModalRoute<void>? _currentRoute;
 
+  void _agentDebugLog(
+    String hypothesisId,
+    String location,
+    String message, {
+    Map<String, dynamic>? data,
+  }) {
+    try {
+      final payload = <String, dynamic>{
+        'hypothesisId': hypothesisId,
+        'location': location,
+        'message': message,
+        'data': data ?? const <String, dynamic>{},
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      };
+      File('/opt/cursor/logs/debug.log').writeAsStringSync(
+        '${jsonEncode(payload)}\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
     _reservationFlowResetKey = widget.reservationFlowKey;
     final index = ClientDashboardPage.normalizeTabIndex(widget.initialTabIndex);
     _tabController = TabController(length: 4, vsync: this, initialIndex: index);
+    // #region agent log
+    _agentDebugLog(
+      'A',
+      'client_dashboard_page.dart:initState',
+      'Dashboard initialized with tab params',
+      data: {
+        'initialTabIndex': widget.initialTabIndex,
+        'normalizedIndex': index,
+        'reservationFlowKey': widget.reservationFlowKey,
+      },
+    );
+    // #endregion
     // Écouter les changements d'onglet pour forcer le rebuild de l'IndexedStack
     _tabController.addListener(() {
       if (mounted) {
@@ -135,6 +172,28 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   @override
   void didUpdateWidget(ClientDashboardPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // #region agent log
+    _agentDebugLog(
+      'A',
+      'client_dashboard_page.dart:didUpdateWidget',
+      'Dashboard widget updated',
+      data: {
+        'oldInitialTabIndex': oldWidget.initialTabIndex,
+        'newInitialTabIndex': widget.initialTabIndex,
+        'controllerIndex': _tabController.index,
+        'oldReservationFlowKey': oldWidget.reservationFlowKey,
+        'newReservationFlowKey': widget.reservationFlowKey,
+      },
+    );
+    // #endregion
+    if (widget.initialTabIndex != oldWidget.initialTabIndex) {
+      final targetIndex = ClientDashboardPage.normalizeTabIndex(
+        widget.initialTabIndex,
+      );
+      if (_tabController.index != targetIndex) {
+        _tabController.index = targetIndex;
+      }
+    }
     if (widget.reservationFlowKey != oldWidget.reservationFlowKey &&
         widget.reservationFlowKey != 0) {
       _reservationFlowResetKey = widget.reservationFlowKey;
@@ -168,7 +227,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     final phone8 = phone != null
         ? phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '')
         : null;
-    final resolvedClientId = explicitClientId ??
+    final resolvedClientId =
+        explicitClientId ??
         (phone8 != null && phone8.isNotEmpty ? phone8 : null);
     if (!mounted) return;
     final sessionChanged =
@@ -194,10 +254,12 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       );
     }
     if (resolvedClientId != null || (phone != null && phone.isNotEmpty)) {
-      unawaited(WalletService.prepareClientWalletSession(
-        clientId: resolvedClientId,
-        phoneE164: phone,
-      ));
+      unawaited(
+        WalletService.prepareClientWalletSession(
+          clientId: resolvedClientId,
+          phoneE164: phone,
+        ),
+      );
     }
     _bindFirestoreStreams();
     _bindClientProfileStream();
@@ -252,20 +314,25 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   void _handleActiveBookingNavigation(List<Booking> bookings) {
     if (!mounted) return;
 
-    final active = bookings
-        .where((b) =>
-            b.bookingId != null &&
-            (b.status == 'pending' ||
-                b.status == 'accepted' ||
-                b.status == 'in_progress'))
-        .toList()
-      ..sort((a, b) {
-        final aPri =
-            (a.status == 'accepted' || a.status == 'in_progress') ? 0 : 1;
-        final bPri =
-            (b.status == 'accepted' || b.status == 'in_progress') ? 0 : 1;
-        return aPri.compareTo(bPri);
-      });
+    final active =
+        bookings
+            .where(
+              (b) =>
+                  b.bookingId != null &&
+                  (b.status == 'pending' ||
+                      b.status == 'accepted' ||
+                      b.status == 'in_progress'),
+            )
+            .toList()
+          ..sort((a, b) {
+            final aPri = (a.status == 'accepted' || a.status == 'in_progress')
+                ? 0
+                : 1;
+            final bPri = (b.status == 'accepted' || b.status == 'in_progress')
+                ? 0
+                : 1;
+            return aPri.compareTo(bPri);
+          });
 
     if (active.isEmpty) {
       _trackedActiveBookingId = null;
@@ -274,7 +341,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       return;
     }
 
-    final booking = BookingRouteGuard.pickMostRecentActive(active) ?? active.first;
+    final booking =
+        BookingRouteGuard.pickMostRecentActive(active) ?? active.first;
     final id = booking.bookingId!;
     final status = booking.status;
     final rideStatus = booking.rideStatus ?? '';
@@ -325,7 +393,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       return;
     }
 
-    final resolvedClientId = clientId ??
+    final resolvedClientId =
+        clientId ??
         (phone != null
             ? phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '')
             : '');
@@ -474,100 +543,119 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   child: _isLoadingSession
                       ? const SkeletonPageLoading(message: 'Chargement...')
                       : phone == null
-                          ? Padding(
-                              padding: const EdgeInsets.all(20),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    'Session introuvable',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w600,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurface,
+                      ? Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'Session introuvable',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w600,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Veuillez vous reconnecter pour voir vos réservations.',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 16,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton(
+                                  onPressed: () =>
+                                      AppNavigationHelper.openClientLogin(
+                                        context,
+                                      ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    foregroundColor: Theme.of(
+                                      context,
+                                    ).colorScheme.onPrimary,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 16,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
                                     ),
                                   ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Veuillez vous reconnecter pour voir vos réservations.',
+                                  child: Text(
+                                    'Se connecter',
                                     style: GoogleFonts.poppins(
                                       fontSize: 16,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  const SizedBox(height: 24),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: ElevatedButton(
-                                      onPressed: () =>
-                                          AppNavigationHelper.openClientLogin(context),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                        foregroundColor: Theme.of(context)
-                                            .colorScheme
-                                            .onPrimary,
-                                        padding: const EdgeInsets.symmetric(
-                                            vertical: 16),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        'Se connecter',
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
-                            )
-                          : StreamBuilder<List<Booking>>(
-                              key: ValueKey(phone),
-                              stream: _bookingsStream ??
-                                  _firestore.watchClientBookingsByPhone(phone),
-                              builder: (context, snapshot) {
-                                if (!snapshot.hasData &&
-                                    snapshot.connectionState ==
-                                        ConnectionState.waiting) {
-                                  if (_cachedBookings != null) {
-                                    return _buildTabsContent(_cachedBookings!);
-                                  }
-                                  // Garder l'accueil (carte) visible pendant la reconnexion Firestore.
-                                  return _buildTabsContent(const []);
-                                }
-                                // En reconnexion / refresh : garder le contenu en cache au lieu d'afficher le spinner (évite "retour accueil")
-                                if (snapshot.connectionState ==
-                                        ConnectionState.waiting &&
-                                    _cachedBookings != null) {
-                                  return _buildTabsContent(_cachedBookings!);
-                                }
-                                if (snapshot.hasError) {
-                                  return Center(
-                                    child: Text(
-                                      'Erreur: ${snapshot.error}',
-                                      style: GoogleFonts.poppins(
-                                          color: AppTheme.errorRed),
-                                    ),
-                                  );
-                                }
-
-                                final bookings = snapshot.data ?? [];
-                                if (snapshot.hasData)
-                                  _cachedBookings = bookings;
-                                return _buildTabsContent(bookings);
+                            ],
+                          ),
+                        )
+                      : StreamBuilder<List<Booking>>(
+                          key: ValueKey(phone),
+                          stream:
+                              _bookingsStream ??
+                              _firestore.watchClientBookingsByPhone(phone),
+                          builder: (context, snapshot) {
+                            // #region agent log
+                            _agentDebugLog(
+                              'B',
+                              'client_dashboard_page.dart:StreamBuilder',
+                              'Bookings snapshot received',
+                              data: {
+                                'tabIndex': _tabController.index,
+                                'connectionState':
+                                    snapshot.connectionState.name,
+                                'hasData': snapshot.hasData,
+                                'hasError': snapshot.hasError,
+                                'dataLength': snapshot.data?.length ?? -1,
+                                'hasCachedBookings': _cachedBookings != null,
                               },
-                            ),
+                            );
+                            // #endregion
+                            if (!snapshot.hasData &&
+                                snapshot.connectionState ==
+                                    ConnectionState.waiting) {
+                              if (_cachedBookings != null) {
+                                return _buildTabsContent(_cachedBookings!);
+                              }
+                              // Garder l'accueil (carte) visible pendant la reconnexion Firestore.
+                              return _buildTabsContent(const []);
+                            }
+                            // En reconnexion / refresh : garder le contenu en cache au lieu d'afficher le spinner (évite "retour accueil")
+                            if (snapshot.connectionState ==
+                                    ConnectionState.waiting &&
+                                _cachedBookings != null) {
+                              return _buildTabsContent(_cachedBookings!);
+                            }
+                            if (snapshot.hasError) {
+                              return Center(
+                                child: Text(
+                                  'Erreur: ${snapshot.error}',
+                                  style: GoogleFonts.poppins(
+                                    color: AppTheme.errorRed,
+                                  ),
+                                ),
+                              );
+                            }
+
+                            final bookings = snapshot.data ?? [];
+                            if (snapshot.hasData) _cachedBookings = bookings;
+                            return _buildTabsContent(bookings);
+                          },
+                        ),
                 ),
               ],
             ),
@@ -584,10 +672,10 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 cancellationCount:
                     (_clientData?.blockMeta?['cancellationCount'] as num?)
                         ?.toInt(),
-                lastBookingId:
-                    _clientData?.blockMeta?['lastBookingId']?.toString(),
-                lastCancelReason:
-                    _clientData?.blockMeta?['lastCancelReason']?.toString(),
+                lastBookingId: _clientData?.blockMeta?['lastBookingId']
+                    ?.toString(),
+                lastCancelReason: _clientData?.blockMeta?['lastCancelReason']
+                    ?.toString(),
               ),
             ),
         ],
@@ -598,6 +686,18 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   Widget _buildTabsContent(List<Booking> bookings) {
+    // #region agent log
+    _agentDebugLog(
+      'C',
+      'client_dashboard_page.dart:_buildTabsContent',
+      'Building tabs content',
+      data: {
+        'tabIndex': _tabController.index,
+        'bookingsLength': bookings.length,
+        'reservationFlowResetKey': _reservationFlowResetKey,
+      },
+    );
+    // #endregion
     return Stack(
       children: [
         Positioned.fill(
@@ -634,8 +734,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         final theme = Theme.of(context);
         final isDark = theme.brightness == Brightness.dark;
         final headerBg = theme.colorScheme.surface;
-        final headerFg =
-            isDark ? AppTheme.darkAccentYellow : AppTheme.primaryBlack;
+        final headerFg = isDark
+            ? AppTheme.darkAccentYellow
+            : AppTheme.primaryBlack;
         final titleColor = theme.colorScheme.onSurface;
 
         return Container(
@@ -650,7 +751,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
             boxShadow: isDark ? null : ResponsiveHelper.cardShadows(context),
             border: isDark
                 ? Border(
-                    bottom: BorderSide(color: AppTheme.darkBorder, width: 1))
+                    bottom: BorderSide(color: AppTheme.darkBorder, width: 1),
+                  )
                 : null,
           ),
           child: Row(
@@ -691,8 +793,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               const Spacer(),
               const ThemeShortcutButton(),
               IconButton(
-                icon: Icon(Icons.notifications_outlined,
-                    color: headerFg, size: iconSize),
+                icon: Icon(
+                  Icons.notifications_outlined,
+                  color: headerFg,
+                  size: iconSize,
+                ),
                 onPressed: () {
                   HapticFeedbackHelper.light();
                   _showNotifications(context);
@@ -716,8 +821,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       builder: (context, _) {
         return LayoutBuilder(
           builder: (context, _) {
-            final double navHeight =
-                ResponsiveHelper.bottomNavHeight(context).clamp(56.0, 88.0);
+            final double navHeight = ResponsiveHelper.bottomNavHeight(
+              context,
+            ).clamp(56.0, 88.0);
             final navPadding = ResponsiveHelper.bottomNavPadding(context);
             final currentIndex = _tabController.index;
 
@@ -755,21 +861,21 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       Expanded(
                         child: _buildNavItem(
                           context,
-                          icon: Icons.account_balance_wallet_outlined,
-                          activeIcon: Icons.account_balance_wallet,
-                          label: 'Portefeuille',
-                          isActive: currentIndex == 1,
-                          onTap: () => _onTabTap(1),
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildNavItem(
-                          context,
                           icon: Icons.receipt_long_outlined,
                           activeIcon: Icons.receipt_long,
                           label: 'Historique',
                           isActive: currentIndex == 2,
                           onTap: () => _onTabTap(2),
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildNavItem(
+                          context,
+                          icon: Icons.account_balance_wallet_outlined,
+                          activeIcon: Icons.account_balance_wallet,
+                          label: 'Portefeuille',
+                          isActive: currentIndex == 1,
+                          onTap: () => _onTabTap(1),
                         ),
                       ),
                       Expanded(
@@ -803,8 +909,12 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }) {
     return LayoutBuilder(
       builder: (context, _) {
-        final iconSize = ResponsiveHelper.iconSize(context,
-            small: 24, medium: 26, large: 28);
+        final iconSize = ResponsiveHelper.iconSize(
+          context,
+          small: 24,
+          medium: 26,
+          large: 28,
+        );
         final bodySize = ResponsiveHelper.bodyFontSize(context);
         final borderRadius = ResponsiveHelper.borderRadius(context);
         final isVerySmall = ResponsiveHelper.isVerySmallScreen(context);
@@ -829,8 +939,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               vertical: isVerySmall ? 6 : 10,
             ),
             decoration: BoxDecoration(
-              color:
-                  isActive ? activeColor.withOpacity(0.12) : Colors.transparent,
+              color: isActive
+                  ? activeColor.withOpacity(0.12)
+                  : Colors.transparent,
               borderRadius: BorderRadius.circular(borderRadius),
             ),
             child: FittedBox(
@@ -878,7 +989,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       statusColor = AppTheme.errorRed;
     else if (status == 'in_progress')
       statusColor = AppTheme.accentOrange;
-    else if (status == 'accepted') statusColor = AppTheme.primaryOrange;
+    else if (status == 'accepted')
+      statusColor = AppTheme.primaryOrange;
 
     return LayoutBuilder(
       builder: (context, _) {
@@ -925,15 +1037,15 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               boxShadow: isDarkTheme
                   ? null
                   : isCancelled
-                      ? ResponsiveHelper.cardShadows(context)
-                      : [
-                          ...ResponsiveHelper.cardShadows(context),
-                          BoxShadow(
-                            color: AppTheme.primaryOrange.withOpacity(0.04),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
+                  ? ResponsiveHelper.cardShadows(context)
+                  : [
+                      ...ResponsiveHelper.cardShadows(context),
+                      BoxShadow(
+                        color: AppTheme.primaryOrange.withOpacity(0.04),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
             ),
             child: Material(
               color: Colors.transparent,
@@ -942,8 +1054,10 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     _showBookingDetailSheet(context, b, statusColor, canCancel),
                 borderRadius: BorderRadius.circular(borderRadius),
                 child: Padding(
-                  padding:
-                      EdgeInsets.symmetric(horizontal: padding, vertical: 8),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: padding,
+                    vertical: 8,
+                  ),
                   child: Row(
                     children: [
                       // Icône véhicule 40x40
@@ -953,17 +1067,19 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                         decoration: BoxDecoration(
                           color: isCancelled
                               ? (isDarkTheme
-                                  ? AppTheme.darkBorder
-                                  : AppTheme.grey200)
+                                    ? AppTheme.darkBorder
+                                    : AppTheme.grey200)
                               : (isDarkTheme
-                                  ? AppTheme.darkSurfaceContainer
-                                  : AppTheme.grey50),
-                          borderRadius:
-                              BorderRadius.circular(borderRadius * 0.6),
+                                    ? AppTheme.darkSurfaceContainer
+                                    : AppTheme.grey50),
+                          borderRadius: BorderRadius.circular(
+                            borderRadius * 0.6,
+                          ),
                         ),
                         child: ClipRRect(
-                          borderRadius:
-                              BorderRadius.circular(borderRadius * 0.6),
+                          borderRadius: BorderRadius.circular(
+                            borderRadius * 0.6,
+                          ),
                           child: DrebaVehicleImage(
                             serviceType: b.serviceType ?? b.taxiCategory,
                             fit: BoxFit.contain,
@@ -1000,8 +1116,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                                     vertical: 2,
                                   ),
                                   decoration: BoxDecoration(
-                                    color:
-                                        AppTheme.accentGold.withOpacity(0.14),
+                                    color: AppTheme.accentGold.withOpacity(
+                                      0.14,
+                                    ),
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
@@ -1018,10 +1135,13 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                                   const SizedBox(width: 6),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 5, vertical: 2),
+                                      horizontal: 5,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: AppTheme.primaryOrange
-                                          .withOpacity(0.15),
+                                      color: AppTheme.primaryOrange.withOpacity(
+                                        0.15,
+                                      ),
                                       borderRadius: BorderRadius.circular(4),
                                       border: Border.all(
                                         color: AppTheme.primaryOrange
@@ -1184,8 +1304,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     final padding = ResponsiveHelper.spacing(context);
     final bodySize = ResponsiveHelper.bodyFontSize(context);
     final borderRadius = ResponsiveHelper.borderRadius(context);
-    final displayDate =
-        _formatDateTime(b.scheduledDateTime ?? b.createdAt ?? b.updatedAt);
+    final displayDate = _formatDateTime(
+      b.scheduledDateTime ?? b.createdAt ?? b.updatedAt,
+    );
 
     showModalBottomSheet(
       context: context,
@@ -1196,8 +1317,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         return Container(
           decoration: BoxDecoration(
             color: theme.colorScheme.surface,
-            borderRadius:
-                BorderRadius.vertical(top: Radius.circular(borderRadius * 1.5)),
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(borderRadius * 1.5),
+            ),
           ),
           padding: EdgeInsets.only(
             bottom: MediaQuery.of(ctx).padding.bottom + 16,
@@ -1254,8 +1376,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                               b.taxiCategory == 'simple'
                                   ? 'Taxi Simple'
                                   : b.taxiCategory == 'standard'
-                                      ? 'Taxi Standard'
-                                      : 'Taxi VIP',
+                                  ? 'Taxi Standard'
+                                  : 'Taxi VIP',
                               style: GoogleFonts.poppins(
                                 fontSize: bodySize * 0.85,
                                 color: AppTheme.grey600,
@@ -1325,11 +1447,19 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   AppTheme.grey600,
                 ),
                 SizedBox(height: padding),
-                _buildDetailRow(ctx, Icons.location_on, b.pickupAddress,
-                    AppTheme.primaryOrange),
+                _buildDetailRow(
+                  ctx,
+                  Icons.location_on,
+                  b.pickupAddress,
+                  AppTheme.primaryOrange,
+                ),
                 if ((b.destinationAddress ?? '').isNotEmpty)
-                  _buildDetailRow(ctx, Icons.place, b.destinationAddress!,
-                      AppTheme.accentOrange),
+                  _buildDetailRow(
+                    ctx,
+                    Icons.place,
+                    b.destinationAddress!,
+                    AppTheme.accentOrange,
+                  ),
                 if (b.stops != null && b.stops!.isNotEmpty) ...[
                   SizedBox(height: padding * 0.6),
                   Text(
@@ -1418,7 +1548,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       final vehicleBrand = driver?.vehicleBrand;
                       final vehicleColor = driver?.vehicleColor;
                       final vehiclePlate = driver?.plate;
-                      final serviceType = driver?.serviceType ??
+                      final serviceType =
+                          driver?.serviceType ??
                           b.serviceType ??
                           b.taxiCategory;
                       final vehicleParts = <String>[];
@@ -1493,7 +1624,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           if (b.status == 'accepted' ||
                               b.status == 'in_progress') {
                             final route =
-                                BookingNavigationHelper.clientRouteForBooking(b);
+                                BookingNavigationHelper.clientRouteForBooking(
+                                  b,
+                                );
                             if (route != null) context.push(route);
                           } else if (b.status == 'pending') {
                             context.push('/driver-selection/${b.bookingId}');
@@ -1595,9 +1728,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       if (!mounted) return;
       if (invoice == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Reçu indisponible pour cette course.'),
-          ),
+          const SnackBar(content: Text('Reçu indisponible pour cette course.')),
         );
         return;
       }
@@ -1622,7 +1753,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   Widget _buildDetailRow(
-      BuildContext context, IconData icon, String text, Color color) {
+    BuildContext context,
+    IconData icon,
+    String text,
+    Color color,
+  ) {
     final padding = ResponsiveHelper.spacing(context);
     final bodySize = ResponsiveHelper.bodyFontSize(context);
     final onSurface = Theme.of(context).colorScheme.onSurface;
@@ -1694,7 +1829,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     'Lieux enregistrés et suggestions intelligentes',
                     style: GoogleFonts.poppins(
                       fontSize: 12,
-                      color: isDark ? AppTheme.darkTextSecondary : AppTheme.grey600,
+                      color: isDark
+                          ? AppTheme.darkTextSecondary
+                          : AppTheme.grey600,
                     ),
                   ),
                   onTap: () {
@@ -1794,7 +1931,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Center(
                         child: CircularProgressIndicator(
-                            color: AppTheme.accentGold),
+                          color: AppTheme.accentGold,
+                        ),
                       );
                     }
                     final notifications = snapshot.data ?? [];
@@ -1804,9 +1942,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.notifications_none,
-                                size: 64,
-                                color: emptyTheme.colorScheme.onSurfaceVariant),
+                            Icon(
+                              Icons.notifications_none,
+                              size: 64,
+                              color: emptyTheme.colorScheme.onSurfaceVariant,
+                            ),
                             const SizedBox(height: 16),
                             Text(
                               'Aucune notification',
@@ -1850,16 +1990,21 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                               Navigator.pop(context);
                               if (!isRead && n['id'] != null) {
                                 _firestore.markClientNotificationRead(
-                                    normalizedPhone, n['id'] as String);
+                                  normalizedPhone,
+                                  n['id'] as String,
+                                );
                               }
                               if (bookingId != null && mounted) {
-                                final booking =
-                                    await _firestore.getBooking(bookingId);
+                                final booking = await _firestore.getBooking(
+                                  bookingId,
+                                );
                                 if (booking != null) {
                                   if (booking.status == 'accepted' ||
                                       booking.status == 'in_progress') {
-                                    final route = BookingNavigationHelper
-                                        .clientRouteForBooking(booking);
+                                    final route =
+                                        BookingNavigationHelper.clientRouteForBooking(
+                                          booking,
+                                        );
                                     if (route != null) context.push(route);
                                   } else {
                                     _onTabTap(0);
@@ -1983,24 +2128,28 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
   // Carte course active (acceptée/en cours) ou en attente
   Widget _buildActiveBookingCard(List<Booking> bookings) {
-    final activeBookings = bookings
-        .where((b) =>
-            b.status == 'accepted' ||
-            b.status == 'in_progress' ||
-            b.status == 'pending')
-        .toList()
-      ..sort((a, b) {
-        // Priorité : accepted/in_progress avant pending
-        final aPri =
-            (a.status == 'accepted' || a.status == 'in_progress') ? 0 : 1;
-        final bPri =
-            (b.status == 'accepted' || b.status == 'in_progress') ? 0 : 1;
-        return aPri.compareTo(bPri);
-      });
+    final activeBookings =
+        bookings
+            .where(
+              (b) =>
+                  b.status == 'accepted' ||
+                  b.status == 'in_progress' ||
+                  b.status == 'pending',
+            )
+            .toList()
+          ..sort((a, b) {
+            // Priorité : accepted/in_progress avant pending
+            final aPri = (a.status == 'accepted' || a.status == 'in_progress')
+                ? 0
+                : 1;
+            final bPri = (b.status == 'accepted' || b.status == 'in_progress')
+                ? 0
+                : 1;
+            return aPri.compareTo(bPri);
+          });
 
     if (activeBookings.isEmpty) {
-      return const SizedBox
-          .shrink(); // Ne rien afficher si pas de course active
+      return const SizedBox.shrink(); // Ne rien afficher si pas de course active
     }
 
     final activeBooking = activeBookings.first;
@@ -2049,8 +2198,12 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     child: Icon(
                       Icons.directions_car,
                       color: Colors.white,
-                      size: ResponsiveHelper.iconSize(context,
-                          small: 20, medium: 24, large: 28),
+                      size: ResponsiveHelper.iconSize(
+                        context,
+                        small: 20,
+                        medium: 24,
+                        large: 28,
+                      ),
                     ),
                   ),
                   SizedBox(width: padding),
@@ -2086,17 +2239,24 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       onPressed: () {
                         if (isPending) {
                           context.push(
-                              '/driver-selection/${activeBooking.bookingId}');
+                            '/driver-selection/${activeBooking.bookingId}',
+                          );
                           return;
                         }
-                        final route = BookingNavigationHelper
-                            .clientRouteForBooking(activeBooking);
+                        final route =
+                            BookingNavigationHelper.clientRouteForBooking(
+                              activeBooking,
+                            );
                         if (route != null) context.push(route);
                       },
                       icon: Icon(
                         isPending ? Icons.hourglass_empty : Icons.map,
-                        size: ResponsiveHelper.iconSize(context,
-                            small: 16, medium: 18, large: 20),
+                        size: ResponsiveHelper.iconSize(
+                          context,
+                          small: 16,
+                          medium: 18,
+                          large: 20,
+                        ),
                       ),
                       label: Text(
                         isPending ? 'Continuer l\'attente' : 'Suivre',
@@ -2113,8 +2273,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           vertical: padding * 0.8,
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(borderRadius * 0.8),
+                          borderRadius: BorderRadius.circular(
+                            borderRadius * 0.8,
+                          ),
                         ),
                       ),
                     ),
@@ -2125,8 +2286,12 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           onPressed: () => _cancelBooking(activeBooking),
                           icon: Icon(
                             Icons.cancel_outlined,
-                            size: ResponsiveHelper.iconSize(context,
-                                small: 20, medium: 22, large: 24),
+                            size: ResponsiveHelper.iconSize(
+                              context,
+                              small: 20,
+                              medium: 22,
+                              large: 24,
+                            ),
                             color: AppTheme.errorRed,
                           ),
                           tooltip: 'Annuler la course',
@@ -2151,20 +2316,24 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   Widget _buildBookingsTab(List<Booking> bookings) {
     final historyBookings = bookings.where((b) => b.driverId != null).toList();
     final activeBookings = bookings
-        .where((b) =>
-            b.status == 'pending' ||
-            b.status == 'accepted' ||
-            b.status == 'in_progress')
+        .where(
+          (b) =>
+              b.status == 'pending' ||
+              b.status == 'accepted' ||
+              b.status == 'in_progress',
+        )
         .toList();
     final List<Booking> filteredBookings = historyBookings.where((b) {
       if (_bookingFilter == 'all') return true;
       return b.status == _bookingFilter;
     }).toList();
 
-    final completed =
-        filteredBookings.where((b) => b.status == 'completed').toList();
-    final cancelled =
-        filteredBookings.where((b) => b.status == 'cancelled').toList();
+    final completed = filteredBookings
+        .where((b) => b.status == 'completed')
+        .toList();
+    final cancelled = filteredBookings
+        .where((b) => b.status == 'cancelled')
+        .toList();
 
     final Map<String, List<Booking>> groupedByDate = {};
     for (final b in filteredBookings) {
@@ -2179,8 +2348,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       final date = DateTime.parse(dateKey);
       final now = DateTime.now();
       final todayKey = DateFormat('yyyy-MM-dd').format(now);
-      final yesterdayKey = DateFormat('yyyy-MM-dd')
-          .format(now.subtract(const Duration(days: 1)));
+      final yesterdayKey = DateFormat(
+        'yyyy-MM-dd',
+      ).format(now.subtract(const Duration(days: 1)));
       if (dateKey == todayKey) return 'Aujourd\'hui';
       if (dateKey == yesterdayKey) return 'Hier';
       try {
@@ -2336,7 +2506,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: Theme.of(context)
                                   .colorScheme
@@ -2349,9 +2521,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ),
@@ -2362,22 +2534,17 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(15, 0, 15, 16),
                     sliver: SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final booking = dateBookings[index];
-                          return RepaintBoundary(
-                            key: ValueKey(
-                                'booking_${booking.bookingId ?? index}_$index'),
-                            child:
-                                _bookingCard(booking, displayIndex: index + 1)
-                                    .animate()
-                                    .fadeIn(
-                                        duration: 180.ms,
-                                        delay: (index * 28).ms),
-                          );
-                        },
-                        childCount: dateBookings.length,
-                      ),
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final booking = dateBookings[index];
+                        return RepaintBoundary(
+                          key: ValueKey(
+                            'booking_${booking.bookingId ?? index}_$index',
+                          ),
+                          child: _bookingCard(booking, displayIndex: index + 1)
+                              .animate()
+                              .fadeIn(duration: 180.ms, delay: (index * 28).ms),
+                        );
+                      }, childCount: dateBookings.length),
                     ),
                   ),
                 ],
@@ -2398,8 +2565,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       builder: (context, snap) {
         final list = snap.data ?? [];
         if (list.isEmpty) return const SizedBox.shrink();
-        final pending =
-            list.where((b) => (b['status'] ?? 'pending') == 'pending').length;
+        final pending = list
+            .where((b) => (b['status'] ?? 'pending') == 'pending')
+            .length;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2407,11 +2575,13 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               padding: const EdgeInsets.only(bottom: 12),
               child: Row(
                 children: [
-                  Icon(Icons.directions_bus,
-                      size: 22,
-                      color: isDark
-                          ? AppTheme.darkAccentYellow
-                          : AppTheme.accentGold),
+                  Icon(
+                    Icons.directions_bus,
+                    size: 22,
+                    color: isDark
+                        ? AppTheme.darkAccentYellow
+                        : AppTheme.accentGold,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     'Réservations bus',
@@ -2457,8 +2627,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               final dateStr = date != null
                   ? DateFormat('d MMM yyyy', 'fr_FR').format(date)
                   : '—';
-              final companyName =
-                  b['companyName']?.toString() ?? 'Compagnie';
+              final companyName = b['companyName']?.toString() ?? 'Compagnie';
               final departure = b['departure']?.toString() ?? '';
               final destination = b['destination']?.toString() ?? '';
               final status = b['status']?.toString() ?? 'pending';
@@ -2478,8 +2647,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.directions_bus,
-                        color: AppTheme.accentGold, size: 28),
+                    Icon(
+                      Icons.directions_bus,
+                      color: AppTheme.accentGold,
+                      size: 28,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -2498,9 +2670,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                               '$departure → $destination',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -2517,14 +2689,16 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: status == 'pending'
                             ? AppTheme.primaryGreen.withOpacity(0.15)
                             : Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerHighest
-                                .withOpacity(0.6),
+                                  .colorScheme
+                                  .surfaceContainerHighest
+                                  .withOpacity(0.6),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
@@ -2549,7 +2723,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   Widget _buildHistoryStatCard(
-      String label, String value, IconData icon, Color color) {
+    String label,
+    String value,
+    IconData icon,
+    Color color,
+  ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(12),
@@ -2657,7 +2835,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       );
     }
 
-    final walletStream = _walletSnapshotStream ??
+    final walletStream =
+        _walletSnapshotStream ??
         WalletService.watchClientWalletForSession(
           clientId: _clientId,
           phoneE164: _clientPhoneE164,
@@ -2694,7 +2873,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       color: AppTheme.primaryOrange.withOpacity(0.12),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                          color: AppTheme.primaryOrange.withOpacity(0.5)),
+                        color: AppTheme.primaryOrange.withOpacity(0.5),
+                      ),
                     ),
                     child: Row(
                       children: [
@@ -2704,8 +2884,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           child: Text(
                             '${outstanding.toStringAsFixed(0)} FCFA à régulariser : ce montant sera ajouté automatiquement sur la facture de votre prochaine course (annulation précédente).',
                             style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                color: Theme.of(context).colorScheme.onSurface),
+                              fontSize: 13,
+                              color: Theme.of(context).colorScheme.onSurface,
+                            ),
                           ),
                         ),
                       ],
@@ -2730,10 +2911,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     borderRadius: BorderRadius.circular(20),
                     boxShadow: [
                       BoxShadow(
-                        color: (isNegative
-                                ? AppTheme.errorRed
-                                : AppTheme.accentGold)
-                            .withOpacity(0.3),
+                        color:
+                            (isNegative
+                                    ? AppTheme.errorRed
+                                    : AppTheme.accentGold)
+                                .withOpacity(0.3),
                         blurRadius: 12,
                         offset: const Offset(0, 4),
                       ),
@@ -2761,7 +2943,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                               fit: BoxFit.contain,
                               errorBuilder: (_, __, ___) => Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 6),
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.white.withOpacity(0.2),
                                   borderRadius: BorderRadius.circular(12),
@@ -2795,11 +2979,13 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           return FadeTransition(
                             opacity: animation,
                             child: ScaleTransition(
-                              scale:
-                                  Tween<double>(begin: 0.95, end: 1.0).animate(
-                                CurvedAnimation(
-                                    parent: animation, curve: Curves.easeOut),
-                              ),
+                              scale: Tween<double>(begin: 0.95, end: 1.0)
+                                  .animate(
+                                    CurvedAnimation(
+                                      parent: animation,
+                                      curve: Curves.easeOut,
+                                    ),
+                                  ),
                               child: child,
                             ),
                           );
@@ -2847,13 +3033,14 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Theme.of(context).colorScheme.primary,
                       side: BorderSide(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .primary
-                              .withOpacity(0.5)),
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.primary.withOpacity(0.5),
+                      ),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                   ),
                 ),
@@ -2916,7 +3103,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     if (snapshot.hasData && snapshot.data != null) {
                       return Padding(
                         padding: EdgeInsets.only(
-                            bottom: ResponsiveHelper.sectionSpacing(context)),
+                          bottom: ResponsiveHelper.sectionSpacing(context),
+                        ),
                         child: ScoreBadge(
                           score: snapshot.data!,
                           label: 'Score de fiabilité',

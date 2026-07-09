@@ -159,6 +159,11 @@ class SecurityService {
 
     final trail = _normalizeTrail(booking['rideLocationTrail']);
     final route = _normalizeRoute(booking['routeCoordinates']);
+    final routeForFirestore =
+        FirestorePayloadHelper.encodeRouteCoordinatesForFirestore(
+              route.take(500).toList(),
+            ) ??
+            const <Map<String, double>>[];
 
     return {
       'bookingId': bookingId,
@@ -188,7 +193,7 @@ class SecurityService {
       'driverProfilePhotoUrl': driverData?['profilePhotoUrl'],
       'driverLocationAtSos': booking['driverLocation'],
       'clientLocationAtSos': booking['clientLocation'],
-      'routeCoordinates': route.take(500).toList(),
+      'routeCoordinates': routeForFirestore,
       'rideLocationTrail': trail.length > 200
           ? trail.sublist(trail.length - 200)
           : trail,

@@ -27,13 +27,13 @@ class RidePhaseStatusBanner extends StatelessWidget {
         return forDriver ? 'Récupérer le client' : 'Votre chauffeur arrive';
       case 'arrived':
       case 'driver_arrived':
-        return forDriver ? 'En attente du client' : 'Votre chauffeur vous attend';
+        return forDriver
+            ? 'En attente du client'
+            : 'Votre chauffeur vous attend';
       case 'departed':
         return forDriver ? 'Départ enregistré' : 'Course démarrée';
       case 'en_route':
-        return forDriver
-            ? 'Direction destination'
-            : 'Direction destination';
+        return forDriver ? 'Direction destination' : 'Direction destination';
       case 'arrived_destination':
         return forDriver ? 'Course terminée' : 'Vous êtes arrivé';
       default:
@@ -93,14 +93,18 @@ class RidePhaseStatusBanner extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            padding: EdgeInsets.all(compact ? 10 : 14),
+            padding: EdgeInsets.all(compact ? 8 : 14),
             decoration: BoxDecoration(
               color: AppTheme.accentGold.withOpacity(0.18),
               borderRadius: BorderRadius.circular(br),
             ),
-            child: Icon(icon, color: AppTheme.accentGold, size: compact ? 22 : 26),
+            child: Icon(
+              icon,
+              color: AppTheme.accentGold,
+              size: compact ? 20 : 26,
+            ),
           ),
-          SizedBox(width: compact ? 12 : 16),
+          SizedBox(width: compact ? 10 : 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -109,19 +113,25 @@ class RidePhaseStatusBanner extends StatelessWidget {
                 Text(
                   label,
                   style: GoogleFonts.poppins(
-                    fontSize: compact ? 14 : 16,
+                    fontSize: compact ? 13 : 16,
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurface,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
                     style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: AppTheme.grey600,
+                      fontSize: compact ? 11 : 12,
+                      color: theme.colorScheme.onSurface.withValues(
+                        alpha: isDark ? 0.86 : 0.72,
+                      ),
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ],

@@ -42,7 +42,6 @@ void main() {
 
       expect(computed, 4000);
     });
-
     test('ne retourne jamais un montant négatif', () {
       final computed = WalletService.computeWithdrawableFromTransactions([
         {'type': 'withdrawal', 'amount': 4000},

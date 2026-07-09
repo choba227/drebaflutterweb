@@ -359,6 +359,151 @@ class WalletService {
     }
   }
 
+  static double _commissionDueFromData(Map<String, dynamic>? data) {
+    return (data?['commissionDue'] as num?)?.toDouble() ?? 0.0;
+  }
+
+  static double _rechargeCreditFromData(Map<String, dynamic>? data) {
+    return (data?['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
+  }
+
+  /// Identifiants possibles du portefeuille chauffeur (UID Firebase + téléphone 8 chiffres).
+  static Set<String> driverWalletLookupIds({
+    String? driverId,
+    String? phoneE164,
+  }) {
+    final ids = <String>{};
+    if (driverId != null && driverId.trim().isNotEmpty) {
+      ids.add(driverId.trim());
+    }
+    final digits = phoneE164?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (digits.length >= 8) {
+      ids.add(digits.substring(digits.length - 8));
+    } else if (digits.isNotEmpty) {
+      ids.add(digits);
+    }
+    return ids;
+  }
+
+  /// ID canonique du portefeuille chauffeur.
+  /// Priorité : identifiant session Firestore, sinon téléphone 8 chiffres.
+  static String? canonicalDriverWalletId({
+    String? driverId,
+    String? phoneE164,
+  }) {
+    final trimmed = driverId?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+    final digits = phoneE164?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (digits.length >= 8) return digits.substring(digits.length - 8);
+    if (digits.isNotEmpty) return digits;
+    return null;
+  }
+
+  static final Set<String> _driverWalletConsolidationAttempted = {};
+
+  /// Prépare le portefeuille chauffeur à la connexion : création + fusion des doublons.
+  static Future<void> prepareDriverWalletSession({
+    String? driverId,
+    String? phoneE164,
+  }) async {
+    final canonical = canonicalDriverWalletId(
+      driverId: driverId,
+      phoneE164: phoneE164,
+    );
+    if (canonical == null || canonical.isEmpty) return;
+
+    await ensureDriverWallet(canonical);
+
+    final lookupIds = driverWalletLookupIds(
+      driverId: driverId,
+      phoneE164: phoneE164,
+    );
+    if (lookupIds.length <= 1) return;
+
+    final consolidationKey = lookupIds.join('|');
+    if (_driverWalletConsolidationAttempted.contains(consolidationKey)) return;
+    _driverWalletConsolidationAttempted.add(consolidationKey);
+
+    try {
+      await _consolidateDriverWallets(
+        canonicalId: canonical,
+        lookupIds: lookupIds,
+      );
+    } catch (e) {
+      debugPrint('WalletService prepareDriverWalletSession: $e');
+    }
+  }
+
+  /// Fusionne les soldes éparpillés (ex. wallet alimenté sur phone8, session sur UID).
+  static Future<void> _consolidateDriverWallets({
+    required String canonicalId,
+    required Set<String> lookupIds,
+  }) async {
+    final others = lookupIds.where((id) => id != canonicalId).toList();
+    if (others.isEmpty) return;
+
+    final firestore = FirebaseFirestore.instance;
+    final canonicalRef = firestore
+        .collection(_driverCreditsCollection)
+        .doc(canonicalId);
+
+    await firestore.runTransaction((tx) async {
+      final canonicalSnap = await tx.get(canonicalRef);
+      var balance = _balanceFromData(canonicalSnap.data());
+      var commissionDue = _commissionDueFromData(canonicalSnap.data());
+      var rechargeCredit = _rechargeCreditFromData(canonicalSnap.data());
+      var withdrawable = _withdrawableFromData(canonicalSnap.data());
+      var moved = false;
+
+      for (final otherId in others) {
+        final otherRef = firestore
+            .collection(_driverCreditsCollection)
+            .doc(otherId);
+        final otherSnap = await tx.get(otherRef);
+        if (!otherSnap.exists) continue;
+
+        final otherData = otherSnap.data();
+        final otherBalance = _balanceFromData(otherData);
+        final otherCommissionDue = _commissionDueFromData(otherData);
+        final otherRechargeCredit = _rechargeCreditFromData(otherData);
+        final otherWithdrawable = _withdrawableFromData(otherData);
+        if (otherBalance == 0 &&
+            otherCommissionDue == 0 &&
+            otherRechargeCredit == 0 &&
+            otherWithdrawable == 0) {
+          continue;
+        }
+
+        balance += otherBalance;
+        commissionDue += otherCommissionDue;
+        rechargeCredit += otherRechargeCredit;
+        withdrawable += otherWithdrawable;
+        moved = true;
+
+        tx.set(otherRef, {
+          'balance': 0.0,
+          'commissionDue': 0.0,
+          'rechargeCredit': 0.0,
+          'withdrawableEarnings': 0.0,
+          'mergedInto': canonicalId,
+          'mergedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+
+      if (!moved && canonicalSnap.exists) return;
+
+      tx.set(canonicalRef, {
+        'driverId': canonicalId,
+        'balance': balance,
+        'commissionDue': commissionDue,
+        'rechargeCredit': rechargeCredit,
+        'withdrawableEarnings': withdrawable,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    });
+  }
+
   /// Débiter portefeuille client (paiement course)
   static Future<bool> debitClientWallet({
     required String clientId,
@@ -654,6 +799,7 @@ class WalletService {
   static Future<void> repairWithdrawableEarningsIfUndershot(
     String driverId, {
     bool force = false,
+    Set<String>? lookupIds,
   }) async {
     if (driverId.trim().isEmpty) return;
     if (!force && _withdrawableRepairAttempted.contains(driverId)) return;
@@ -668,16 +814,24 @@ class WalletService {
       if (!doc.exists) return;
       final stored = _withdrawableFromData(doc.data());
 
-      final txSnap = await FirebaseFirestore.instance
-          .collection(_transactionsCollection)
-          .where('driverId', isEqualTo: driverId)
-          .where('status', isEqualTo: 'completed')
-          .limit(500)
-          .get();
-
-      final computed = computeWithdrawableFromTransactions(
-        txSnap.docs.map((d) => d.data()),
+      final targetIds = (lookupIds == null || lookupIds.isEmpty)
+          ? <String>{driverId}
+          : lookupIds;
+      final txSnaps = await Future.wait(
+        targetIds.map(
+          (id) => FirebaseFirestore.instance
+              .collection(_transactionsCollection)
+              .where('driverId', isEqualTo: id)
+              .where('status', isEqualTo: 'completed')
+              .limit(500)
+              .get(),
+        ),
       );
+
+      final allTxData = txSnaps.expand(
+        (snap) => snap.docs.map((d) => d.data()),
+      );
+      final computed = computeWithdrawableFromTransactions(allTxData);
 
       if (computed > stored + 0.5) {
         await ref.set({
@@ -714,6 +868,40 @@ class WalletService {
     }
   }
 
+  /// Snapshot agrégé pour la session chauffeur (UID + téléphone éventuel).
+  static Future<DriverWalletFunds> getDriverWalletFundsForSession({
+    String? driverId,
+    String? phoneE164,
+  }) async {
+    final canonical = canonicalDriverWalletId(
+      driverId: driverId,
+      phoneE164: phoneE164,
+    );
+    if (canonical == null || canonical.isEmpty) {
+      return const DriverWalletFunds(balance: 0, withdrawableEarnings: 0);
+    }
+
+    final ids = driverWalletLookupIds(driverId: driverId, phoneE164: phoneE164);
+    await prepareDriverWalletSession(driverId: driverId, phoneE164: phoneE164);
+    await repairWithdrawableEarningsIfUndershot(canonical, lookupIds: ids);
+
+    double balance = 0;
+    double withdrawable = 0;
+    for (final id in ids) {
+      final doc = await FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(id)
+          .get();
+      final data = doc.data();
+      balance += _balanceFromData(data);
+      withdrawable += _withdrawableFromData(data);
+    }
+    return DriverWalletFunds(
+      balance: balance,
+      withdrawableEarnings: withdrawable,
+    );
+  }
+
   static Stream<DriverWalletFunds> watchDriverWalletFunds(String driverId) {
     if (driverId.trim().isEmpty) {
       return Stream.value(
@@ -736,6 +924,62 @@ class WalletService {
             // Tentative de rattrapage opportuniste si la carte affiche 0 à tort.
             unawaited(
               repairWithdrawableEarningsIfUndershot(driverId, force: true),
+            );
+          }
+          return funds;
+        });
+  }
+
+  /// Stream agrégé pour la session chauffeur (UID + téléphone éventuel).
+  static Stream<DriverWalletFunds> watchDriverWalletFundsForSession({
+    String? driverId,
+    String? phoneE164,
+  }) {
+    final canonical = canonicalDriverWalletId(
+      driverId: driverId,
+      phoneE164: phoneE164,
+    );
+    final ids = driverWalletLookupIds(driverId: driverId, phoneE164: phoneE164);
+    if (canonical == null || canonical.isEmpty || ids.isEmpty) {
+      return Stream.value(
+        const DriverWalletFunds(balance: 0, withdrawableEarnings: 0),
+      );
+    }
+
+    unawaited(
+      prepareDriverWalletSession(driverId: driverId, phoneE164: phoneE164),
+    );
+    unawaited(repairWithdrawableEarningsIfUndershot(canonical, lookupIds: ids));
+
+    if (ids.length == 1) {
+      return watchDriverWalletFunds(canonical);
+    }
+
+    final whereInIds = ids.take(10).toList(growable: false);
+    return FirebaseFirestore.instance
+        .collection(_driverCreditsCollection)
+        .where(FieldPath.documentId, whereIn: whereInIds)
+        .snapshots()
+        .map((snap) {
+          var balance = 0.0;
+          var withdrawable = 0.0;
+          for (final doc in snap.docs) {
+            final data = doc.data();
+            balance += _balanceFromData(data);
+            withdrawable += _withdrawableFromData(data);
+          }
+
+          final funds = DriverWalletFunds(
+            balance: balance,
+            withdrawableEarnings: withdrawable,
+          );
+          if (funds.withdrawableEarnings <= 0 && funds.balance > 0) {
+            unawaited(
+              repairWithdrawableEarningsIfUndershot(
+                canonical,
+                force: true,
+                lookupIds: ids,
+              ),
             );
           }
           return funds;

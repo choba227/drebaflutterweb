@@ -808,7 +808,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             const ConnectivityBanner(),
             if (_booking?.clientName != null || _booking?.clientPhone != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
                 child: RideContactCard(
                   name: _clientDetails != null
                       ? _clientDetails!.fullName
@@ -819,11 +819,12 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                       ? 'Client DREBA'
                       : null,
                   avatarUrl: _clientDetails?.profilePhotoUrl,
+                  compact: true,
                 ),
               ),
             if ((_booking?.clientId ?? '').isNotEmpty)
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
                 child: ClientReliabilityBadge(
                   clientId: _booking?.clientId,
                   clientName: _booking?.clientName,
@@ -831,7 +832,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                 ),
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
               child: RideTimelineStepper(
                 variant: RideTimelineVariant.driver,
                 bookingStatus: _booking?.status ?? 'accepted',
@@ -840,7 +841,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
               child: RidePhaseStatusBanner(
                 rideStatus: status,
                 forDriver: true,
@@ -848,14 +849,14 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: SizedBox(
-                width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: Align(
+                alignment: Alignment.centerRight,
                 child: RideChatButton(
                   onTap: _openRideChat,
                   unreadCount: _chatUnreadCount,
-                  compact: false,
-                  label: 'Message au client',
+                  compact: true,
+                  label: 'Message',
                 ),
               ),
             ),
@@ -966,14 +967,14 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     final surfaceColor = Theme.of(context).colorScheme.surface;
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.36,
+        maxHeight: MediaQuery.of(context).size.height * 0.31,
       ),
       child: Container(
         padding: EdgeInsets.fromLTRB(
           hp,
-          vp,
+          vp * 0.72,
           hp,
-          MediaQuery.of(context).padding.bottom + vp,
+          MediaQuery.of(context).padding.bottom + (vp * 0.72),
         ),
         decoration: BoxDecoration(
           color: surfaceColor,
@@ -988,41 +989,41 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                 _buildAddressRow(
                   Icons.trip_origin,
                   _booking!.pickupAddress,
-                  iconSize,
-                  bodySize,
+                  iconSize - 1,
+                  bodySize - 0.8,
                 ),
               if (_booking?.destinationAddress != null) ...[
-                SizedBox(height: sp),
+                SizedBox(height: sp * 0.7),
                 _buildAddressRow(
                   Icons.location_on,
                   _booking!.destinationAddress!,
-                  iconSize,
-                  bodySize,
+                  iconSize - 1,
+                  bodySize - 0.8,
                 ),
               ],
               if ((status == 'driver_approaching' || status.isEmpty) &&
                   (distanceToPickup != null ||
                       _lastRouteDurationSeconds != null)) ...[
-                SizedBox(height: sp),
+                SizedBox(height: sp * 0.7),
                 _buildDistanceEtaRow(
                   distanceMeters: distanceToPickup ?? _lastRouteDistanceMeters,
                   durationSeconds: _lastRouteDurationSeconds,
                   label: 'jusqu\'au point de prise en charge',
-                  bodySize: bodySize,
+                  bodySize: bodySize - 0.8,
                 ),
               ],
               if ((status == 'en_route' || status == 'departed') &&
                   (distanceToDest != null ||
                       _lastRouteDurationSeconds != null)) ...[
-                SizedBox(height: sp),
+                SizedBox(height: sp * 0.7),
                 _buildDistanceEtaRow(
                   distanceMeters: distanceToDest ?? _lastRouteDistanceMeters,
                   durationSeconds: _lastRouteDurationSeconds,
                   label: 'jusqu\'à la destination',
-                  bodySize: bodySize,
+                  bodySize: bodySize - 0.8,
                 ),
               ],
-              SizedBox(height: sp),
+              SizedBox(height: sp * 0.7),
               Row(
                 children: [
                   if ((status == 'driver_approaching' || status.isEmpty) &&

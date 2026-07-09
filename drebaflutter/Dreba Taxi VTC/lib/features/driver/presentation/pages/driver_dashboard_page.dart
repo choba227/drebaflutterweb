@@ -4550,17 +4550,25 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             onTap: () async {
                               HapticFeedbackHelper.light();
                               Navigator.pop(context);
+                              final type =
+                                  (n['type'] as String?) ?? 'new_booking';
+                              final screen = n['screen'] as String?;
                               if (!isRead && n['id'] != null) {
                                 final recipientKey =
                                     n['_recipientKey'] as String? ?? driverId;
-                                _firestore.markDriverNotificationReadForSession(
-                                  notificationId: n['id'] as String,
-                                  recipientKey: recipientKey,
+                                unawaited(
+                                  _firestore
+                                      .markDriverNotificationReadForSession(
+                                        notificationId: n['id'] as String,
+                                        recipientKey: recipientKey,
+                                      ),
                                 );
                               }
-                              if (bookingId != null && mounted) {
-                                context.push('/driver-active-ride/$bookingId');
-                              }
+                              await NotificationService.handleInAppNotificationTap(
+                                type: type,
+                                bookingId: bookingId,
+                                screen: screen,
+                              );
                             },
                             borderRadius: BorderRadius.circular(12),
                             child: _buildDriverNotificationItem(

@@ -58,15 +58,15 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       'Notifications Taxi DREBA – courses, réservations, portefeuille';
   const AndroidNotificationChannel backgroundChannel =
       AndroidNotificationChannel(
-    channelId,
-    channelName,
-    description: channelDescription,
-    importance: Importance.max,
-    playSound: true,
-    enableVibration: true,
-    showBadge: true,
-    sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
-  );
+        channelId,
+        channelName,
+        description: channelDescription,
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        showBadge: true,
+        sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
+      );
 
   final localNotifications = FlutterLocalNotificationsPlugin();
 
@@ -77,9 +77,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     );
     await localNotifications.initialize(settings: initSettings);
 
-    final androidPlatform =
-        localNotifications.resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+    final androidPlatform = localNotifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     await androidPlatform?.createNotificationChannel(backgroundChannel);
 
     final type = message.data['type']?.toString() ?? 'notification';
@@ -91,7 +92,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final payload = bookingId.isNotEmpty ? '$type:$bookingId' : null;
 
     await localNotifications.show(
-      id: message.messageId?.hashCode ??
+      id:
+          message.messageId?.hashCode ??
           (DateTime.now().millisecondsSinceEpoch % 100000),
       title: (titleFromData != null && titleFromData.isNotEmpty)
           ? titleFromData
@@ -115,7 +117,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
           playSound: true,
           enableVibration: true,
           vibrationPattern: _vibrationPattern(urgent: urgent),
-          sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
+          sound: RawResourceAndroidNotificationSound(
+            _kAndroidNotificationSound,
+          ),
         ),
         iOS: const DarwinNotificationDetails(
           presentAlert: true,
@@ -178,15 +182,15 @@ class NotificationService {
       'Notifications Taxi DREBA – courses, réservations, portefeuille';
   static const AndroidNotificationChannel _androidChannel =
       AndroidNotificationChannel(
-    _channelId,
-    _channelName,
-    description: _channelDescription,
-    importance: Importance.max,
-    playSound: true,
-    sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
-    enableVibration: true,
-    showBadge: true,
-  );
+        _channelId,
+        _channelName,
+        description: _channelDescription,
+        importance: Importance.max,
+        playSound: true,
+        sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
+        enableVibration: true,
+        showBadge: true,
+      );
 
   static final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -218,7 +222,8 @@ class NotificationService {
     try {
       if (!_backgroundHandlerRegistered) {
         FirebaseMessaging.onBackgroundMessage(
-            firebaseMessagingBackgroundHandler);
+          firebaseMessagingBackgroundHandler,
+        );
         _backgroundHandlerRegistered = true;
       }
 
@@ -239,9 +244,10 @@ class NotificationService {
       );
 
       if (!_androidChannelCreated) {
-        final androidPlatform =
-            _localNotifications.resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin>();
+        final androidPlatform = _localNotifications
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
         await androidPlatform?.createNotificationChannel(_androidChannel);
         await androidPlatform?.requestNotificationsPermission();
         _androidChannelCreated = true;
@@ -284,12 +290,13 @@ class NotificationService {
       );
       final authorized =
           settings.authorizationStatus == AuthorizationStatus.authorized ||
-              settings.authorizationStatus == AuthorizationStatus.provisional;
+          settings.authorizationStatus == AuthorizationStatus.provisional;
       if (!authorized) return false;
 
-      final androidPlatform =
-          _localNotifications.resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
+      final androidPlatform = _localNotifications
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       await androidPlatform?.requestNotificationsPermission();
 
       // Get FCM token (ne pas logger le token en production - données sensibles)
@@ -334,6 +341,52 @@ class NotificationService {
     _navigateFromPayload(type, bookingId);
   }
 
+  /// Point d'entrée commun pour clics in-app (cloche) et push.
+  static Future<void> handleInAppNotificationTap({
+    String? type,
+    String? bookingId,
+    String? screen,
+  }) async {
+    final resolvedType = (type ?? '').trim().isEmpty
+        ? 'booking_update'
+        : type!.trim();
+    final resolvedBookingId = (bookingId ?? '').trim();
+    await _navigateFromPayload(resolvedType, resolvedBookingId, screen: screen);
+  }
+
+  static String _defaultRouteForNotificationType({
+    required String type,
+    required bool isDriver,
+    required bool isClient,
+  }) {
+    final t = type.trim().toLowerCase();
+    if (isClient) {
+      switch (t) {
+        case 'recharge_status':
+        case 'wallet_update':
+        case 'payment_update':
+          return '/client-dashboard?tab=2';
+        case 'bookings':
+        case 'history':
+          return '/client-dashboard?tab=3';
+        default:
+          return '/client-dashboard?tab=0';
+      }
+    }
+    if (isDriver) {
+      switch (t) {
+        case 'withdrawal_status':
+        case 'finance_update':
+          return '/driver-dashboard?tab=3';
+        case 'history':
+          return '/driver-dashboard?tab=2';
+        default:
+          return '/driver-dashboard?tab=1';
+      }
+    }
+    return '/welcome';
+  }
+
   static void _handleMessageOpenedApp(RemoteMessage message) {
     _navigateFromNotification(message);
   }
@@ -342,19 +395,21 @@ class NotificationService {
     final type = (message.data['type'] as String?)?.trim().isNotEmpty == true
         ? (message.data['type'] as String).trim()
         : 'new_booking';
-    final bookingId = (message.data['bookingId'] ??
-            message.data['booking_id'] ??
-            message.data['booking'] ??
-            message.data['id'] ??
-            '')
-        .toString()
-        .trim();
-    final screen = (message.data['screen'] ??
-            message.data['target'] ??
-            message.data['route'] ??
-            '')
-        .toString()
-        .trim();
+    final bookingId =
+        (message.data['bookingId'] ??
+                message.data['booking_id'] ??
+                message.data['booking'] ??
+                message.data['id'] ??
+                '')
+            .toString()
+            .trim();
+    final screen =
+        (message.data['screen'] ??
+                message.data['target'] ??
+                message.data['route'] ??
+                '')
+            .toString()
+            .trim();
     _navigateFromPayload(type, bookingId, screen: screen);
   }
 
@@ -370,21 +425,22 @@ class NotificationService {
     String? screen,
   }) async {
     try {
-      if (bookingId.isNotEmpty) {
-        final driverId = await SessionService.getDriverId();
-        final clientPhone = await SessionService.getClientPhoneE164();
-        final isDriver = driverId != null && driverId.isNotEmpty;
-        final isClient = clientPhone != null && clientPhone.isNotEmpty;
-        final s = (screen ?? '').trim().toLowerCase();
+      final driverId = await SessionService.getDriverId();
+      final clientPhone = await SessionService.getClientPhoneE164();
+      final isDriver = driverId != null && driverId.isNotEmpty;
+      final isClient = clientPhone != null && clientPhone.isNotEmpty;
+      final s = (screen ?? '').trim().toLowerCase();
 
+      if (bookingId.isNotEmpty) {
         if (type == 'ride_chat' && bookingId.isNotEmpty) {
           if (isDriver) {
             AppRouter.router.go('/driver-active-ride/$bookingId');
             return;
           }
           if (isClient) {
-            final route =
-                await BookingNavigationHelper.clientRouteForBookingId(bookingId);
+            final route = await BookingNavigationHelper.clientRouteForBookingId(
+              bookingId,
+            );
             AppRouter.router.go(route);
             return;
           }
@@ -420,14 +476,16 @@ class NotificationService {
               case 'client_waiting':
               case 'waiting_driver':
                 AppRouter.router.go(
-                    '${BookingNavigationHelper.waitingDriverPrefix}/$bookingId');
+                  '${BookingNavigationHelper.waitingDriverPrefix}/$bookingId',
+                );
                 return;
               case 'client_active_ride':
               case 'client_trip':
               case 'active_ride':
                 final clientRoute =
                     await BookingNavigationHelper.clientRouteForBookingId(
-                        bookingId);
+                      bookingId,
+                    );
                 AppRouter.router.go(clientRoute);
                 return;
               case 'client_bookings':
@@ -483,8 +541,9 @@ class NotificationService {
           if (status == 'pending') {
             AppRouter.router.go('/driver-selection/$bookingId');
           } else if (status == 'accepted' || status == 'in_progress') {
-            final route =
-                await BookingNavigationHelper.clientRouteForBookingId(bookingId);
+            final route = await BookingNavigationHelper.clientRouteForBookingId(
+              bookingId,
+            );
             AppRouter.router.go(route);
           } else if (status == 'completed' || status == 'cancelled') {
             // Retour vers l'historique/réservations du client.
@@ -494,10 +553,17 @@ class NotificationService {
             if (type == 'booking_update') {
               final route =
                   await BookingNavigationHelper.clientRouteForBookingId(
-                      bookingId);
+                    bookingId,
+                  );
               AppRouter.router.go(route);
             } else {
-              AppRouter.router.go('/driver-selection/$bookingId');
+              AppRouter.router.go(
+                _defaultRouteForNotificationType(
+                  type: type,
+                  isDriver: isDriver,
+                  isClient: isClient,
+                ),
+              );
             }
           }
           return;
@@ -507,11 +573,13 @@ class NotificationService {
         AppRouter.router.go('/welcome');
         return;
       }
-      if (type == 'booking_update') {
-        AppRouter.router.go('/client-dashboard?tab=0');
-      } else {
-        AppRouter.router.go('/driver-dashboard?tab=1');
-      }
+      AppRouter.router.go(
+        _defaultRouteForNotificationType(
+          type: type,
+          isDriver: isDriver,
+          isClient: isClient,
+        ),
+      );
     } catch (e) {
       debugPrint('NotificationService navigate error: $e');
     }
@@ -523,10 +591,12 @@ class NotificationService {
     final urgent = _isUrgentNotificationType(type, urgency: urgency);
     final bookingId = message.data['bookingId'] as String? ?? '';
     final payload = bookingId.isNotEmpty ? '$type:$bookingId' : null;
-    final title = message.notification?.title?.trim() ??
+    final title =
+        message.notification?.title?.trim() ??
         (message.data['title'] as String?)?.trim() ??
         'Taxi DREBA';
-    final body = message.notification?.body?.trim() ??
+    final body =
+        message.notification?.body?.trim() ??
         (message.data['body'] as String?)?.trim() ??
         'Nouvelle notification';
     final id = message.messageId?.hashCode ?? message.hashCode;

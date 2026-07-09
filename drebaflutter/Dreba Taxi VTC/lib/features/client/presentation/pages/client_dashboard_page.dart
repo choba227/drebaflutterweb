@@ -2028,32 +2028,26 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                             onTap: () async {
                               HapticFeedbackHelper.light();
                               Navigator.pop(context);
+                              final type =
+                                  (n['type'] as String?) ?? 'booking_update';
+                              final screen = n['screen'] as String?;
                               if (!isRead && n['id'] != null) {
                                 final recipientKey =
                                     n['_recipientKey'] as String? ??
                                     normalizedPhone;
-                                _firestore.markClientNotificationReadForSession(
-                                  notificationId: n['id'] as String,
-                                  recipientKey: recipientKey,
+                                unawaited(
+                                  _firestore
+                                      .markClientNotificationReadForSession(
+                                        notificationId: n['id'] as String,
+                                        recipientKey: recipientKey,
+                                      ),
                                 );
                               }
-                              if (bookingId != null && mounted) {
-                                final booking = await _firestore.getBooking(
-                                  bookingId,
-                                );
-                                if (booking != null) {
-                                  if (booking.status == 'accepted' ||
-                                      booking.status == 'in_progress') {
-                                    final route =
-                                        BookingNavigationHelper.clientRouteForBooking(
-                                          booking,
-                                        );
-                                    if (route != null) context.push(route);
-                                  } else {
-                                    _onTabTap(0);
-                                  }
-                                }
-                              }
+                              await NotificationService.handleInAppNotificationTap(
+                                type: type,
+                                bookingId: bookingId,
+                                screen: screen,
+                              );
                             },
                             borderRadius: BorderRadius.circular(12),
                             child: _buildNotificationItem(

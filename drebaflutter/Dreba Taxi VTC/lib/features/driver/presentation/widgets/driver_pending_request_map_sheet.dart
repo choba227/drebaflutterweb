@@ -134,8 +134,9 @@ class _DriverPendingRequestMapSheetState
     if (dest != null) {
       final stored = widget.booking.routeCoordinates;
       if (stored != null && stored.length >= 3) {
-        pickupToDest =
-            stored.map((c) => LatLng(c[0], c[1])).toList(growable: false);
+        pickupToDest = stored
+            .map((c) => LatLng(c[0], c[1]))
+            .toList(growable: false);
       } else {
         final r2 = await RouteService.calculateRoute(
           startLat: pickup.latitude,
@@ -209,9 +210,9 @@ class _DriverPendingRequestMapSheetState
         : null;
 
     return DraggableScrollableSheet(
-      initialChildSize: 0.92,
-      minChildSize: 0.55,
-      maxChildSize: 0.96,
+      initialChildSize: 0.78,
+      minChildSize: 0.45,
+      maxChildSize: 0.9,
       expand: false,
       builder: (context, scrollController) {
         return Container(
@@ -238,7 +239,7 @@ class _DriverPendingRequestMapSheetState
                 ),
               ),
               Padding(
-                padding: EdgeInsets.fromLTRB(hp, 12, hp, 8),
+                padding: EdgeInsets.fromLTRB(hp, 8, hp, 4),
                 child: Row(
                   children: [
                     Expanded(
@@ -248,7 +249,7 @@ class _DriverPendingRequestMapSheetState
                           Text(
                             RideLabelHelper.rideNameFromBooking(widget.booking),
                             style: GoogleFonts.poppins(
-                              fontSize: 18,
+                              fontSize: 16,
                               fontWeight: FontWeight.w700,
                               color: theme.colorScheme.onSurface,
                             ),
@@ -273,181 +274,197 @@ class _DriverPendingRequestMapSheetState
                 ),
               ),
               Expanded(
-                child: ClipRRect(
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(16)),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ModernMapWidget(
-                        pickupLocation: pickup,
-                        destinationLocation: dest ?? pickup,
-                        initialLat: pickup?.latitude ?? 13.5127,
-                        initialLng: pickup?.longitude ?? 2.1124,
-                        polylines: polylines.isNotEmpty ? polylines : null,
-                        routePointsForAnimation: polylines.isEmpty
-                            ? [...?_toPickupRoute, ...?_pickupToDestRoute]
-                            : null,
-                        customMarkers: driverLatLng != null
-                            ? [
-                                Marker(
-                                  markerId: const MarkerId('driver_preview'),
-                                  position: driverLatLng,
-                                  icon: BitmapDescriptor.defaultMarkerWithHue(
-                                    BitmapDescriptor.hueAzure,
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 220,
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(16),
+                        ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ModernMapWidget(
+                              pickupLocation: pickup,
+                              destinationLocation: dest ?? pickup,
+                              initialLat: pickup?.latitude ?? 13.5127,
+                              initialLng: pickup?.longitude ?? 2.1124,
+                              polylines: polylines.isNotEmpty
+                                  ? polylines
+                                  : null,
+                              routePointsForAnimation: polylines.isEmpty
+                                  ? [...?_toPickupRoute, ...?_pickupToDestRoute]
+                                  : null,
+                              customMarkers: driverLatLng != null
+                                  ? [
+                                      Marker(
+                                        markerId: const MarkerId(
+                                          'driver_preview',
+                                        ),
+                                        position: driverLatLng,
+                                        icon:
+                                            BitmapDescriptor.defaultMarkerWithHue(
+                                              BitmapDescriptor.hueAzure,
+                                            ),
+                                      ),
+                                    ]
+                                  : null,
+                              showMyLocationButton: true,
+                              showZoomControls: true,
+                            ),
+                            if (_loadingRoute)
+                              Container(
+                                color: Colors.black26,
+                                child: const Center(
+                                  child: CircularProgressIndicator(
+                                    color: AppTheme.accentGold,
                                   ),
                                 ),
-                              ]
-                            : null,
-                        showMyLocationButton: true,
-                        showZoomControls: true,
-                      ),
-                      if (_loadingRoute)
-                        Container(
-                          color: Colors.black26,
-                          child: const Center(
-                            child: CircularProgressIndicator(
-                              color: AppTheme.accentGold,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              Flexible(
-                child: ListView(
-                  controller: scrollController,
-                  padding: EdgeInsets.fromLTRB(
-                    hp,
-                    16,
-                    hp,
-                    MediaQuery.paddingOf(context).bottom + 16,
-                  ),
-                  children: [
-                    if (net != null)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: DriverRideAmountDisplay(
-                          netAmount: net,
-                          grossAmount: gross,
-                          netFontSize: 22,
+                              ),
+                          ],
                         ),
                       ),
-                    const SizedBox(height: 12),
-                    ClientReliabilityBadge(
-                      clientId: widget.booking.clientId,
-                      clientName: widget.booking.clientName,
                     ),
-                    const SizedBox(height: 12),
-                    _addressTile(
-                      Icons.my_location_rounded,
-                      'Votre position',
-                      _toPickupDistanceM != null
-                          ? DistanceFormatHelper.formatMeters(_toPickupDistanceM!)
-                          : 'Calcul…',
-                      AppTheme.accentGold,
-                    ),
-                    _addressTile(
-                      Icons.trip_origin_rounded,
-                      'Prise en charge',
-                      widget.booking.pickupAddress,
-                      AppTheme.primaryOrange,
-                    ),
-                    if (widget.booking.destinationAddress != null)
-                      _addressTile(
-                        Icons.flag_rounded,
-                        'Destination',
-                        widget.booking.destinationAddress!,
-                        AppTheme.primaryGreen,
-                      ),
-                    if (_tripDistanceM != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Course : ${DistanceFormatHelper.formatMeters(_tripDistanceM!)}',
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          color: AppTheme.grey600,
+                    Expanded(
+                      child: ListView(
+                        controller: scrollController,
+                        padding: EdgeInsets.fromLTRB(
+                          hp,
+                          12,
+                          hp,
+                          MediaQuery.paddingOf(context).bottom + 12,
                         ),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    Text(
-                      'Commission à l\'acceptation : ${commission.toStringAsFixed(0)} FCFA',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        color: AppTheme.grey600,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton.icon(
-                            onPressed: widget.isProcessing
-                                ? null
-                                : () async {
-                                    await widget.onAccept();
-                                    if (context.mounted) {
-                                      Navigator.pop(context);
-                                    }
-                                  },
-                            icon: widget.isProcessing
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Icon(Icons.check_circle_rounded),
-                            label: Text(
-                              widget.isProcessing
-                                  ? 'Acceptation…'
-                                  : 'Accepter la course',
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.accentGold,
-                              foregroundColor: Colors.white,
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
+                        children: [
+                          if (net != null)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: DriverRideAmountDisplay(
+                                netAmount: net,
+                                grossAmount: gross,
+                                netFontSize: 22,
                               ),
                             ),
+                          const SizedBox(height: 12),
+                          ClientReliabilityBadge(
+                            clientId: widget.booking.clientId,
+                            clientName: widget.booking.clientName,
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        OutlinedButton.icon(
-                          onPressed: widget.isProcessing
-                              ? null
-                              : () async {
-                                  await widget.onReject();
-                                  if (context.mounted) {
-                                    Navigator.pop(context);
-                                  }
-                                },
-                          icon: const Icon(Icons.close_rounded, size: 20),
-                          label: const Text('Refuser'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.grey600,
-                            side: BorderSide(
-                              color: isDark
-                                  ? AppTheme.darkBorder
-                                  : AppTheme.grey300,
+                          const SizedBox(height: 12),
+                          _addressTile(
+                            Icons.my_location_rounded,
+                            'Votre position',
+                            _toPickupDistanceM != null
+                                ? DistanceFormatHelper.formatMeters(
+                                    _toPickupDistanceM!,
+                                  )
+                                : 'Calcul…',
+                            AppTheme.accentGold,
+                          ),
+                          _addressTile(
+                            Icons.trip_origin_rounded,
+                            'Prise en charge',
+                            widget.booking.pickupAddress,
+                            AppTheme.primaryOrange,
+                          ),
+                          if (widget.booking.destinationAddress != null)
+                            _addressTile(
+                              Icons.flag_rounded,
+                              'Destination',
+                              widget.booking.destinationAddress!,
+                              AppTheme.primaryGreen,
                             ),
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 14,
-                              horizontal: 12,
+                          if (_tripDistanceM != null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              'Course : ${DistanceFormatHelper.formatMeters(_tripDistanceM!)}',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: AppTheme.grey600,
+                              ),
                             ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                          ],
+                          const SizedBox(height: 8),
+                          Text(
+                            'Commission à l\'acceptation : ${commission.toStringAsFixed(0)} FCFA',
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              color: AppTheme.grey600,
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: ElevatedButton.icon(
+                                  onPressed: widget.isProcessing
+                                      ? null
+                                      : () async {
+                                          await widget.onAccept();
+                                          if (context.mounted) {
+                                            Navigator.pop(context);
+                                          }
+                                        },
+                                  icon: widget.isProcessing
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(Icons.check_circle_rounded),
+                                  label: Text(
+                                    widget.isProcessing
+                                        ? 'Acceptation…'
+                                        : 'Accepter la course',
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.accentGold,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              OutlinedButton.icon(
+                                onPressed: widget.isProcessing
+                                    ? null
+                                    : () async {
+                                        await widget.onReject();
+                                        if (context.mounted) {
+                                          Navigator.pop(context);
+                                        }
+                                      },
+                                icon: const Icon(Icons.close_rounded, size: 20),
+                                label: const Text('Refuser'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.grey600,
+                                  side: BorderSide(
+                                    color: isDark
+                                        ? AppTheme.darkBorder
+                                        : AppTheme.grey300,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                    horizontal: 12,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -459,12 +476,7 @@ class _DriverPendingRequestMapSheetState
     );
   }
 
-  Widget _addressTile(
-    IconData icon,
-    String label,
-    String value,
-    Color accent,
-  ) {
+  Widget _addressTile(IconData icon, String label, String value, Color accent) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(

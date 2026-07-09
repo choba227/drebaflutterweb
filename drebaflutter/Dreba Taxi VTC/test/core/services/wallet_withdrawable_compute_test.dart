@@ -34,6 +34,15 @@ void main() {
       expect(computed, 5300);
     });
 
+    test('compte aussi les courses NITA/AMANA confirmées', () {
+      final computed = WalletService.computeWithdrawableFromTransactions([
+        {'type': 'ride_credit', 'amount': 2500, 'paymentMethod': 'nita'},
+        {'type': 'ride_credit', 'amount': 1500, 'paymentMethod': 'amana'},
+      ]);
+
+      expect(computed, 4000);
+    });
+
     test('ne retourne jamais un montant négatif', () {
       final computed = WalletService.computeWithdrawableFromTransactions([
         {'type': 'withdrawal', 'amount': 4000},

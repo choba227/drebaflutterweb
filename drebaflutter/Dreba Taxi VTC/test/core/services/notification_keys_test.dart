@@ -30,7 +30,7 @@ void main() {
         driverId: 'driver_uid_9',
         driverPhoneE164: '+227 99 88 77 66',
       );
-      expect(keys, {'driver_uid_9', '99887766'});
+      expect(keys, {'driver_uid_9', '+22799887766', '99887766'});
     });
   });
 }

@@ -206,6 +206,25 @@ class NotificationService {
   static String? _lastDriverId;
   static String? _lastClientPhoneE164;
   static String? _lastClientId;
+  static DateTime? _lastNavigationAt;
+  static String? _lastNavigationFingerprint;
+
+  static bool _shouldSkipDuplicateNavigation({
+    required String fingerprint,
+    Duration window = const Duration(milliseconds: 1200),
+  }) {
+    final now = DateTime.now();
+    final lastAt = _lastNavigationAt;
+    final lastFingerprint = _lastNavigationFingerprint;
+    if (lastAt != null &&
+        lastFingerprint == fingerprint &&
+        now.difference(lastAt) <= window) {
+      return true;
+    }
+    _lastNavigationAt = now;
+    _lastNavigationFingerprint = fingerprint;
+    return false;
+  }
 
   static Future<void> initialize({bool requestPermission = true}) async {
     // Skip on web - notifications not fully supported
@@ -430,6 +449,51 @@ class NotificationService {
     return '/welcome';
   }
 
+  static String? _routeFromScreenHint({
+    required String screen,
+    required bool isDriver,
+    required bool isClient,
+    required String bookingId,
+  }) {
+    final s = screen.trim().toLowerCase();
+    if (s.isEmpty) return null;
+    if (isDriver) {
+      switch (s) {
+        case 'driver_requests':
+        case 'driver_rides':
+        case 'requests':
+          return '/driver-dashboard?tab=1';
+        case 'driver_history':
+        case 'history':
+          return '/driver-dashboard?tab=3';
+        case 'driver_active_ride':
+        case 'driver_trip':
+        case 'active_ride':
+          return bookingId.isNotEmpty ? '/driver-active-ride/$bookingId' : null;
+      }
+    }
+    if (isClient) {
+      switch (s) {
+        case 'client_matching':
+        case 'matching':
+          return bookingId.isNotEmpty ? '/driver-selection/$bookingId' : null;
+        case 'client_waiting':
+        case 'waiting_driver':
+          return bookingId.isNotEmpty
+              ? '${BookingNavigationHelper.waitingDriverPrefix}/$bookingId'
+              : null;
+        case 'client_bookings':
+        case 'bookings':
+        case 'history':
+          return '/client-dashboard?tab=3';
+        case 'client_home':
+        case 'home':
+          return '/client-dashboard?tab=0';
+      }
+    }
+    return null;
+  }
+
   static void _handleMessageOpenedApp(RemoteMessage message) {
     _navigateFromNotification(message);
   }
@@ -491,6 +555,21 @@ class NotificationService {
       final isDriver = driverId != null && driverId.isNotEmpty;
       final isClient = clientPhone != null && clientPhone.isNotEmpty;
       final s = (screen ?? '').trim().toLowerCase();
+      final fingerprint = '$source|$type|$bookingId|$s';
+      if (_shouldSkipDuplicateNavigation(fingerprint: fingerprint)) {
+        unawaited(
+          _safeLogEvent(
+            name: 'notification_route_duplicate_skipped',
+            parameters: {
+              'type': type,
+              'source': source,
+              if (bookingId.isNotEmpty) 'booking_id': bookingId,
+              if (s.isNotEmpty) 'screen': s,
+            },
+          ),
+        );
+        return;
+      }
 
       if (bookingId.isNotEmpty) {
         if (type == 'ride_chat' && bookingId.isNotEmpty) {
@@ -763,6 +842,25 @@ class NotificationService {
           screen: screen,
         );
         return;
+      }
+      if (s.isNotEmpty) {
+        final hintedRoute = _routeFromScreenHint(
+          screen: s,
+          isDriver: isDriver,
+          isClient: isClient,
+          bookingId: bookingId,
+        );
+        if (hintedRoute != null && hintedRoute.isNotEmpty) {
+          _goTracked(
+            route: hintedRoute,
+            type: type,
+            source: source,
+            isFallback: false,
+            bookingId: bookingId,
+            screen: s,
+          );
+          return;
+        }
       }
       _goTracked(
         route: _defaultRouteForNotificationType(

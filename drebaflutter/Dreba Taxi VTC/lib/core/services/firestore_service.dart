@@ -1318,6 +1318,9 @@ class FirestoreService {
           }
         }
         merged.sort((a, b) {
+          final aUrgency = _notificationUrgencyRank(a['urgency'] as String?);
+          final bUrgency = _notificationUrgencyRank(b['urgency'] as String?);
+          if (aUrgency != bUrgency) return bUrgency.compareTo(aUrgency);
           final aDt = a['createdAt'] as DateTime?;
           final bDt = b['createdAt'] as DateTime?;
           if (aDt == null && bDt == null) return 0;
@@ -1510,8 +1513,22 @@ class FirestoreService {
         ? digits.substring(digits.length - 8)
         : '';
     if (trimmedDriverId.isNotEmpty) keys.add(trimmedDriverId);
+    if (normalizedPhone.isNotEmpty) keys.add(normalizedPhone);
     if (phone8.isNotEmpty) keys.add(phone8);
     return keys;
+  }
+
+  static int _notificationUrgencyRank(String? urgency) {
+    switch ((urgency ?? '').trim().toLowerCase()) {
+      case 'critical':
+        return 3;
+      case 'high':
+        return 2;
+      case 'normal':
+        return 1;
+      default:
+        return 0;
+    }
   }
 
   static String _notificationUrgencyForType(String type) {
@@ -1699,6 +1716,9 @@ class FirestoreService {
           }
         }
         merged.sort((a, b) {
+          final aUrgency = _notificationUrgencyRank(a['urgency'] as String?);
+          final bUrgency = _notificationUrgencyRank(b['urgency'] as String?);
+          if (aUrgency != bUrgency) return bUrgency.compareTo(aUrgency);
           final aDt = a['createdAt'] as DateTime?;
           final bDt = b['createdAt'] as DateTime?;
           if (aDt == null && bDt == null) return 0;

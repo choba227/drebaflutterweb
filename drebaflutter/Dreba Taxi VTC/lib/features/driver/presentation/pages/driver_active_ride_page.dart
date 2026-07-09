@@ -769,7 +769,10 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           automaticallyImplyLeading: false,
           actions: [
             IconButton(
-              icon: Icon(Icons.emergency_rounded, color: AppTheme.errorRed),
+              icon: const Icon(
+                Icons.emergency_rounded,
+                color: AppTheme.errorRed,
+              ),
               tooltip: 'SOS',
               onPressed: _onSOS,
             ),

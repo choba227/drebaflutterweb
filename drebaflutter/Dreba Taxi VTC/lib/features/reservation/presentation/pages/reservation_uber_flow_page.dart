@@ -623,10 +623,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     } catch (_) {
       if (mounted) {
         final isEditingDestination = _destinationFocusNode.hasFocus;
+        final fallbackAddress =
+            'Point GPS (${_centerDestination.latitude.toStringAsFixed(5)}, '
+            '${_centerDestination.longitude.toStringAsFixed(5)})';
         setState(() {
           if (!isEditingDestination) {
-            _destinationAddress = 'Adresse non trouvée';
-            _destinationController.text = _destinationAddress;
+            // Fallback robuste : on conserve un libellé exploitable basé sur les
+            // coordonnées, ce qui permet d'avancer sans bloquer le flux.
+            _destinationAddress = fallbackAddress;
+            _destinationController.text = fallbackAddress;
           }
           if (!_destinationCoordsLocked) {
             _destinationLocation = _centerDestination;

@@ -72,7 +72,8 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
   double? get _effectiveSelectedAmount {
     if (_useCustomAmount) {
       final v = double.tryParse(
-          _customAmountController.text.replaceAll(RegExp(r'[^\d.]'), ''));
+        _customAmountController.text.replaceAll(RegExp(r'[^\d.]'), ''),
+      );
       if (v != null && v >= 500 && v <= 500000) return v;
       return null;
     }
@@ -85,8 +86,9 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
       if (mounted) AppNavigationHelper.openClientLogin(context);
       return;
     }
-    final phone8 =
-        phoneE164.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
+    final phone8 = phoneE164
+        .replaceAll('+227', '')
+        .replaceAll(RegExp(r'\D'), '');
     if (phone8.length != 8) {
       if (mounted) AppNavigationHelper.openClientLogin(context);
       return;
@@ -140,7 +142,8 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
     final amountInt = amount.toInt();
     final name = _clientName ?? 'Client';
     final phone = _clientPhone ?? '';
-    final message = 'Bonjour, je suis *$name*, client Taxi DREBA. '
+    final message =
+        'Bonjour, je suis *$name*, client Taxi DREBA. '
         'Je souhaite recharger mon portefeuille de *${amountInt.toString()} FCFA*. '
         'Mon numéro: $phone';
     final uri = Uri.parse(
@@ -157,7 +160,8 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-                'Impossible d\'ouvrir WhatsApp. Essayez: wa.me/$_kDrebaWhatsAppNumber'),
+              'Impossible d\'ouvrir WhatsApp. Essayez: wa.me/$_kDrebaWhatsAppNumber',
+            ),
             backgroundColor: AppTheme.errorRed,
           ),
         );
@@ -358,7 +362,9 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
           setState(() => _isUploadingReceipt = false);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(ocrResult.errorMessage ?? 'Reçu incorrect ou illisible.'),
+              content: Text(
+                ocrResult.errorMessage ?? 'Reçu incorrect ou illisible.',
+              ),
               backgroundColor: AppTheme.errorRed,
             ),
           );
@@ -371,7 +377,10 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
           setState(() => _isUploadingReceipt = false);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(ocrResult.errorMessage ?? 'Reçu illisible : montant non détecté.'),
+              content: Text(
+                ocrResult.errorMessage ??
+                    'Reçu illisible : montant non détecté.',
+              ),
               backgroundColor: AppTheme.errorRed,
             ),
           );
@@ -402,14 +411,12 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
       }
       final fileName = _sanitizeFileName(_receiptFileName ?? 'recu');
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final ext = _receiptType == 'pdf' && !fileName.toLowerCase().endsWith('.pdf')
+      final ext =
+          _receiptType == 'pdf' && !fileName.toLowerCase().endsWith('.pdf')
           ? '.pdf'
           : '';
       final path = 'rechargeReceipts/${_clientId!}/${timestamp}_$fileName$ext';
-      final receiptUrl = await _storageService.uploadXFile(
-        _receiptFile!,
-        path,
-      );
+      final receiptUrl = await _storageService.uploadXFile(_receiptFile!, path);
 
       final clientName = _clientName ?? 'Client';
       final clientPhone = _clientPhone ?? _clientId ?? '';
@@ -447,6 +454,7 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
             );
             await _firestore.addClientNotification(
               clientPhoneE164: phoneE164,
+              clientId: _clientId,
               title: 'Recharge approuvée',
               message:
                   'Votre recharge ${_receiptMethod.toUpperCase()} de ${extractedAmount.toStringAsFixed(0)} FCFA a été validée.',
@@ -491,11 +499,14 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(extractedAmount != null
-                ? 'Recharge validée. Montant crédité: ${extractedAmount.toStringAsFixed(0)} FCFA.'
-                : 'Reçu envoyé. Réf: $requestId. Validation manuelle en cours.'),
-            backgroundColor:
-                extractedAmount != null ? AppTheme.successGreen : AppTheme.accentGold,
+            content: Text(
+              extractedAmount != null
+                  ? 'Recharge validée. Montant crédité: ${extractedAmount.toStringAsFixed(0)} FCFA.'
+                  : 'Reçu envoyé. Réf: $requestId. Validation manuelle en cours.',
+            ),
+            backgroundColor: extractedAmount != null
+                ? AppTheme.successGreen
+                : AppTheme.accentGold,
           ),
         );
       }
@@ -549,7 +560,8 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
             Expanded(
               child: SingleChildScrollView(
                 padding: EdgeInsets.all(
-                    ResponsiveHelper.horizontalPadding(context)),
+                  ResponsiveHelper.horizontalPadding(context),
+                ),
                 child: RepaintBoundary(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -584,11 +596,18 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
     final titleColor = theme.colorScheme.onSurface;
 
     return Container(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 16, horizontalPadding, 12),
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        16,
+        horizontalPadding,
+        12,
+      ),
       decoration: BoxDecoration(
         color: bgColor,
         boxShadow: isDark ? null : ResponsiveHelper.cardShadows(context),
-        border: isDark ? const Border(bottom: BorderSide(color: AppTheme.darkBorder)) : null,
+        border: isDark
+            ? const Border(bottom: BorderSide(color: AppTheme.darkBorder))
+            : null,
       ),
       child: Row(
         children: [
@@ -628,12 +647,14 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
       ),
       builder: (context, snapshot) {
         final balance = snapshot.data?.balance;
-        final isLoading = balance == null &&
+        final isLoading =
+            balance == null &&
             snapshot.connectionState == ConnectionState.waiting;
         final displayBalance = balance ?? _currentBalance;
         final isNegative = displayBalance < 0;
-        final accentColor =
-            isNegative ? AppTheme.errorRed : AppTheme.accentGold;
+        final accentColor = isNegative
+            ? AppTheme.errorRed
+            : AppTheme.accentGold;
         return RechargeBalanceCard(
           label: isNegative ? 'Montant dû' : 'Solde',
           amountText: isLoading
@@ -716,8 +737,10 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
             decoration: InputDecoration(
               hintText: 'DREBA-XXXX-XXXX-XXXX',
               isDense: true,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
                 borderSide: BorderSide(color: borderColor),

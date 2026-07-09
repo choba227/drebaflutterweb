@@ -1127,9 +1127,29 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             ),
           ),
           const ThemeShortcutButton(),
-          IconButton(
-            icon: Icon(Icons.notifications_outlined, color: headerFg),
-            onPressed: () => _showNotifications(context),
+          StreamBuilder<int>(
+            stream: _firestore.watchDriverUnreadNotificationCountForSession(
+              driverId: _driverId,
+              driverPhoneE164: _driverPhoneE164,
+            ),
+            builder: (context, snapshot) {
+              final unread = snapshot.data ?? 0;
+              return IconButton(
+                icon: unread > 0
+                    ? Badge(
+                        label: Text(
+                          unread > 99 ? '99+' : '$unread',
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                        child: Icon(
+                          Icons.notifications_outlined,
+                          color: headerFg,
+                        ),
+                      )
+                    : Icon(Icons.notifications_outlined, color: headerFg),
+                onPressed: () => _showNotifications(context),
+              );
+            },
           ),
           IconButton(
             tooltip: 'Mon profil',
@@ -4435,12 +4455,28 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 padding: const EdgeInsets.all(20),
                 child: Row(
                   children: [
-                    Text(
-                      'Notifications',
-                      style: GoogleFonts.poppins(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.onSurface,
+                    Expanded(
+                      child: Text(
+                        'Notifications',
+                        style: GoogleFonts.poppins(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () async {
+                        await _firestore
+                            .markAllDriverNotificationsReadForSession(
+                              driverId: _driverId,
+                              driverPhoneE164: _driverPhoneE164,
+                            );
+                      },
+                      icon: const Icon(Icons.done_all_rounded, size: 16),
+                      label: Text(
+                        'Tout lu',
+                        style: GoogleFonts.poppins(fontSize: 12),
                       ),
                     ),
                   ],
@@ -4449,7 +4485,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               const Divider(),
               Expanded(
                 child: StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _firestore.watchDriverNotifications(driverId),
+                  stream: _firestore.watchDriverNotificationsForSession(
+                    driverId: _driverId,
+                    driverPhoneE164: _driverPhoneE164,
+                  ),
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Center(
@@ -4512,9 +4551,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               HapticFeedbackHelper.light();
                               Navigator.pop(context);
                               if (!isRead && n['id'] != null) {
-                                _firestore.markDriverNotificationRead(
-                                  driverId,
-                                  n['id'] as String,
+                                final recipientKey =
+                                    n['_recipientKey'] as String? ?? driverId;
+                                _firestore.markDriverNotificationReadForSession(
+                                  notificationId: n['id'] as String,
+                                  recipientKey: recipientKey,
                                 );
                               }
                               if (bookingId != null && mounted) {

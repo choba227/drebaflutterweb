@@ -42,7 +42,9 @@ class FirestoreService {
         if (_auth.currentUser != null) return;
       } catch (e) {
         lastError = e;
-        debugPrint('⚠️ Échec Auth Anonyme FirestoreService (tentative $attempt): $e');
+        debugPrint(
+          '⚠️ Échec Auth Anonyme FirestoreService (tentative $attempt): $e',
+        );
         if (attempt < maxAttempts) {
           await Future<void>.delayed(Duration(milliseconds: 600 * attempt));
           continue;
@@ -121,15 +123,14 @@ class FirestoreService {
         try {
           final snap = await refCounter.get();
           n = ((snap.data()?['count'] as num?)?.toInt() ?? 0) + 1;
-          await refCounter.set(
-            {
-              'count': n,
-              'updatedAt': Timestamp.now(),
-            },
-            SetOptions(merge: true),
-          );
+          await refCounter.set({
+            'count': n,
+            'updatedAt': Timestamp.now(),
+          }, SetOptions(merge: true));
         } catch (e) {
-          debugPrint('createBooking web: compteur non mis à jour ($e), ref fallback');
+          debugPrint(
+            'createBooking web: compteur non mis à jour ($e), ref fallback',
+          );
           n = (now.millisecondsSinceEpoch % 9000) + 1;
         }
 
@@ -227,7 +228,9 @@ class FirestoreService {
   }
 
   Future<void> updateBooking(
-      String bookingId, Map<String, dynamic> data) async {
+    String bookingId,
+    Map<String, dynamic> data,
+  ) async {
     await _ensureAuth();
     await _firestore.collection('bookings').doc(bookingId).update({
       ...FirestorePayloadHelper.sanitizeForWrite(data),
@@ -261,13 +264,17 @@ class FirestoreService {
           .where('clientId', isEqualTo: clientId)
           .orderBy('createdAt', descending: true)
           .snapshots()
-          .map((snapshot) =>
-              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+          .map(
+            (snapshot) =>
+                snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList(),
+          );
     })();
   }
 
-  Stream<List<Booking>> watchClientBookingsByPhone(String clientPhoneE164,
-      {int limit = 100}) {
+  Stream<List<Booking>> watchClientBookingsByPhone(
+    String clientPhoneE164, {
+    int limit = 100,
+  }) {
     return (() async* {
       await _ensureAuth();
       yield* _firestore
@@ -276,8 +283,10 @@ class FirestoreService {
           .orderBy('createdAt', descending: true)
           .limit(limit)
           .snapshots()
-          .map((snapshot) =>
-              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+          .map(
+            (snapshot) =>
+                snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList(),
+          );
     })();
   }
 
@@ -313,7 +322,8 @@ class FirestoreService {
     if (cancelledBy == 'client' && clientId != null && clientId.isNotEmpty) {
       // Utiliser commissionDeductedAt comme proxy pour acceptedAt (ils sont synchrones)
       final acceptedAt = booking?.commissionDeductedAt;
-      final wasAcceptedByDriver = acceptedAt != null ||
+      final wasAcceptedByDriver =
+          acceptedAt != null ||
           (booking?.driverId != null && booking!.driverId!.isNotEmpty) ||
           booking?.status == 'accepted' ||
           booking?.status == 'in_progress';
@@ -428,15 +438,11 @@ class FirestoreService {
             (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
         final newBalance = balance + commissionDeducted;
 
-        tx.set(
-          creditRef,
-          {
-            'driverId': driverId,
-            'balance': newBalance,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        tx.set(creditRef, {
+          'driverId': driverId,
+          'balance': newBalance,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
         final transactionRef = _firestore.collection('transactions').doc();
         tx.set(transactionRef, {
@@ -488,7 +494,9 @@ class FirestoreService {
 
   /// À appeler après avoir marqué une course comme terminée (ex. depuis RideCompletionService).
   /// Re-fetch le booking et déclenche la récompense parrainage si éligible.
-  Future<void> triggerReferralRewardForCompletedBooking(String bookingId) async {
+  Future<void> triggerReferralRewardForCompletedBooking(
+    String bookingId,
+  ) async {
     try {
       final booking = await getBooking(bookingId);
       if (booking == null || booking.status != 'completed') return;
@@ -508,8 +516,7 @@ class FirestoreService {
     return 0.0;
   }
 
-  Future<void> _maybeRewardReferralForCompletedBooking(
-      Booking booking) async {
+  Future<void> _maybeRewardReferralForCompletedBooking(Booking booking) async {
     final clientId = booking.clientId;
     if (clientId == null || clientId.isEmpty) return;
     final price = _completedRidePriceForReferral(booking);
@@ -533,15 +540,14 @@ class FirestoreService {
 
     final rawParrain = config['rewardParrainAmount'];
     final rawFilleul = config['rewardFilleulAmount'];
-    final rewardParrain =
-        (rawParrain is num ? rawParrain.toDouble() : 0.0).clamp(0.0, 1000000.0);
-    final rewardFilleul =
-        (rawFilleul is num ? rawFilleul.toDouble() : 0.0).clamp(0.0, 1000000.0);
+    final rewardParrain = (rawParrain is num ? rawParrain.toDouble() : 0.0)
+        .clamp(0.0, 1000000.0);
+    final rewardFilleul = (rawFilleul is num ? rawFilleul.toDouble() : 0.0)
+        .clamp(0.0, 1000000.0);
     if (rewardParrain <= 0 && rewardFilleul <= 0) return;
 
     final rawMax = config['maxRewardsPerParrain'];
-    final maxRewardsPerParrain =
-        rawMax is num ? rawMax.toInt() : 0;
+    final maxRewardsPerParrain = rawMax is num ? rawMax.toInt() : 0;
     if (maxRewardsPerParrain > 0) {
       final countSnap = await _firestore
           .collection('referrals')
@@ -564,16 +570,12 @@ class FirestoreService {
       });
 
       final parentRef = _firestore.collection('clients').doc(parentClientId);
-      tx.set(
-        parentRef,
-        {
-          'referralConversions': FieldValue.increment(1),
-          if (rewardParrain > 0)
-            'referralRewardsTotal': FieldValue.increment(rewardParrain),
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      tx.set(parentRef, {
+        'referralConversions': FieldValue.increment(1),
+        if (rewardParrain > 0)
+          'referralRewardsTotal': FieldValue.increment(rewardParrain),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     });
 
     if (rewardParrain > 0) {
@@ -594,8 +596,10 @@ class FirestoreService {
     }
   }
 
-  Stream<List<Booking>> watchDriverBookings(String driverId,
-      {int limit = 100}) {
+  Stream<List<Booking>> watchDriverBookings(
+    String driverId, {
+    int limit = 100,
+  }) {
     return (() async* {
       await _ensureAuth();
       yield* _firestore
@@ -604,8 +608,10 @@ class FirestoreService {
           .orderBy('createdAt', descending: true)
           .limit(limit)
           .snapshots()
-          .map((snapshot) =>
-              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+          .map(
+            (snapshot) =>
+                snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList(),
+          );
     })();
   }
 
@@ -622,8 +628,10 @@ class FirestoreService {
         query = query.where('serviceType', isEqualTo: normalized);
       }
 
-      yield* query.snapshots().map((snapshot) =>
-          snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+      yield* query.snapshots().map(
+        (snapshot) =>
+            snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList(),
+      );
     })();
   }
 
@@ -713,11 +721,13 @@ class FirestoreService {
       }
       final booking = Booking.fromFirestore(bookingSnap);
       if (booking.status != 'pending') {
-        businessError = 'Cette course a déjà été acceptée par un autre chauffeur.';
+        businessError =
+            'Cette course a déjà été acceptée par un autre chauffeur.';
         return;
       }
       if (booking.driverId != null && booking.driverId!.trim().isNotEmpty) {
-        businessError = 'Cette course a déjà été acceptée par un autre chauffeur.';
+        businessError =
+            'Cette course a déjà été acceptée par un autre chauffeur.';
         return;
       }
 
@@ -729,15 +739,18 @@ class FirestoreService {
         return;
       }
       final driverData = driverSnap.data() ?? {};
-      final currentBookingId = driverData['currentBookingId']?.toString().trim();
+      final currentBookingId = driverData['currentBookingId']
+          ?.toString()
+          .trim();
       if (driverData['isOccupied'] == true ||
           (currentBookingId != null && currentBookingId.isNotEmpty)) {
         var hasActiveRide = driverData['isOccupied'] == true;
         if (currentBookingId != null &&
             currentBookingId.isNotEmpty &&
             currentBookingId != bookingId) {
-          final activeBookingRef =
-              _firestore.collection('bookings').doc(currentBookingId);
+          final activeBookingRef = _firestore
+              .collection('bookings')
+              .doc(currentBookingId);
           final activeBookingSnap = await transaction.get(activeBookingRef);
           if (activeBookingSnap.exists) {
             final activeStatus =
@@ -762,7 +775,8 @@ class FirestoreService {
         }
       }
 
-      final ridePrice = LockedPriceHelper.contractPrice(booking) ??
+      final ridePrice =
+          LockedPriceHelper.contractPrice(booking) ??
           booking.estimatedPrice ??
           0.0;
       final commission = PricingService.commissionOnAmountWithPercent(
@@ -791,16 +805,12 @@ class FirestoreService {
             'Solde crédit insuffisant pour prendre cette course. Rechargez votre compte.',
           );
         }
-        transaction.set(
-          creditRef,
-          {
-            'driverId': driverId,
-            'balance': deduction.newBalance,
-            'withdrawableEarnings': deduction.newWithdrawable,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        transaction.set(creditRef, {
+          'driverId': driverId,
+          'balance': deduction.newBalance,
+          'withdrawableEarnings': deduction.newWithdrawable,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
         final txRef = _firestore.collection('transactions').doc();
         transaction.set(txRef, {
@@ -851,8 +861,10 @@ class FirestoreService {
     }
 
     // Données booking/ridePrice hors transaction : relecture pour sécurité financière
-    final bookingSnapAfter =
-        await _firestore.collection('bookings').doc(bookingId).get();
+    final bookingSnapAfter = await _firestore
+        .collection('bookings')
+        .doc(bookingId)
+        .get();
     final bookingAfter = bookingSnapAfter.exists
         ? Booking.fromFirestore(bookingSnapAfter)
         : null;
@@ -994,10 +1006,9 @@ class FirestoreService {
   Stream<List<Driver>> watchAvailableDrivers(String? serviceType) {
     return (() async* {
       await _ensureAuth();
-      yield* _firestore
-          .collection('drivers')
-          .snapshots()
-          .asyncMap((snapshot) async {
+      yield* _firestore.collection('drivers').snapshots().asyncMap((
+        snapshot,
+      ) async {
         final drivers = <Driver>[];
         for (final doc in snapshot.docs) {
           final d = Driver.fromFirestore(doc);
@@ -1085,12 +1096,17 @@ class FirestoreService {
   }
 
   double _calculateDistance(
-      double lat1, double lon1, double lat2, double lon2) {
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
     const double earthRadius = 6371;
     final double dLat = _toRadians(lat2 - lat1);
     final double dLon = _toRadians(lon2 - lon1);
 
-    final double a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+    final double a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
         math.cos(_toRadians(lat1)) *
             math.cos(_toRadians(lat2)) *
             math.sin(dLon / 2) *
@@ -1105,8 +1121,10 @@ class FirestoreService {
   Future<bool> isDriverOccupied(String driverId) async {
     await _ensureAuth();
     try {
-      final driverDoc =
-          await _firestore.collection('drivers').doc(driverId).get();
+      final driverDoc = await _firestore
+          .collection('drivers')
+          .doc(driverId)
+          .get();
       if (driverDoc.exists) {
         final data = driverDoc.data();
         if (data != null && data['isOccupied'] == true) return true;
@@ -1190,24 +1208,40 @@ class FirestoreService {
     required String driverId,
     required String title,
     required String message,
+    String? driverPhoneE164,
     String? bookingId,
     String type = 'new_booking',
     String? lostItemReportId,
+    String? notificationUid,
   }) async {
     await _ensureAuth();
-    await _firestore
-        .collection('driverNotifications')
-        .doc(driverId)
-        .collection('items')
-        .add({
+    final keys = notificationLookupKeysForDriver(
+      driverId: driverId,
+      driverPhoneE164: driverPhoneE164,
+    );
+    if (keys.isEmpty) return;
+    final uid = (notificationUid ?? '').trim();
+    final payload = <String, dynamic>{
       'title': title,
       'message': message,
       if (bookingId != null) 'bookingId': bookingId,
       'type': type,
+      if (uid.isNotEmpty) 'notificationUid': uid,
       if (lostItemReportId != null) 'lostItemReportId': lostItemReportId,
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
-    });
+    };
+    for (final key in keys) {
+      final col = _firestore
+          .collection('driverNotifications')
+          .doc(key)
+          .collection('items');
+      if (uid.isNotEmpty) {
+        await col.doc(uid).set(payload, SetOptions(merge: true));
+      } else {
+        await col.add(payload);
+      }
+    }
   }
 
   /// Stream des notifications d'un chauffeur.
@@ -1221,20 +1255,114 @@ class FirestoreService {
           .orderBy('createdAt', descending: true)
           .limit(50)
           .snapshots()
-          .map((snapshot) => snapshot.docs
-              .map((doc) => {
+          .map(
+            (snapshot) => snapshot.docs
+                .map(
+                  (doc) => {
                     'id': doc.id,
                     ...doc.data(),
-                    'createdAt':
-                        (doc.data()['createdAt'] as Timestamp?)?.toDate(),
-                  })
-              .toList());
+                    'createdAt': (doc.data()['createdAt'] as Timestamp?)
+                        ?.toDate(),
+                  },
+                )
+                .toList(),
+          );
     })();
+  }
+
+  Stream<List<Map<String, dynamic>>> watchDriverNotificationsForSession({
+    String? driverId,
+    String? driverPhoneE164,
+  }) {
+    return (() async* {
+      await _ensureAuth();
+      final keys = notificationLookupKeysForDriver(
+        driverId: driverId,
+        driverPhoneE164: driverPhoneE164,
+      );
+      if (keys.isEmpty) {
+        yield const <Map<String, dynamic>>[];
+        return;
+      }
+
+      final controller =
+          StreamController<List<Map<String, dynamic>>>.broadcast();
+      final latestByKey = <String, List<Map<String, dynamic>>>{};
+      final subs = <StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>[];
+
+      void emitMerged() {
+        final merged = <Map<String, dynamic>>[];
+        final seen = <String>{};
+        for (final list in latestByKey.values) {
+          for (final item in list) {
+            final dedupeKey =
+                (item['notificationUid'] as String?) ??
+                '${item['_recipientKey']}:${item['id']}';
+            if (seen.add(dedupeKey)) merged.add(item);
+          }
+        }
+        merged.sort((a, b) {
+          final aDt = a['createdAt'] as DateTime?;
+          final bDt = b['createdAt'] as DateTime?;
+          if (aDt == null && bDt == null) return 0;
+          if (aDt == null) return 1;
+          if (bDt == null) return -1;
+          return bDt.compareTo(aDt);
+        });
+        if (!controller.isClosed) controller.add(merged);
+      }
+
+      for (final key in keys) {
+        final sub = _firestore
+            .collection('driverNotifications')
+            .doc(key)
+            .collection('items')
+            .orderBy('createdAt', descending: true)
+            .limit(50)
+            .snapshots()
+            .listen((snapshot) {
+              latestByKey[key] = snapshot.docs
+                  .map(
+                    (doc) => {
+                      'id': doc.id,
+                      ...doc.data(),
+                      '_recipientKey': key,
+                      'createdAt': (doc.data()['createdAt'] as Timestamp?)
+                          ?.toDate(),
+                    },
+                  )
+                  .toList();
+              emitMerged();
+            });
+        subs.add(sub);
+      }
+
+      controller.onCancel = () async {
+        for (final sub in subs) {
+          await sub.cancel();
+        }
+      };
+
+      emitMerged();
+      yield* controller.stream;
+    })();
+  }
+
+  Stream<int> watchDriverUnreadNotificationCountForSession({
+    String? driverId,
+    String? driverPhoneE164,
+  }) {
+    return watchDriverNotificationsForSession(
+      driverId: driverId,
+      driverPhoneE164: driverPhoneE164,
+    ).map((items) => items.where((n) => n['isRead'] != true).length);
   }
 
   /// Marque une notification comme lue.
   Future<void> markDriverNotificationRead(
-      String driverId, String notificationId) async {
+    String driverId,
+    String notificationId,
+  ) async {
     await _ensureAuth();
     await _firestore
         .collection('driverNotifications')
@@ -1242,6 +1370,43 @@ class FirestoreService {
         .collection('items')
         .doc(notificationId)
         .update({'isRead': true});
+  }
+
+  Future<void> markDriverNotificationReadForSession({
+    required String notificationId,
+    required String recipientKey,
+  }) async {
+    await _ensureAuth();
+    if (notificationId.trim().isEmpty || recipientKey.trim().isEmpty) return;
+    await _firestore
+        .collection('driverNotifications')
+        .doc(recipientKey)
+        .collection('items')
+        .doc(notificationId)
+        .update({'isRead': true});
+  }
+
+  Future<void> markAllDriverNotificationsReadForSession({
+    String? driverId,
+    String? driverPhoneE164,
+  }) async {
+    await _ensureAuth();
+    final keys = notificationLookupKeysForDriver(
+      driverId: driverId,
+      driverPhoneE164: driverPhoneE164,
+    );
+    for (final key in keys) {
+      final snap = await _firestore
+          .collection('driverNotifications')
+          .doc(key)
+          .collection('items')
+          .where('isRead', isEqualTo: false)
+          .limit(100)
+          .get();
+      for (final doc in snap.docs) {
+        await doc.reference.update({'isRead': true});
+      }
+    }
   }
 
   /// Enregistre le token FCM du client (téléphone E.164 + clés alternatives).
@@ -1254,8 +1419,9 @@ class FirestoreService {
     try {
       final normalized = clientPhoneE164.replaceAll(RegExp(r'\s'), '');
       final digits = normalized.replaceAll(RegExp(r'\D'), '');
-      final phone8 =
-          digits.length >= 8 ? digits.substring(digits.length - 8) : digits;
+      final phone8 = digits.length >= 8
+          ? digits.substring(digits.length - 8)
+          : digits;
 
       final payload = {
         'fcmToken': token,
@@ -1271,10 +1437,10 @@ class FirestoreService {
       };
 
       for (final key in keys) {
-        await _firestore.collection('clientFcmTokens').doc(key).set(
-              payload,
-              SetOptions(merge: true),
-            );
+        await _firestore
+            .collection('clientFcmTokens')
+            .doc(key)
+            .set(payload, SetOptions(merge: true));
       }
 
       if (clientId != null && clientId.isNotEmpty) {
@@ -1289,32 +1455,92 @@ class FirestoreService {
     }
   }
 
+  static String normalizePhoneNotificationKey(String? phoneE164) {
+    final normalized = (phoneE164 ?? '').replaceAll(RegExp(r'\s'), '').trim();
+    if (normalized.isEmpty) return '';
+    if (normalized.startsWith('+')) return normalized;
+    final digits = normalized.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return '';
+    if (digits.length == 8) return '+227$digits';
+    return '+$digits';
+  }
+
+  static Set<String> notificationLookupKeysForClient({
+    String? clientPhoneE164,
+    String? clientId,
+  }) {
+    final keys = <String>{};
+    final normalizedPhone = normalizePhoneNotificationKey(clientPhoneE164);
+    final digits = normalizedPhone.replaceAll(RegExp(r'\D'), '');
+    final phone8 = digits.length >= 8
+        ? digits.substring(digits.length - 8)
+        : '';
+    final trimmedClientId = (clientId ?? '').trim();
+    if (normalizedPhone.isNotEmpty) keys.add(normalizedPhone);
+    if (phone8.isNotEmpty) keys.add(phone8);
+    if (trimmedClientId.isNotEmpty) keys.add(trimmedClientId);
+    return keys;
+  }
+
+  static Set<String> notificationLookupKeysForDriver({
+    String? driverId,
+    String? driverPhoneE164,
+  }) {
+    final keys = <String>{};
+    final trimmedDriverId = (driverId ?? '').trim();
+    final normalizedPhone = normalizePhoneNotificationKey(driverPhoneE164);
+    final digits = normalizedPhone.replaceAll(RegExp(r'\D'), '');
+    final phone8 = digits.length >= 8
+        ? digits.substring(digits.length - 8)
+        : '';
+    if (trimmedDriverId.isNotEmpty) keys.add(trimmedDriverId);
+    if (phone8.isNotEmpty) keys.add(phone8);
+    return keys;
+  }
+
   /// Ajoute une notification pour un client.
   Future<void> addClientNotification({
     required String clientPhoneE164,
     required String title,
     required String message,
+    String? clientId,
     String? bookingId,
     String type = 'booking_update',
+    String? notificationUid,
   }) async {
     await _ensureAuth();
-    await _firestore
-        .collection('clientNotifications')
-        .doc(clientPhoneE164)
-        .collection('items')
-        .add({
+    final keys = notificationLookupKeysForClient(
+      clientPhoneE164: clientPhoneE164,
+      clientId: clientId,
+    );
+    if (keys.isEmpty) return;
+    final uid = (notificationUid ?? '').trim();
+    final payload = <String, dynamic>{
       'title': title,
       'message': message,
       if (bookingId != null) 'bookingId': bookingId,
       'type': type,
+      if (uid.isNotEmpty) 'notificationUid': uid,
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
-    });
+    };
+    for (final key in keys) {
+      final col = _firestore
+          .collection('clientNotifications')
+          .doc(key)
+          .collection('items');
+      if (uid.isNotEmpty) {
+        await col.doc(uid).set(payload, SetOptions(merge: true));
+      } else {
+        await col.add(payload);
+      }
+    }
   }
 
   /// Stream des notifications d'un client.
   Stream<List<Map<String, dynamic>>> watchClientNotifications(
-      String clientPhoneE164) {
+    String clientPhoneE164,
+  ) {
     return (() async* {
       await _ensureAuth();
       yield* _firestore
@@ -1324,20 +1550,114 @@ class FirestoreService {
           .orderBy('createdAt', descending: true)
           .limit(50)
           .snapshots()
-          .map((snapshot) => snapshot.docs
-              .map((doc) => {
+          .map(
+            (snapshot) => snapshot.docs
+                .map(
+                  (doc) => {
                     'id': doc.id,
                     ...doc.data(),
-                    'createdAt':
-                        (doc.data()['createdAt'] as Timestamp?)?.toDate(),
-                  })
-              .toList());
+                    'createdAt': (doc.data()['createdAt'] as Timestamp?)
+                        ?.toDate(),
+                  },
+                )
+                .toList(),
+          );
     })();
+  }
+
+  Stream<List<Map<String, dynamic>>> watchClientNotificationsForSession({
+    String? clientPhoneE164,
+    String? clientId,
+  }) {
+    return (() async* {
+      await _ensureAuth();
+      final keys = notificationLookupKeysForClient(
+        clientPhoneE164: clientPhoneE164,
+        clientId: clientId,
+      );
+      if (keys.isEmpty) {
+        yield const <Map<String, dynamic>>[];
+        return;
+      }
+
+      final controller =
+          StreamController<List<Map<String, dynamic>>>.broadcast();
+      final latestByKey = <String, List<Map<String, dynamic>>>{};
+      final subs = <StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>[];
+
+      void emitMerged() {
+        final merged = <Map<String, dynamic>>[];
+        final seen = <String>{};
+        for (final list in latestByKey.values) {
+          for (final item in list) {
+            final dedupeKey =
+                (item['notificationUid'] as String?) ??
+                '${item['_recipientKey']}:${item['id']}';
+            if (seen.add(dedupeKey)) merged.add(item);
+          }
+        }
+        merged.sort((a, b) {
+          final aDt = a['createdAt'] as DateTime?;
+          final bDt = b['createdAt'] as DateTime?;
+          if (aDt == null && bDt == null) return 0;
+          if (aDt == null) return 1;
+          if (bDt == null) return -1;
+          return bDt.compareTo(aDt);
+        });
+        if (!controller.isClosed) controller.add(merged);
+      }
+
+      for (final key in keys) {
+        final sub = _firestore
+            .collection('clientNotifications')
+            .doc(key)
+            .collection('items')
+            .orderBy('createdAt', descending: true)
+            .limit(50)
+            .snapshots()
+            .listen((snapshot) {
+              latestByKey[key] = snapshot.docs
+                  .map(
+                    (doc) => {
+                      'id': doc.id,
+                      ...doc.data(),
+                      '_recipientKey': key,
+                      'createdAt': (doc.data()['createdAt'] as Timestamp?)
+                          ?.toDate(),
+                    },
+                  )
+                  .toList();
+              emitMerged();
+            });
+        subs.add(sub);
+      }
+
+      controller.onCancel = () async {
+        for (final sub in subs) {
+          await sub.cancel();
+        }
+      };
+
+      emitMerged();
+      yield* controller.stream;
+    })();
+  }
+
+  Stream<int> watchClientUnreadNotificationCountForSession({
+    String? clientPhoneE164,
+    String? clientId,
+  }) {
+    return watchClientNotificationsForSession(
+      clientPhoneE164: clientPhoneE164,
+      clientId: clientId,
+    ).map((items) => items.where((n) => n['isRead'] != true).length);
   }
 
   /// Marque une notification client comme lue.
   Future<void> markClientNotificationRead(
-      String clientPhoneE164, String notificationId) async {
+    String clientPhoneE164,
+    String notificationId,
+  ) async {
     await _ensureAuth();
     await _firestore
         .collection('clientNotifications')
@@ -1345,6 +1665,43 @@ class FirestoreService {
         .collection('items')
         .doc(notificationId)
         .update({'isRead': true});
+  }
+
+  Future<void> markClientNotificationReadForSession({
+    required String notificationId,
+    required String recipientKey,
+  }) async {
+    await _ensureAuth();
+    if (notificationId.trim().isEmpty || recipientKey.trim().isEmpty) return;
+    await _firestore
+        .collection('clientNotifications')
+        .doc(recipientKey)
+        .collection('items')
+        .doc(notificationId)
+        .update({'isRead': true});
+  }
+
+  Future<void> markAllClientNotificationsReadForSession({
+    String? clientPhoneE164,
+    String? clientId,
+  }) async {
+    await _ensureAuth();
+    final keys = notificationLookupKeysForClient(
+      clientPhoneE164: clientPhoneE164,
+      clientId: clientId,
+    );
+    for (final key in keys) {
+      final snap = await _firestore
+          .collection('clientNotifications')
+          .doc(key)
+          .collection('items')
+          .where('isRead', isEqualTo: false)
+          .limit(100)
+          .get();
+      for (final doc in snap.docs) {
+        await doc.reference.update({'isRead': true});
+      }
+    }
   }
 
   /// Signaler un objet perdu (avec ou sans course associée).
@@ -1402,7 +1759,8 @@ class FirestoreService {
   /// Retourne un nouveau stream à chaque appel pour éviter "Stream has already been listened to"
   /// lors de la navigation (tab Objets / autres pages).
   Stream<List<Map<String, dynamic>>> watchClientLostItems(
-      String clientPhoneE164) {
+    String clientPhoneE164,
+  ) {
     return Stream.fromFuture(_ensureAuth()).asyncExpand((_) {
       final normalizedPhone = clientPhoneE164.replaceAll(RegExp(r'\s'), '');
       final localPhone = normalizedPhone.replaceFirst(RegExp(r'^\+?227'), '');
@@ -1420,14 +1778,16 @@ class FirestoreService {
           .orderBy('createdAt', descending: true)
           .limit(100)
           .snapshots()
-          .map((snapshot) => snapshot.docs.map<Map<String, dynamic>>((doc) {
-                final data = doc.data() as Map<String, dynamic>? ?? {};
-                return <String, dynamic>{
-                  'id': doc.id,
-                  ...data,
-                  'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
-                };
-              }).toList());
+          .map(
+            (snapshot) => snapshot.docs.map<Map<String, dynamic>>((doc) {
+              final data = doc.data() as Map<String, dynamic>? ?? {};
+              return <String, dynamic>{
+                'id': doc.id,
+                ...data,
+                'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
+              };
+            }).toList(),
+          );
     });
   }
 
@@ -1469,8 +1829,10 @@ class FirestoreService {
   /// Vérifie si un hash de reçu a déjà été utilisé (anti-réutilisation).
   Future<bool> isReceiptHashUsed(String receiptHash) async {
     await _ensureAuth();
-    final snap =
-        await _firestore.collection('usedReceiptHashes').doc(receiptHash).get();
+    final snap = await _firestore
+        .collection('usedReceiptHashes')
+        .doc(receiptHash)
+        .get();
     return snap.exists;
   }
 
@@ -1485,7 +1847,8 @@ class FirestoreService {
 
   /// Stream des demandes de recharge par reçu (client).
   Stream<List<Map<String, dynamic>>> watchClientRechargeRequests(
-      String clientId) {
+    String clientId,
+  ) {
     return (() async* {
       await _ensureAuth();
       yield* _firestore
@@ -1494,16 +1857,20 @@ class FirestoreService {
           .orderBy('createdAt', descending: true)
           .limit(20)
           .snapshots()
-          .map((snapshot) => snapshot.docs
-              .map((doc) => {
+          .map(
+            (snapshot) => snapshot.docs
+                .map(
+                  (doc) => {
                     'id': doc.id,
                     ...doc.data(),
-                    'createdAt':
-                        (doc.data()['createdAt'] as Timestamp?)?.toDate(),
-                    'updatedAt':
-                        (doc.data()['updatedAt'] as Timestamp?)?.toDate(),
-                  })
-              .toList());
+                    'createdAt': (doc.data()['createdAt'] as Timestamp?)
+                        ?.toDate(),
+                    'updatedAt': (doc.data()['updatedAt'] as Timestamp?)
+                        ?.toDate(),
+                  },
+                )
+                .toList(),
+          );
     })();
   }
 
@@ -1521,8 +1888,9 @@ class FirestoreService {
     try {
       await firestore.runTransaction((tx) async {
         if (receiptHash != null && receiptHash.isNotEmpty) {
-          final hashDoc = await tx
-              .get(firestore.collection('usedReceiptHashes').doc(receiptHash));
+          final hashDoc = await tx.get(
+            firestore.collection('usedReceiptHashes').doc(receiptHash),
+          );
           if (hashDoc.exists) {
             throw StateError('RECEIPT_ALREADY_USED');
           }
@@ -1531,14 +1899,10 @@ class FirestoreService {
         final walletSnap = await tx.get(walletRef);
         final balance =
             (walletSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
-        tx.set(
-          walletRef,
-          {
-            'balance': balance + amount,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        tx.set(walletRef, {
+          'balance': balance + amount,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
         final walletTxRef = firestore.collection('walletTransactions').doc();
         tx.set(walletTxRef, {
@@ -1640,7 +2004,8 @@ class FirestoreService {
 
   /// Stream des demandes de recharge par reçu (chauffeur).
   Stream<List<Map<String, dynamic>>> watchDriverRechargeRequests(
-      String driverId) {
+    String driverId,
+  ) {
     return (() async* {
       await _ensureAuth();
       yield* _firestore
@@ -1649,16 +2014,20 @@ class FirestoreService {
           .orderBy('createdAt', descending: true)
           .limit(20)
           .snapshots()
-          .map((snapshot) => snapshot.docs
-              .map((doc) => {
+          .map(
+            (snapshot) => snapshot.docs
+                .map(
+                  (doc) => {
                     'id': doc.id,
                     ...doc.data(),
-                    'createdAt':
-                        (doc.data()['createdAt'] as Timestamp?)?.toDate(),
-                    'updatedAt':
-                        (doc.data()['updatedAt'] as Timestamp?)?.toDate(),
-                  })
-              .toList());
+                    'createdAt': (doc.data()['createdAt'] as Timestamp?)
+                        ?.toDate(),
+                    'updatedAt': (doc.data()['updatedAt'] as Timestamp?)
+                        ?.toDate(),
+                  },
+                )
+                .toList(),
+          );
     })();
   }
 
@@ -1676,8 +2045,9 @@ class FirestoreService {
     try {
       await firestore.runTransaction((tx) async {
         if (receiptHash != null && receiptHash.isNotEmpty) {
-          final hashDoc = await tx
-              .get(firestore.collection('usedReceiptHashes').doc(receiptHash));
+          final hashDoc = await tx.get(
+            firestore.collection('usedReceiptHashes').doc(receiptHash),
+          );
           if (hashDoc.exists) {
             throw StateError('RECEIPT_ALREADY_USED');
           }
@@ -1687,15 +2057,11 @@ class FirestoreService {
         final balance =
             (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
         final newBalance = balance + amount;
-        tx.set(
-          creditRef,
-          {
-            'driverId': driverId,
-            'balance': newBalance,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        tx.set(creditRef, {
+          'driverId': driverId,
+          'balance': newBalance,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
 
         final transactionRef = firestore.collection('transactions').doc();
         tx.set(transactionRef, {
@@ -1713,13 +2079,15 @@ class FirestoreService {
         });
 
         tx.update(
-            firestore.collection('driverRechargeRequests').doc(requestId), {
-          'status': 'approved',
-          'autoApproved': true,
-          'approvedBy': 'auto',
-          'approvedAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
+          firestore.collection('driverRechargeRequests').doc(requestId),
+          {
+            'status': 'approved',
+            'autoApproved': true,
+            'approvedBy': 'auto',
+            'approvedAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+        );
         if (receiptHash != null && receiptHash.isNotEmpty) {
           tx.set(firestore.collection('usedReceiptHashes').doc(receiptHash), {
             'requestId': requestId,
@@ -1774,8 +2142,9 @@ class FirestoreService {
       }
     }
     final base = safeId.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
-    final suffix =
-        base.length >= 6 ? base.substring(base.length - 6) : base.padLeft(6, '0');
+    final suffix = base.length >= 6
+        ? base.substring(base.length - 6)
+        : base.padLeft(6, '0');
     final code = 'DRE$suffix';
     await ref.set({
       'referralCode': code,
@@ -1787,8 +2156,10 @@ class FirestoreService {
   /// Configuration globale du parrainage (referralConfig/global).
   Future<Map<String, dynamic>> getReferralConfig() async {
     await _ensureAuth();
-    final doc =
-        await _firestore.collection('referralConfig').doc('global').get();
+    final doc = await _firestore
+        .collection('referralConfig')
+        .doc('global')
+        .get();
     final data = doc.data() ?? <String, dynamic>{};
     return {
       'enabled': data['enabled'] == true,
@@ -1796,8 +2167,7 @@ class FirestoreService {
           (data['rewardParrainAmount'] as num?)?.toDouble() ?? 0.0,
       'rewardFilleulAmount':
           (data['rewardFilleulAmount'] as num?)?.toDouble() ?? 0.0,
-      'minRidePrice':
-          (data['minRidePrice'] as num?)?.toDouble() ?? 0.0,
+      'minRidePrice': (data['minRidePrice'] as num?)?.toDouble() ?? 0.0,
       'maxRewardsPerParrain':
           (data['maxRewardsPerParrain'] as num?)?.toInt() ?? 0,
       'maxPendingPerParrain':
@@ -1853,7 +2223,8 @@ class FirestoreService {
     final config = await getReferralConfig();
     if (config['enabled'] != true) {
       throw Exception(
-          'Le programme de parrainage est momentanément désactivé.');
+        'Le programme de parrainage est momentanément désactivé.',
+      );
     }
 
     final clientRef = _firestore.collection('clients').doc(safeClientId);
@@ -1884,8 +2255,8 @@ class FirestoreService {
     final parentData = parentDoc.data() as Map<String, dynamic>? ?? {};
     final parentId =
         (parentData['clientId']?.toString().trim().isNotEmpty ?? false)
-            ? parentData['clientId'].toString().trim()
-            : parentDoc.id;
+        ? parentData['clientId'].toString().trim()
+        : parentDoc.id;
     if (parentId == safeClientId) {
       await _logReferralAbuse(
         clientId: safeClientId,
@@ -1913,7 +2284,8 @@ class FirestoreService {
           parentClientId: parentId,
         );
         throw Exception(
-            'Ce parrain a atteint la limite de parrainages en attente.');
+          'Ce parrain a atteint la limite de parrainages en attente.',
+        );
       }
     }
 
@@ -1933,14 +2305,10 @@ class FirestoreService {
     }
 
     await _firestore.runTransaction((tx) async {
-      tx.set(
-        clientRef,
-        {
-          'referredByClientId': parentId,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      tx.set(clientRef, {
+        'referredByClientId': parentId,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
       final referralRef = _firestore.collection('referrals').doc();
       tx.set(referralRef, {
         'parentClientId': parentId,
@@ -1949,14 +2317,10 @@ class FirestoreService {
         'status': 'pending',
         'createdAt': FieldValue.serverTimestamp(),
       });
-      tx.set(
-        _firestore.collection('clients').doc(parentId),
-        {
-          'referralInvites': FieldValue.increment(1),
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      tx.set(_firestore.collection('clients').doc(parentId), {
+        'referralInvites': FieldValue.increment(1),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     });
   }
 
@@ -2024,8 +2388,10 @@ class FirestoreService {
     }
 
     if (clientPhoneE164 != null && clientPhoneE164.isNotEmpty) {
-      for (final b
-          in await _fetchActiveBookingsByField('clientPhone', clientPhoneE164)) {
+      for (final b in await _fetchActiveBookingsByField(
+        'clientPhone',
+        clientPhoneE164,
+      )) {
         if (b.isPaidForSomeoneElse != true) {
           _addActiveBookingCandidate(candidates, seenIds, b);
         }
@@ -2073,9 +2439,9 @@ class FirestoreService {
             .limit(20)
             .snapshots()
             .listen((snap) {
-          latestByClientId = snap.docs.map(Booking.fromFirestore).toList();
-          emitMerged();
-        });
+              latestByClientId = snap.docs.map(Booking.fromFirestore).toList();
+              emitMerged();
+            });
       }
 
       if (clientPhoneE164 != null && clientPhoneE164.isNotEmpty) {
@@ -2086,12 +2452,12 @@ class FirestoreService {
             .limit(20)
             .snapshots()
             .listen((snap) {
-          latestByPhone = snap.docs
-              .map(Booking.fromFirestore)
-              .where((b) => b.isPaidForSomeoneElse != true)
-              .toList();
-          emitMerged();
-        });
+              latestByPhone = snap.docs
+                  .map(Booking.fromFirestore)
+                  .where((b) => b.isPaidForSomeoneElse != true)
+                  .toList();
+              emitMerged();
+            });
         subPayer = _firestore
             .collection('bookings')
             .where('payerPhone', isEqualTo: clientPhoneE164)
@@ -2099,9 +2465,9 @@ class FirestoreService {
             .limit(20)
             .snapshots()
             .listen((snap) {
-          latestPayer = snap.docs.map(Booking.fromFirestore).toList();
-          emitMerged();
-        });
+              latestPayer = snap.docs.map(Booking.fromFirestore).toList();
+              emitMerged();
+            });
       }
 
       controller.onCancel = () async {
@@ -2142,16 +2508,17 @@ class FirestoreService {
   /// Réservations bus du client (pour stats et liste côté client).
   /// Utilise le champ [clientPhone] renseigné à la création depuis l'app.
   Stream<List<Map<String, dynamic>>> watchClientBusBookings(
-      String clientPhoneE164) {
+    String clientPhoneE164,
+  ) {
     return _firestore
         .collection('busBookings')
         .where('clientPhone', isEqualTo: clientPhoneE164)
         .orderBy('createdAt', descending: true)
         .limit(100)
         .snapshots()
-        .map((snap) => snap.docs
-            .map((d) => {'id': d.id, ...d.data()})
-            .toList());
+        .map(
+          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
+        );
   }
 
   /// Toutes les réservations bus (admin) — liste limitée pour tableau de bord.
@@ -2161,9 +2528,9 @@ class FirestoreService {
         .orderBy('createdAt', descending: true)
         .limit(limit)
         .snapshots()
-        .map((snap) => snap.docs
-            .map((d) => {'id': d.id, ...d.data()})
-            .toList());
+        .map(
+          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
+        );
   }
 
   /// Statistiques agrégées des réservations bus (admin).
@@ -2187,11 +2554,7 @@ class FirestoreService {
         byCompanyId[companyId] = (byCompanyId[companyId] ?? 0) + 1;
       }
     }
-    return {
-      'total': total,
-      'byStatus': byStatus,
-      'byCompanyId': byCompanyId,
-    };
+    return {'total': total, 'byStatus': byStatus, 'byCompanyId': byCompanyId};
   }
 
   // Food Orders (Dreba Eats)
@@ -2225,16 +2588,16 @@ class FirestoreService {
           .limit(150)
           .snapshots()
           .map((snapshot) {
-        final list = <models.Transaction>[];
-        for (final doc in snapshot.docs) {
-          try {
-            list.add(models.Transaction.fromFirestore(doc));
-          } catch (e) {
-            debugPrint('watchDriverTransactions: skip doc ${doc.id} — $e');
-          }
-        }
-        return list;
-      });
+            final list = <models.Transaction>[];
+            for (final doc in snapshot.docs) {
+              try {
+                list.add(models.Transaction.fromFirestore(doc));
+              } catch (e) {
+                debugPrint('watchDriverTransactions: skip doc ${doc.id} — $e');
+              }
+            }
+            return list;
+          });
     })();
   }
 
@@ -2262,23 +2625,25 @@ class FirestoreService {
           .limit(150)
           .snapshots()
           .map((snapshot) {
-        final list = <WalletTransaction>[];
-        for (final doc in snapshot.docs) {
-          try {
-            list.add(WalletTransaction.fromFirestore(doc));
-          } catch (e) {
-            debugPrint(
-                'watchClientWalletTransactionsForSession: skip ${doc.id} — $e');
-          }
-        }
-        return list;
-      });
+            final list = <WalletTransaction>[];
+            for (final doc in snapshot.docs) {
+              try {
+                list.add(WalletTransaction.fromFirestore(doc));
+              } catch (e) {
+                debugPrint(
+                  'watchClientWalletTransactionsForSession: skip ${doc.id} — $e',
+                );
+              }
+            }
+            return list;
+          });
     })();
   }
 
   /// Dernières transactions portefeuille client (flux monétaire). Limité à 150 pour perf.
   Stream<List<WalletTransaction>> watchClientWalletTransactions(
-      String clientId) {
+    String clientId,
+  ) {
     return (() async* {
       await _ensureAuth();
       yield* _firestore
@@ -2288,25 +2653,28 @@ class FirestoreService {
           .limit(150)
           .snapshots()
           .map((snapshot) {
-        final list = <WalletTransaction>[];
-        for (final doc in snapshot.docs) {
-          try {
-            list.add(WalletTransaction.fromFirestore(doc));
-          } catch (e) {
-            debugPrint(
-                'watchClientWalletTransactions: skip doc ${doc.id} — $e');
-          }
-        }
-        return list;
-      });
+            final list = <WalletTransaction>[];
+            for (final doc in snapshot.docs) {
+              try {
+                list.add(WalletTransaction.fromFirestore(doc));
+              } catch (e) {
+                debugPrint(
+                  'watchClientWalletTransactions: skip doc ${doc.id} — $e',
+                );
+              }
+            }
+            return list;
+          });
     })();
   }
 
   // Driver Credits
   Future<double> getDriverCredits(String driverId) async {
     await _ensureAuth();
-    final doc =
-        await _firestore.collection('driverCredits').doc(driverId).get();
+    final doc = await _firestore
+        .collection('driverCredits')
+        .doc(driverId)
+        .get();
     if (!doc.exists) return 0.0;
     final data = doc.data();
     return (data?['balance'] as num?)?.toDouble() ?? 0.0;
@@ -2320,10 +2688,10 @@ class FirestoreService {
           .doc(driverId)
           .snapshots()
           .map((doc) {
-        if (!doc.exists) return 0.0;
-        final data = doc.data();
-        return (data?['balance'] as num?)?.toDouble() ?? 0.0;
-      });
+            if (!doc.exists) return 0.0;
+            final data = doc.data();
+            return (data?['balance'] as num?)?.toDouble() ?? 0.0;
+          });
     })();
   }
 
@@ -2336,10 +2704,10 @@ class FirestoreService {
           .doc(driverId)
           .snapshots()
           .map((doc) {
-        if (!doc.exists) return 0.0;
-        final data = doc.data();
-        return (data?['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
-      });
+            if (!doc.exists) return 0.0;
+            final data = doc.data();
+            return (data?['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
+          });
     })();
   }
 
@@ -2352,10 +2720,10 @@ class FirestoreService {
           .doc(driverId)
           .snapshots()
           .map((doc) {
-        if (!doc.exists) return 0.0;
-        final data = doc.data();
-        return (data?['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
-      });
+            if (!doc.exists) return 0.0;
+            final data = doc.data();
+            return (data?['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+          });
     })();
   }
 
@@ -2381,16 +2749,12 @@ class FirestoreService {
         }
         final newBalance = balance - amount;
         final newWithdrawable = withdrawableEarnings - amount;
-        tx.set(
-          ref,
-          {
-            'driverId': driverId,
-            'balance': newBalance,
-            'withdrawableEarnings': newWithdrawable,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        tx.set(ref, {
+          'driverId': driverId,
+          'balance': newBalance,
+          'withdrawableEarnings': newWithdrawable,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
         final withdrawalRef = _firestore.collection('driverWithdrawals').doc();
         tx.set(withdrawalRef, {
           'driverId': driverId,
@@ -2453,8 +2817,9 @@ class FirestoreService {
   }) async {
     await _ensureAuth();
     try {
-      final withdrawalRef =
-          _firestore.collection('driverWithdrawals').doc(withdrawalId);
+      final withdrawalRef = _firestore
+          .collection('driverWithdrawals')
+          .doc(withdrawalId);
       final creditRef = _firestore.collection('driverCredits').doc(driverId);
       await _firestore.runTransaction((tx) async {
         final withdrawalSnap = await tx.get(withdrawalRef);
@@ -2465,19 +2830,19 @@ class FirestoreService {
           throw StateError('WITHDRAWAL_NOT_PENDING');
         }
         final amount = (w['amount'] as num?)?.toDouble() ?? 0.0;
-        final legacyRechargeDeducted =
-            (w['rechargeCreditDeducted'] as num?)?.toDouble();
+        final legacyRechargeDeducted = (w['rechargeCreditDeducted'] as num?)
+            ?.toDouble();
         final eligibleEarningsDeducted =
             (w['eligibleEarningsDeducted'] as num?)?.toDouble() ??
-                legacyRechargeDeducted ??
-                amount;
+            legacyRechargeDeducted ??
+            amount;
         final withdrawalScope = (w['withdrawalScope'] as String?) ?? '';
         final withdrawalType = (w['type'] as String?) ?? '';
         final isLegacyRechargeWithdrawal =
             withdrawalScope != 'wallet_earnings_only' &&
-                withdrawalType == 'credit_only' &&
-                legacyRechargeDeducted != null &&
-                legacyRechargeDeducted > 0;
+            withdrawalType == 'credit_only' &&
+            legacyRechargeDeducted != null &&
+            legacyRechargeDeducted > 0;
         if ((w['driverId'] as String?) != driverId) {
           throw StateError('UNAUTHORIZED');
         }
@@ -2492,21 +2857,17 @@ class FirestoreService {
             (data['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
         final withdrawableEarnings =
             (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
-        tx.set(
-          creditRef,
-          {
-            'driverId': driverId,
-            'balance': balance + amount,
-            'withdrawableEarnings': isLegacyRechargeWithdrawal
-                ? withdrawableEarnings
-                : (withdrawableEarnings + eligibleEarningsDeducted),
-            'rechargeCredit': isLegacyRechargeWithdrawal
-                ? (rechargeCredit + legacyRechargeDeducted)
-                : rechargeCredit,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        tx.set(creditRef, {
+          'driverId': driverId,
+          'balance': balance + amount,
+          'withdrawableEarnings': isLegacyRechargeWithdrawal
+              ? withdrawableEarnings
+              : (withdrawableEarnings + eligibleEarningsDeducted),
+          'rechargeCredit': isLegacyRechargeWithdrawal
+              ? (rechargeCredit + legacyRechargeDeducted)
+              : rechargeCredit,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       });
       return true;
     } catch (e) {
@@ -2524,14 +2885,16 @@ class FirestoreService {
           .orderBy('timestamp', descending: true)
           .limit(50)
           .snapshots()
-          .map((snapshot) => snapshot.docs.map((doc) {
-                final data = doc.data();
-                return <String, dynamic>{
-                  'id': doc.id,
-                  ...data,
-                  'timestamp': (data['timestamp'] as Timestamp?)?.toDate(),
-                };
-              }).toList());
+          .map(
+            (snapshot) => snapshot.docs.map((doc) {
+              final data = doc.data();
+              return <String, dynamic>{
+                'id': doc.id,
+                ...data,
+                'timestamp': (data['timestamp'] as Timestamp?)?.toDate(),
+              };
+            }).toList(),
+          );
     });
   }
 
@@ -2545,9 +2908,11 @@ class FirestoreService {
           .orderBy('completedAt', descending: true)
           .limit(100)
           .snapshots()
-          .map((snapshot) => snapshot.docs
-              .map((doc) => RideInvoice.fromFirestore(doc))
-              .toList());
+          .map(
+            (snapshot) => snapshot.docs
+                .map((doc) => RideInvoice.fromFirestore(doc))
+                .toList(),
+          );
     })();
   }
 
@@ -2561,9 +2926,11 @@ class FirestoreService {
           .orderBy('completedAt', descending: true)
           .limit(100)
           .snapshots()
-          .map((snapshot) => snapshot.docs
-              .map((doc) => RideInvoice.fromFirestore(doc))
-              .toList());
+          .map(
+            (snapshot) => snapshot.docs
+                .map((doc) => RideInvoice.fromFirestore(doc))
+                .toList(),
+          );
     })();
   }
 
@@ -2571,8 +2938,10 @@ class FirestoreService {
   Future<RideInvoice?> getRideInvoice(String invoiceId) async {
     try {
       await _ensureAuth();
-      final doc =
-          await _firestore.collection('rideInvoices').doc(invoiceId).get();
+      final doc = await _firestore
+          .collection('rideInvoices')
+          .doc(invoiceId)
+          .get();
       if (!doc.exists) return null;
       return RideInvoice.fromFirestore(doc);
     } catch (e) {
@@ -2606,8 +2975,10 @@ class FirestoreService {
           .collection('drivers')
           .orderBy('createdAt', descending: true)
           .snapshots()
-          .map((snapshot) =>
-              snapshot.docs.map((doc) => Driver.fromFirestore(doc)).toList());
+          .map(
+            (snapshot) =>
+                snapshot.docs.map((doc) => Driver.fromFirestore(doc)).toList(),
+          );
     })();
   }
 
@@ -2618,8 +2989,10 @@ class FirestoreService {
           .collection('clients')
           .orderBy('createdAt', descending: true)
           .snapshots()
-          .map((snapshot) =>
-              snapshot.docs.map((doc) => Client.fromFirestore(doc)).toList());
+          .map(
+            (snapshot) =>
+                snapshot.docs.map((doc) => Client.fromFirestore(doc)).toList(),
+          );
     })();
   }
 
@@ -2630,8 +3003,10 @@ class FirestoreService {
           .collection('bookings')
           .orderBy('createdAt', descending: true)
           .snapshots()
-          .map((snapshot) =>
-              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+          .map(
+            (snapshot) =>
+                snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList(),
+          );
     })();
   }
 
@@ -2643,8 +3018,10 @@ class FirestoreService {
           .where('status', isEqualTo: status)
           .orderBy('createdAt', descending: true)
           .snapshots()
-          .map((snapshot) =>
-              snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList());
+          .map(
+            (snapshot) =>
+                snapshot.docs.map((doc) => Booking.fromFirestore(doc)).toList(),
+          );
     })();
   }
 
@@ -2764,11 +3141,11 @@ class FirestoreService {
         .doc(userId)
         .collection('messages')
         .add({
-      'text': text,
-      'isFromUser': true,
-      'userRole': userRole,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+          'text': text,
+          'isFromUser': true,
+          'userRole': userRole,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
   }
 
   /// Stream des messages du support pour un utilisateur
@@ -2780,14 +3157,16 @@ class FirestoreService {
           .collection('messages')
           .orderBy('createdAt', descending: false)
           .snapshots()
-          .map((snapshot) => snapshot.docs.map<Map<String, dynamic>>((doc) {
-                final data = doc.data();
-                return {
-                  'id': doc.id,
-                  ...data,
-                  'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
-                };
-              }).toList());
+          .map(
+            (snapshot) => snapshot.docs.map<Map<String, dynamic>>((doc) {
+              final data = doc.data();
+              return {
+                'id': doc.id,
+                ...data,
+                'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
+              };
+            }).toList(),
+          );
     });
   }
 
@@ -2808,14 +3187,14 @@ class FirestoreService {
         .doc(bookingId)
         .collection('chatMessages')
         .add({
-      'text': cleanText,
-      'senderRole': senderRole,
-      'senderId': senderId,
-      'senderName': senderName,
-      if (senderPhone != null && senderPhone.trim().isNotEmpty)
-        'senderPhone': senderPhone.trim(),
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+          'text': cleanText,
+          'senderRole': senderRole,
+          'senderId': senderId,
+          'senderName': senderName,
+          if (senderPhone != null && senderPhone.trim().isNotEmpty)
+            'senderPhone': senderPhone.trim(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
 
     await _firestore.collection('bookings').doc(bookingId).set({
       'lastChatMessage': cleanText,
@@ -2826,8 +3205,10 @@ class FirestoreService {
 
     // Notification applicative vers l'autre partie de la course.
     try {
-      final bookingDoc =
-          await _firestore.collection('bookings').doc(bookingId).get();
+      final bookingDoc = await _firestore
+          .collection('bookings')
+          .doc(bookingId)
+          .get();
       final bookingData = bookingDoc.data() ?? const <String, dynamic>{};
       final driverId = (bookingData['driverId'] as String?)?.trim();
       final clientPhone = (bookingData['clientPhone'] as String?)?.trim();
@@ -2878,14 +3259,16 @@ class FirestoreService {
           .collection('chatMessages')
           .orderBy('createdAt', descending: false)
           .snapshots()
-          .map((snapshot) => snapshot.docs.map<Map<String, dynamic>>((doc) {
-                final data = doc.data();
-                return {
-                  'id': doc.id,
-                  ...data,
-                  'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
-                };
-              }).toList());
+          .map(
+            (snapshot) => snapshot.docs.map<Map<String, dynamic>>((doc) {
+              final data = doc.data();
+              return {
+                'id': doc.id,
+                ...data,
+                'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
+              };
+            }).toList(),
+          );
     });
   }
 
@@ -2930,9 +3313,11 @@ class FirestoreService {
           .orderBy('timestamp', descending: true)
           .limit(limit)
           .snapshots()
-          .map((snapshot) => snapshot.docs
-              .map((doc) => {'id': doc.id, ...doc.data()})
-              .toList());
+          .map(
+            (snapshot) => snapshot.docs
+                .map((doc) => {'id': doc.id, ...doc.data()})
+                .toList(),
+          );
     })();
   }
 
@@ -2944,9 +3329,11 @@ class FirestoreService {
           .where('active', isEqualTo: true)
           .orderBy('addedAt', descending: true)
           .snapshots()
-          .map((snapshot) => snapshot.docs
-              .map((doc) => {'id': doc.id, ...doc.data()})
-              .toList());
+          .map(
+            (snapshot) => snapshot.docs
+                .map((doc) => {'id': doc.id, ...doc.data()})
+                .toList(),
+          );
     })();
   }
 
@@ -2972,7 +3359,9 @@ class FirestoreService {
     bool smsOtpVerified = false,
     String? firebaseUid,
   }) async {
-    final verifier = DriverRegistrationVerificationService(firestore: _firestore);
+    final verifier = DriverRegistrationVerificationService(
+      firestore: _firestore,
+    );
     final normalizedPhone = verifier.normalizePhone(phone);
     final normalizedLicense = verifier.normalizeLicense(license);
     final normalizedPlate = verifier.normalizePlate(plate);
@@ -3075,8 +3464,10 @@ class FirestoreService {
   ) async {
     try {
       // Récupérer le téléphone du client
-      final clientDoc =
-          await _firestore.collection('clients').doc(clientId).get();
+      final clientDoc = await _firestore
+          .collection('clients')
+          .doc(clientId)
+          .get();
       if (!clientDoc.exists) return;
 
       final clientData = clientDoc.data();
@@ -3087,8 +3478,8 @@ class FirestoreService {
       final phoneE164 = normalizedPhone.startsWith('+')
           ? normalizedPhone
           : (normalizedPhone.startsWith('227')
-              ? '+$normalizedPhone'
-              : '+227$normalizedPhone');
+                ? '+$normalizedPhone'
+                : '+227$normalizedPhone');
 
       await addClientNotification(
         clientPhoneE164: phoneE164,
@@ -3131,8 +3522,10 @@ class FirestoreService {
     String? reason,
   ) async {
     try {
-      final clientDoc =
-          await _firestore.collection('clients').doc(clientId).get();
+      final clientDoc = await _firestore
+          .collection('clients')
+          .doc(clientId)
+          .get();
       if (!clientDoc.exists) return;
 
       final clientData = clientDoc.data();
@@ -3143,8 +3536,8 @@ class FirestoreService {
       final phoneE164 = normalizedPhone.startsWith('+')
           ? normalizedPhone
           : (normalizedPhone.startsWith('227')
-              ? '+$normalizedPhone'
-              : '+227$normalizedPhone');
+                ? '+$normalizedPhone'
+                : '+227$normalizedPhone');
 
       await addClientNotification(
         clientPhoneE164: phoneE164,

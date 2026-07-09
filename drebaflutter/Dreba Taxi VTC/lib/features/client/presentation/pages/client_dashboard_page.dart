@@ -792,21 +792,42 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               ),
               const Spacer(),
               const ThemeShortcutButton(),
-              IconButton(
-                icon: Icon(
-                  Icons.notifications_outlined,
-                  color: headerFg,
-                  size: iconSize,
+              StreamBuilder<int>(
+                stream: _firestore.watchClientUnreadNotificationCountForSession(
+                  clientPhoneE164: _clientPhoneE164,
+                  clientId: _clientId,
                 ),
-                onPressed: () {
-                  HapticFeedbackHelper.light();
-                  _showNotifications(context);
+                builder: (context, snapshot) {
+                  final unread = snapshot.data ?? 0;
+                  return IconButton(
+                    icon: unread > 0
+                        ? Badge(
+                            label: Text(
+                              unread > 99 ? '99+' : '$unread',
+                              style: const TextStyle(fontSize: 10),
+                            ),
+                            child: Icon(
+                              Icons.notifications_outlined,
+                              color: headerFg,
+                              size: iconSize,
+                            ),
+                          )
+                        : Icon(
+                            Icons.notifications_outlined,
+                            color: headerFg,
+                            size: iconSize,
+                          ),
+                    onPressed: () {
+                      HapticFeedbackHelper.light();
+                      _showNotifications(context);
+                    },
+                    padding: EdgeInsets.all(horizontalPadding * 0.3),
+                    constraints: BoxConstraints(
+                      minWidth: iconSize + horizontalPadding * 0.6,
+                      minHeight: iconSize + horizontalPadding * 0.6,
+                    ),
+                  );
                 },
-                padding: EdgeInsets.all(horizontalPadding * 0.3),
-                constraints: BoxConstraints(
-                  minWidth: iconSize + horizontalPadding * 0.6,
-                  minHeight: iconSize + horizontalPadding * 0.6,
-                ),
               ),
             ],
           ),
@@ -1912,12 +1933,28 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 padding: const EdgeInsets.all(20),
                 child: Row(
                   children: [
-                    Text(
-                      'Notifications',
-                      style: GoogleFonts.poppins(
-                        fontSize: ResponsiveHelper.titleFontSize(context),
-                        fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.onSurface,
+                    Expanded(
+                      child: Text(
+                        'Notifications',
+                        style: GoogleFonts.poppins(
+                          fontSize: ResponsiveHelper.titleFontSize(context),
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () async {
+                        await _firestore
+                            .markAllClientNotificationsReadForSession(
+                              clientPhoneE164: _clientPhoneE164,
+                              clientId: _clientId,
+                            );
+                      },
+                      icon: const Icon(Icons.done_all_rounded, size: 16),
+                      label: Text(
+                        'Tout lu',
+                        style: GoogleFonts.poppins(fontSize: 12),
                       ),
                     ),
                   ],
@@ -1926,7 +1963,10 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               const Divider(),
               Expanded(
                 child: StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _firestore.watchClientNotifications(normalizedPhone),
+                  stream: _firestore.watchClientNotificationsForSession(
+                    clientPhoneE164: normalizedPhone,
+                    clientId: _clientId,
+                  ),
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Center(
@@ -1989,9 +2029,12 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                               HapticFeedbackHelper.light();
                               Navigator.pop(context);
                               if (!isRead && n['id'] != null) {
-                                _firestore.markClientNotificationRead(
-                                  normalizedPhone,
-                                  n['id'] as String,
+                                final recipientKey =
+                                    n['_recipientKey'] as String? ??
+                                    normalizedPhone;
+                                _firestore.markClientNotificationReadForSession(
+                                  notificationId: n['id'] as String,
+                                  recipientKey: recipientKey,
                                 );
                               }
                               if (bookingId != null && mounted) {

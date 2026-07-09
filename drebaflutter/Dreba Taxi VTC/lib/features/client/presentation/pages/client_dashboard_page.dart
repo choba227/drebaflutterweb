@@ -712,6 +712,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   embeddedInDashboard: true,
                   onNotificationsPressed: () => _showNotifications(context),
                   onFavoritesPressed: () => context.push('/favorites'),
+                  onLostItemsHistoryPressed: () => _onTabTap(2),
                 ),
               ),
               _buildWalletTab(),

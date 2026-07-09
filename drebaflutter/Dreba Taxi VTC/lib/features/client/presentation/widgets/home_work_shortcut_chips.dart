@@ -46,16 +46,16 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
         Expanded(
           child: _buildChip(
             label: 'Maison',
-            icon: Icons.home_outlined,
+            icon: Icons.home_rounded,
             place: _home,
             type: PlaceType.home,
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         Expanded(
           child: _buildChip(
             label: 'Travail',
-            icon: Icons.work_outline,
+            icon: Icons.work_rounded,
             place: _work,
             type: PlaceType.work,
           ),
@@ -72,10 +72,10 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
   }) {
     final hasPlace = place != null;
     return Material(
-      color: AppTheme.primaryOrange.withOpacity(0.08),
-      borderRadius: BorderRadius.circular(12),
+      color: AppTheme.primaryOrange.withOpacity(0.07),
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         onTap: () {
           if (hasPlace) {
             widget.onPlaceSelected(place);
@@ -84,19 +84,19 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
           }
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 18, color: AppTheme.primaryOrange),
-              const SizedBox(width: 6),
+              Icon(icon, size: 15, color: AppTheme.primaryOrange),
+              const SizedBox(width: 5),
               Flexible(
                 child: Text(
                   hasPlace ? label : '+ $label',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
-                    fontSize: 13,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

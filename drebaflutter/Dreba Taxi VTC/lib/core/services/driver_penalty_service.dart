@@ -11,8 +11,6 @@ class DriverPenaltyService {
   final DriverAccountGuardService _guard = DriverAccountGuardService();
   static const String _penaltiesCollection = 'driverPenalties';
   static const String _transactionsCollection = 'transactions';
-  static const String _clientNotificationsCollection = 'clientNotifications';
-  static const String _clientWalletsCollection = 'clientWallets';
   static const int _clientFreeCancellationMinutes = 5;
   static const double _lateCancellationRetentionRate = 0.10;
 
@@ -59,18 +57,19 @@ class DriverPenaltyService {
     String? cancellationReason,
   }) async {
     try {
-      final ridePrice = (bookingData['estimatedPrice'] as num?)?.toDouble() ??
+      final ridePrice =
+          (bookingData['estimatedPrice'] as num?)?.toDouble() ??
           (bookingData['ridePrice'] as num?)?.toDouble() ??
           (bookingData['price'] as num?)?.toDouble() ??
           0.0;
       final commission = await PricingService.calculateCommission(ridePrice);
       final acceptedAt = bookingData['acceptedAt'] as Timestamp?;
-      final acceptedAtDateTime = acceptedAt?.toDate();
       final rideStatus = bookingData['rideStatus'] as String? ?? '';
       final clientId = bookingData['clientId'] as String?;
 
-      final minutesSinceAcceptance =
-          _calculateTimeSinceAcceptance(acceptedAtDateTime);
+      final minutesSinceAcceptance = _calculateTimeSinceAcceptance(
+        acceptedAt?.toDate(),
+      );
       final commissionPolicy = buildCommissionRefundPolicy(
         commission: commission,
         minutesSinceAcceptance: minutesSinceAcceptance,
@@ -83,7 +82,8 @@ class DriverPenaltyService {
           rideStatus == 'driver_arrived' ||
           rideStatus == 'arrived_destination') {
         penaltyType = 'cancellation_after_arrival';
-        penaltyDescription = 'Annulation après arrivée au point de prise en charge';
+        penaltyDescription =
+            'Annulation après arrivée au point de prise en charge';
       } else if (minutesSinceAcceptance <= _clientFreeCancellationMinutes) {
         penaltyType = 'cancellation_early';
         penaltyDescription =
@@ -115,21 +115,18 @@ class DriverPenaltyService {
 
       if (commissionRefund > 0) {
         await _firestore.runTransaction((transaction) async {
-          final creditRef =
-              _firestore.collection('driverCredits').doc(driverId);
+          final creditRef = _firestore
+              .collection('driverCredits')
+              .doc(driverId);
           final creditSnap = await transaction.get(creditRef);
           final currentBalance =
               (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
 
-          transaction.set(
-            creditRef,
-            {
-              'driverId': driverId,
-              'balance': currentBalance + commissionRefund,
-              'updatedAt': FieldValue.serverTimestamp(),
-            },
-            SetOptions(merge: true),
-          );
+          transaction.set(creditRef, {
+            'driverId': driverId,
+            'balance': currentBalance + commissionRefund,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
 
           final txRef = _firestore.collection(_transactionsCollection).doc();
           transaction.set(txRef, {
@@ -166,23 +163,14 @@ class DriverPenaltyService {
         reason: cancellationReason,
       );
 
-      if (clientId != null && acceptedAtDateTime != null) {
-        final compensationAmount = (ridePrice * 0.1).clamp(0.0, 500.0);
-        await _compensateClient(
-          clientId: clientId,
-          bookingId: bookingId,
-          amount: compensationAmount,
-          driverId: driverId,
-        );
-      }
-
       await _guard.checkCancellationBlockThreshold(
         driverId: driverId,
         bookingId: bookingId,
       );
 
-      final cancellationCount =
-          await _guard.getAcceptedCancellationCount(driverId);
+      final cancellationCount = await _guard.getAcceptedCancellationCount(
+        driverId,
+      );
 
       return {
         'success': true,
@@ -211,30 +199,36 @@ class DriverPenaltyService {
   }) async {
     try {
       final count = await _guard.getAcceptedCancellationCount(driverId);
-      final remaining =
-          (DriverAccountGuardService.blockThreshold - count).clamp(0, 999);
+      final remaining = (DriverAccountGuardService.blockThreshold - count)
+          .clamp(0, 999);
 
       final message = StringBuffer()
         ..writeln('Annulation enregistrée.')
         ..writeln()
         ..writeln(
-            'Commission remboursée : ${commissionRefunded.toStringAsFixed(0)} FCFA.');
+          'Commission remboursée : ${commissionRefunded.toStringAsFixed(0)} FCFA.',
+        );
       if (commissionKept > 0) {
         message
           ..writeln(
-              'Commission retenue par Dréba : ${commissionKept.toStringAsFixed(0)} FCFA '
-              '(${(retentionRateApplied * 100).toStringAsFixed(0)}%).')
+            'Commission retenue par Dréba : ${commissionKept.toStringAsFixed(0)} FCFA '
+            '(${(retentionRateApplied * 100).toStringAsFixed(0)}%).',
+          )
           ..writeln(
-              'Motif: annulation chauffeur après $_clientFreeCancellationMinutes minutes.');
+            'Motif: annulation chauffeur après $_clientFreeCancellationMinutes minutes.',
+          );
       } else {
         message.writeln('Aucune retenue appliquée sur votre commission.');
       }
       message
         ..writeln()
         ..writeln(
-            'Attention : après ${DriverAccountGuardService.blockThreshold} annulations de courses acceptées, votre compte sera suspendu.')
-        ..writeln('Annulations : $count/${DriverAccountGuardService.blockThreshold}'
-            '${remaining > 0 ? ' ($remaining restante(s) avant suspension)' : ''}.')
+          'Attention : après ${DriverAccountGuardService.blockThreshold} annulations de courses acceptées, votre compte sera suspendu.',
+        )
+        ..writeln(
+          'Annulations : $count/${DriverAccountGuardService.blockThreshold}'
+          '${remaining > 0 ? ' ($remaining restante(s) avant suspension)' : ''}.',
+        )
         ..writeln()
         ..writeln('Raison : $description')
         ..write(reason != null ? '\nVotre raison : $reason' : '');
@@ -244,77 +238,21 @@ class DriverPenaltyService {
           .doc(driverId)
           .collection('items')
           .add({
-        'title': 'Annulation enregistrée',
-        'message': message.toString(),
-        'type': 'cancellation_warning',
-        'bookingId': bookingId,
-        'commissionRefunded': commissionRefunded,
-        'commissionKept': commissionKept,
-        'retentionRateApplied': retentionRateApplied,
-        'cancellationCount': count,
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+            'title': 'Annulation enregistrée',
+            'message': message.toString(),
+            'type': 'cancellation_warning',
+            'bookingId': bookingId,
+            'commissionRefunded': commissionRefunded,
+            'commissionKept': commissionKept,
+            'retentionRateApplied': retentionRateApplied,
+            'cancellationCount': count,
+            'isRead': false,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
     } catch (e) {
       debugPrint(
-          'DriverPenaltyService _sendDriverCancellationNotification: $e');
-    }
-  }
-
-  Future<void> _compensateClient({
-    required String clientId,
-    required String bookingId,
-    required double amount,
-    required String driverId,
-  }) async {
-    try {
-      if (clientId.isEmpty || amount <= 0) return;
-
-      final walletRef =
-          _firestore.collection(_clientWalletsCollection).doc(clientId);
-      await _firestore.runTransaction((transaction) async {
-        final walletSnap = await transaction.get(walletRef);
-        final currentBalance =
-            (walletSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
-
-        transaction.set(
-          walletRef,
-          {
-            'balance': currentBalance + amount,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
-
-        final txRef = _firestore.collection('walletTransactions').doc();
-        transaction.set(txRef, {
-          'clientId': clientId,
-          'bookingId': bookingId,
-          'type': 'credit',
-          'amount': amount,
-          'description': 'Compensation annulation chauffeur',
-          'compensationFor': driverId,
-          'timestamp': FieldValue.serverTimestamp(),
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-      });
-
-      await _firestore
-          .collection(_clientNotificationsCollection)
-          .doc(clientId)
-          .collection('items')
-          .add({
-        'title': 'Compensation reçue',
-        'message':
-            'Le chauffeur a annulé votre course. Vous avez reçu une compensation de ${amount.toStringAsFixed(0)} FCFA dans votre portefeuille.',
-        'type': 'compensation',
-        'bookingId': bookingId,
-        'amount': amount,
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    } catch (e) {
-      debugPrint('DriverPenaltyService _compensateClient: $e');
+        'DriverPenaltyService _sendDriverCancellationNotification: $e',
+      );
     }
   }
 

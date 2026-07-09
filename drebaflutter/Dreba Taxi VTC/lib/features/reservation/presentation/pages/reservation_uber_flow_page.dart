@@ -192,6 +192,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// L'utilisateur a déplacé la carte manuellement — ne plus recentrer sur le GPS.
   bool _hasUserManuallyMovedMap = false;
   bool _initialPickupCenterDone = false;
+  int _centerPinDropNonce = 0;
 
   ModalRoute<void>? _currentRoute;
 
@@ -737,12 +738,18 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _showDestinationSuggestions = false;
       _invalidatePriceQuote();
     });
+    _triggerCenterPinDropFeedback();
     _moveMapTo(_centerDestination);
     _loadAddressForCenter();
   }
 
   LatLng? _lastCameraTarget;
   double? _lastCameraZoom;
+
+  void _triggerCenterPinDropFeedback() {
+    if (!mounted) return;
+    setState(() => _centerPinDropNonce++);
+  }
 
   void _onCameraMoveStarted() {
     if (_ignoreNextCameraMoveStarted) {
@@ -791,6 +798,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       if (!mounted || _lastCameraTarget == null) return;
       if (_destinationCoordsLocked || _pickupFocusNode.hasFocus) return;
       final target = _lastCameraTarget!;
+      var shouldAnimatePinDrop = false;
       setState(() {
         _centerDestination = target;
         _destinationLocation = target;
@@ -798,8 +806,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _destinationCoordsLocked = true;
           _userIsPanningMap = false;
           _invalidatePriceQuote();
+          shouldAnimatePinDrop = true;
         }
       });
+      if (shouldAnimatePinDrop) _triggerCenterPinDropFeedback();
       _loadAddressForCenter();
       _scheduleRoutePolyline();
     });
@@ -946,6 +956,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     });
     _formReappearTimer?.cancel();
     FocusScope.of(context).unfocus();
+    _triggerCenterPinDropFeedback();
     _moveMapTo(_centerDestination);
     _scheduleRoutePolyline();
   }
@@ -990,6 +1001,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _isLoadingAddress = false;
           _invalidatePriceQuote();
         });
+        _triggerCenterPinDropFeedback();
         _moveMapTo(_centerDestination);
         _scheduleRoutePolyline();
       } else if (mounted) {
@@ -1904,8 +1916,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               Align(
                 alignment: Alignment.center,
                 child: IgnorePointer(
-                  child: Transform.translate(
-                    offset: const Offset(0, -29),
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey<int>(_centerPinDropNonce),
+                    tween: Tween<double>(begin: -44, end: -29),
+                    duration: const Duration(milliseconds: 360),
+                    curve: Curves.easeOutBack,
+                    builder: (context, y, child) =>
+                        Transform.translate(offset: Offset(0, y), child: child),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [

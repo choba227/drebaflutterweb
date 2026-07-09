@@ -3128,12 +3128,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         child: Column(
           children: [
             SizedBox(
-              width: 42,
-              height: 42,
+              width: 48,
+              height: 48,
               child: DrebaVehicleImage(
                 serviceType: serviceType,
-                width: 42,
-                height: 42,
+                width: 48,
+                height: 48,
                 fallbackColor: accentColor,
               ),
             ),

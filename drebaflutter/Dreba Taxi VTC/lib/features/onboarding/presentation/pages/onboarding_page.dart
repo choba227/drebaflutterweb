@@ -156,8 +156,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
   Widget build(BuildContext context) {
     final hp = ResponsiveHelper.horizontalPadding(context);
     final titleSize = ResponsiveHelper.isVerySmallScreen(context) ? 28.0 : 32.0;
-    final subtitleSize =
-        ResponsiveHelper.isVerySmallScreen(context) ? 14.0 : 15.0;
+    final subtitleSize = ResponsiveHelper.isVerySmallScreen(context)
+        ? 14.0
+        : 15.0;
     final slides = _slides(titleSize);
     final isLastPage = _currentPage >= _kOnboardingPageCount - 1;
 
@@ -172,7 +173,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 child: PageView.builder(
                   controller: _pageController,
                   itemCount: _kOnboardingPageCount,
-                  onPageChanged: (index) => setState(() => _currentPage = index),
+                  onPageChanged: (index) =>
+                      setState(() => _currentPage = index),
                   itemBuilder: (context, index) {
                     final slide = slides[index];
                     return Column(
@@ -214,8 +216,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _kOnboardingYellow,
                     foregroundColor: _kOnboardingText,
-                    disabledBackgroundColor:
-                        _kOnboardingYellow.withValues(alpha: 0.6),
+                    disabledBackgroundColor: _kOnboardingYellow.withValues(
+                      alpha: 0.6,
+                    ),
                     elevation: 0,
                     shadowColor: Colors.transparent,
                     shape: RoundedRectangleBorder(
@@ -250,10 +253,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 }
 
 class _OnboardingPageDots extends StatelessWidget {
-  const _OnboardingPageDots({
-    required this.activeIndex,
-    required this.count,
-  });
+  const _OnboardingPageDots({required this.activeIndex, required this.count});
 
   final int activeIndex;
   final int count;
@@ -475,8 +475,8 @@ class _CategoryCard extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 76,
-            height: 46,
+            width: 82,
+            height: 50,
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(10),
@@ -484,8 +484,8 @@ class _CategoryCard extends StatelessWidget {
             alignment: Alignment.center,
             child: DrebaVehicleImage(
               serviceType: serviceType,
-              width: 68,
-              height: 40,
+              width: 74,
+              height: 44,
               fallbackColor: color,
             ),
           ),

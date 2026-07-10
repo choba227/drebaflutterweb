@@ -62,10 +62,13 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   bool _isUpdating = false;
   bool _isCancelling = false;
   Timer? _locationTimer;
+  Timer? _autoCollapsePanelsTimer;
   bool _isDisposed = false;
   int _chatUnreadCount = 0;
   bool _chatSheetOpen = false;
   RideChatInAppListener? _chatListener;
+  bool _topInfoCollapsed = false;
+  bool _actionPanelCollapsed = false;
 
   /// Points de la route pour la médiane (évite recalcul à chaque frame).
   List<LatLng>? _routePoints;
@@ -108,6 +111,11 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
               _bookingSetStateThrottle;
       if (shouldRebuild) {
         _lastBookingSetState = DateTime.now();
+        if (statusChanged) {
+          _topInfoCollapsed = false;
+          _actionPanelCollapsed = false;
+          _scheduleAutoCollapsePanels();
+        }
         setState(() {});
       }
       final shouldUpdateRoute =
@@ -137,6 +145,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         setState(() => _chatUnreadCount += delta);
       },
     )..start();
+    _scheduleAutoCollapsePanels();
   }
 
   @override
@@ -146,10 +155,23 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     _bookingSubscription = null;
     _locationTimer?.cancel();
     _locationTimer = null;
+    _autoCollapsePanelsTimer?.cancel();
+    _autoCollapsePanelsTimer = null;
     _chatListener?.dispose();
     _chatListener = null;
     _driverPositionNotifier.dispose();
     super.dispose();
+  }
+
+  void _scheduleAutoCollapsePanels() {
+    _autoCollapsePanelsTimer?.cancel();
+    _autoCollapsePanelsTimer = Timer(const Duration(seconds: 5), () {
+      if (_isDisposed || !mounted) return;
+      setState(() {
+        _topInfoCollapsed = true;
+        _actionPanelCollapsed = true;
+      });
+    });
   }
 
   Future<void> _loadDriverPosition() async {
@@ -806,59 +828,107 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         body: Column(
           children: [
             const ConnectivityBanner(),
-            if (_booking?.clientName != null || _booking?.clientPhone != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-                child: RideContactCard(
-                  name: _clientDetails != null
-                      ? _clientDetails!.fullName
-                      : (_booking?.clientName?.trim().isNotEmpty == true
-                            ? _booking!.clientName!
-                            : 'Client'),
-                  subtitle: _booking?.clientPhone?.trim().isNotEmpty == true
-                      ? 'Client DREBA'
-                      : null,
-                  avatarUrl: _clientDetails?.profilePhotoUrl,
-                  compact: true,
-                ),
-              ),
-            if ((_booking?.clientId ?? '').isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
-                child: ClientReliabilityBadge(
-                  clientId: _booking?.clientId,
-                  clientName: _booking?.clientName,
-                  compact: true,
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
-              child: RideTimelineStepper(
-                variant: RideTimelineVariant.driver,
-                bookingStatus: _booking?.status ?? 'accepted',
-                rideStatus: status,
-                compact: true,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
-              child: RidePhaseStatusBanner(
-                rideStatus: status,
-                forDriver: true,
-                compact: true,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: RideChatButton(
-                  onTap: _openRideChat,
-                  unreadCount: _chatUnreadCount,
-                  compact: true,
-                  label: 'Message',
-                ),
-              ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: _topInfoCollapsed
+                  ? Padding(
+                      key: const ValueKey('driver-top-collapsed'),
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                      child: Row(
+                        children: [
+                          const Spacer(),
+                          _DriverMiniPillButton(
+                            icon: Icons.unfold_more_rounded,
+                            label: 'Afficher infos',
+                            onTap: () {
+                              HapticFeedbackHelper.light();
+                              setState(() => _topInfoCollapsed = false);
+                              _scheduleAutoCollapsePanels();
+                            },
+                          ),
+                        ],
+                      ),
+                    )
+                  : Container(
+                      key: const ValueKey('driver-top-expanded'),
+                      margin: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.07),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          if (_booking?.clientName != null ||
+                              _booking?.clientPhone != null)
+                            RideContactCard(
+                              name: _clientDetails != null
+                                  ? _clientDetails!.fullName
+                                  : (_booking?.clientName?.trim().isNotEmpty ==
+                                            true
+                                        ? _booking!.clientName!
+                                        : 'Client'),
+                              subtitle:
+                                  _booking?.clientPhone?.trim().isNotEmpty ==
+                                      true
+                                  ? 'Client DREBA'
+                                  : null,
+                              avatarUrl: _clientDetails?.profilePhotoUrl,
+                              compact: true,
+                            ),
+                          if ((_booking?.clientId ?? '').isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: ClientReliabilityBadge(
+                                clientId: _booking?.clientId,
+                                clientName: _booking?.clientName,
+                                compact: true,
+                              ),
+                            ),
+                          const SizedBox(height: 4),
+                          RideTimelineStepper(
+                            variant: RideTimelineVariant.driver,
+                            bookingStatus: _booking?.status ?? 'accepted',
+                            rideStatus: status,
+                            compact: true,
+                          ),
+                          const SizedBox(height: 4),
+                          RidePhaseStatusBanner(
+                            rideStatus: status,
+                            forDriver: true,
+                            compact: true,
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Spacer(),
+                              RideChatButton(
+                                onTap: _openRideChat,
+                                unreadCount: _chatUnreadCount,
+                                compact: true,
+                                label: 'Message',
+                              ),
+                              const SizedBox(width: 8),
+                              _DriverMiniPillButton(
+                                icon: Icons.expand_less_rounded,
+                                label: 'Masquer',
+                                onTap: () {
+                                  HapticFeedbackHelper.light();
+                                  setState(() => _topInfoCollapsed = true);
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
             ),
             Expanded(
               child: RepaintBoundary(
@@ -963,21 +1033,46 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         status == 'arrived_destination' &&
         bookingStatus != 'completed' &&
         bookingStatus != 'completing';
+    if (_actionPanelCollapsed) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          hp,
+          0,
+          hp,
+          MediaQuery.of(context).padding.bottom + 8,
+        ),
+        child: Row(
+          children: [
+            const Spacer(),
+            _DriverMiniPillButton(
+              icon: Icons.unfold_more_rounded,
+              label: 'Afficher actions',
+              onTap: () {
+                HapticFeedbackHelper.light();
+                setState(() => _actionPanelCollapsed = false);
+                _scheduleAutoCollapsePanels();
+              },
+            ),
+          ],
+        ),
+      );
+    }
 
     final surfaceColor = Theme.of(context).colorScheme.surface;
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.31,
+        maxHeight: MediaQuery.of(context).size.height * 0.27,
       ),
       child: Container(
         padding: EdgeInsets.fromLTRB(
           hp,
-          vp * 0.72,
+          vp * 0.55,
           hp,
-          MediaQuery.of(context).padding.bottom + (vp * 0.72),
+          MediaQuery.of(context).padding.bottom + (vp * 0.55),
         ),
         decoration: BoxDecoration(
           color: surfaceColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
           boxShadow: ResponsiveHelper.cardShadows(context),
         ),
         child: SingleChildScrollView(
@@ -985,6 +1080,20 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Row(
+                children: [
+                  const Spacer(),
+                  _DriverMiniPillButton(
+                    icon: Icons.expand_less_rounded,
+                    label: 'Masquer',
+                    onTap: () {
+                      HapticFeedbackHelper.light();
+                      setState(() => _actionPanelCollapsed = true);
+                    },
+                  ),
+                ],
+              ),
+              SizedBox(height: sp * 0.5),
               if (_booking?.pickupAddress != null)
                 _buildAddressRow(
                   Icons.trip_origin,
@@ -1274,6 +1383,49 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DriverMiniPillButton extends StatelessWidget {
+  const _DriverMiniPillButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.9),
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

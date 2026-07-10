@@ -15,18 +15,26 @@ class BookingRouteGuard {
 
   static final _firestore = FirestoreService();
 
+  static String _clientDashboardHomeResetRoute() {
+    final reset = DateTime.now().millisecondsSinceEpoch;
+    return '/client-dashboard?tab=0&reset=$reset';
+  }
+
   /// Redirect si la route course est invalide (session, propriété, statut).
   /// Retourne `null` si l'accès est autorisé.
   static Future<String?> redirectForRidePath({
     required String path,
     required Map<String, String> pathParameters,
   }) async {
-    final isClientWaiting =
-        path.startsWith(BookingNavigationHelper.waitingDriverPrefix);
-    final isClientActive =
-        path.startsWith(BookingNavigationHelper.activeRidePrefix);
-    final isClientSelection =
-        path.startsWith(BookingNavigationHelper.driverSelectionPrefix);
+    final isClientWaiting = path.startsWith(
+      BookingNavigationHelper.waitingDriverPrefix,
+    );
+    final isClientActive = path.startsWith(
+      BookingNavigationHelper.activeRidePrefix,
+    );
+    final isClientSelection = path.startsWith(
+      BookingNavigationHelper.driverSelectionPrefix,
+    );
     final isDriverActive = path.contains('/driver-active-ride');
     final isPublicTrack = path.startsWith('/track-ride/');
 
@@ -68,11 +76,14 @@ class BookingRouteGuard {
 
     final hasClient = await SessionService.hasClientSession();
     if (!hasClient) return publicEntryRoute();
-    if (booking == null) return '/client-dashboard';
+    if (booking == null) return _clientDashboardHomeResetRoute();
     return _redirectForClientRide(booking, path);
   }
 
-  static String? _redirectForDriverRide(Booking booking, String sessionDriverId) {
+  static String? _redirectForDriverRide(
+    Booking booking,
+    String sessionDriverId,
+  ) {
     if (booking.status == 'completed' || booking.status == 'cancelled') {
       return '/driver-dashboard?tab=3';
     }
@@ -93,16 +104,16 @@ class BookingRouteGuard {
     final clientPhone = await SessionService.getClientPhoneE164();
     final clientId = await SessionService.getClientId();
     if (!_clientOwnsBooking(booking, clientPhone, clientId)) {
-      return '/client-dashboard';
+      return _clientDashboardHomeResetRoute();
     }
 
     if (booking.status == 'completed' || booking.status == 'cancelled') {
-      return '/client-dashboard?tab=3';
+      return _clientDashboardHomeResetRoute();
     }
 
     final expected = BookingNavigationHelper.clientRouteForBooking(booking);
     if (expected == null) {
-      return '/client-dashboard';
+      return _clientDashboardHomeResetRoute();
     }
 
     final expectedPath = expected.split('?').first;
@@ -116,8 +127,7 @@ class BookingRouteGuard {
     Booking booking,
     String? clientPhoneE164,
     String? clientId,
-  ) =>
-      _clientOwnsBooking(booking, clientPhoneE164, clientId);
+  ) => _clientOwnsBooking(booking, clientPhoneE164, clientId);
 
   static bool _clientOwnsBooking(
     Booking booking,
@@ -163,21 +173,19 @@ class BookingRouteGuard {
       final aPri = a.status == 'in_progress'
           ? 0
           : a.status == 'accepted'
-              ? 1
-              : 2;
+          ? 1
+          : 2;
       final bPri = b.status == 'in_progress'
           ? 0
           : b.status == 'accepted'
-              ? 1
-              : 2;
+          ? 1
+          : 2;
       final pri = aPri.compareTo(bPri);
       if (pri != 0) return pri;
-      final ad = a.updatedAt ??
-          a.createdAt ??
-          DateTime.fromMillisecondsSinceEpoch(0);
-      final bd = b.updatedAt ??
-          b.createdAt ??
-          DateTime.fromMillisecondsSinceEpoch(0);
+      final ad =
+          a.updatedAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bd =
+          b.updatedAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       return bd.compareTo(ad);
     });
     return list.first;

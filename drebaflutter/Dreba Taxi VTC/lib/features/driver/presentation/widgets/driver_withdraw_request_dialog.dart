@@ -110,10 +110,16 @@ Future<bool> showDriverWithdrawRequestDialog({
                     spacing: 8,
                     children: [
                       ChoiceChip(
-                        label: const Text('Virement'),
-                        selected: selectedMethod == 'bank',
+                        label: const Text('NITA'),
+                        selected: selectedMethod == 'nita',
                         onSelected: (_) =>
-                            setState(() => selectedMethod = 'bank'),
+                            setState(() => selectedMethod = 'nita'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('AMANA'),
+                        selected: selectedMethod == 'amana',
+                        onSelected: (_) =>
+                            setState(() => selectedMethod = 'amana'),
                       ),
                       ChoiceChip(
                         label: const Text('WhatsApp'),
@@ -193,7 +199,7 @@ Future<bool> showDriverWithdrawRequestDialog({
   final method = result['method'] as String?;
   if (amount < minAmount || method == null) return false;
 
-  final ok = await WalletService.withdrawDriverEligibleEarningsForSession(
+  final ok = await WalletService.requestDriverWithdrawalForSession(
     driverId: driverId,
     phoneE164: driverPhoneE164,
     amount: amount,
@@ -205,8 +211,11 @@ Future<bool> showDriverWithdrawRequestDialog({
     HapticFeedbackHelper.medium();
     if (method == 'whatsapp') {
       final message =
-          'Bonjour, je souhaite retirer *${amount.toStringAsFixed(0)} FCFA* '
-          'de mes gains retirables (paiements via crédit client). Mon ID: $driverId';
+          'Bonjour, je souhaite faire une demande de retrait *${amount.toStringAsFixed(0)} FCFA* '
+          'depuis mes gains retirables.\n'
+          'Méthode: ${method.toUpperCase()}\n'
+          'ID chauffeur: $driverId\n'
+          'Merci de valider côté admin.';
       final uri = Uri.parse(
         'https://wa.me/$whatsApp?text=${Uri.encodeComponent(message)}',
       );
@@ -214,12 +223,13 @@ Future<bool> showDriverWithdrawRequestDialog({
         await launchUrl(uri, mode: LaunchMode.externalApplication);
       } catch (_) {}
     }
+    if (!context.mounted) return ok;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           method == 'whatsapp'
-              ? 'Demande enregistrée. Complétez via WhatsApp.'
-              : 'Demande de retrait de ${amount.toStringAsFixed(0)} FCFA enregistrée.',
+              ? 'Demande enregistrée en attente d\'approbation admin. Complétez via WhatsApp.'
+              : 'Demande de retrait enregistrée en attente d\'approbation admin.',
         ),
         backgroundColor: AppTheme.successGreen,
       ),

@@ -420,7 +420,40 @@ class FirestoreService {
     required String driverId,
   }) async {
     try {
+      String? driverPhoneE164;
+      try {
+        final driverDoc = await _firestore
+            .collection('drivers')
+            .doc(driverId)
+            .get();
+        final rawPhone = (driverDoc.data()?['phone'] as String?)?.trim();
+        if (rawPhone != null && rawPhone.isNotEmpty) {
+          final digits = rawPhone.replaceAll(RegExp(r'\s'), '');
+          driverPhoneE164 = digits.startsWith('+')
+              ? digits
+              : (digits.startsWith('227') ? '+$digits' : '+227$digits');
+        }
+      } catch (_) {}
+      final walletDriverId =
+          WalletService.canonicalDriverWalletId(
+            driverId: driverId,
+            phoneE164: driverPhoneE164,
+          ) ??
+          driverId;
       final bookingRef = _firestore.collection('bookings').doc(bookingId);
+      final commissionTxSnap = await _firestore
+          .collection('transactions')
+          .where('bookingId', isEqualTo: bookingId)
+          .where('driverId', isEqualTo: walletDriverId)
+          .where('type', isEqualTo: 'commission')
+          .orderBy('createdAt', descending: true)
+          .limit(1)
+          .get();
+      final commissionWithdrawableUsed = commissionTxSnap.docs.isNotEmpty
+          ? (commissionTxSnap.docs.first.data()['withdrawableUsed'] as num?)
+                    ?.toDouble() ??
+                0.0
+          : 0.0;
       await _firestore.runTransaction((tx) async {
         final bookingSnap = await tx.get(bookingRef);
         if (!bookingSnap.exists) return;
@@ -431,26 +464,46 @@ class FirestoreService {
             (data['commissionDeducted'] as num?)?.toDouble() ?? 0.0;
         final commissionRefunded = data['commissionRefunded'] == true;
         if (commissionDeducted <= 0 || commissionRefunded) return;
-
-        final creditRef = _firestore.collection('driverCredits').doc(driverId);
+        final bookingWithdrawableCharged =
+            (data['commissionChargedFromWithdrawable'] as num?)?.toDouble() ??
+            commissionWithdrawableUsed;
+        final withdrawableToRestore = bookingWithdrawableCharged
+            .clamp(0.0, commissionDeducted)
+            .toDouble();
+        final balanceToRestore = commissionDeducted - withdrawableToRestore;
+        final creditRef = _firestore
+            .collection('driverCredits')
+            .doc(walletDriverId);
         final creditSnap = await tx.get(creditRef);
         final balance =
             (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
-        final newBalance = balance + commissionDeducted;
+        final withdrawable =
+            (creditSnap.data()?['withdrawableEarnings'] as num?)?.toDouble() ??
+            0.0;
+        final newBalance = balance + balanceToRestore;
+        final newWithdrawable = withdrawable + withdrawableToRestore;
 
         tx.set(creditRef, {
-          'driverId': driverId,
+          'driverId': walletDriverId,
           'balance': newBalance,
+          'withdrawableEarnings': newWithdrawable,
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
 
         final transactionRef = _firestore.collection('transactions').doc();
         tx.set(transactionRef, {
-          'driverId': driverId,
+          'driverId': walletDriverId,
           'bookingId': bookingId,
           'type': 'commission_refund',
           'amount': commissionDeducted,
           'status': 'completed',
+          'description': 'Remboursement commission après annulation client',
+          'balanceBefore': balance,
+          'balanceAfter': newBalance,
+          'withdrawableBefore': withdrawable,
+          'withdrawableAfter': newWithdrawable,
+          if (withdrawableToRestore > 0)
+            'withdrawableRestored': withdrawableToRestore,
           'timestamp': FieldValue.serverTimestamp(),
           'createdAt': FieldValue.serverTimestamp(),
         });
@@ -784,6 +837,8 @@ class FirestoreService {
         commissionPercent,
       );
       final driverEarnings = ridePrice - commission;
+      var commissionChargedFromBalance = 0.0;
+      var commissionChargedFromWithdrawable = 0.0;
 
       if (commission > 0) {
         final creditRef = _firestore.collection('driverCredits').doc(driverId);
@@ -830,6 +885,8 @@ class FirestoreService {
           if (deduction.fromWithdrawable > 0)
             'withdrawableAfter': deduction.newWithdrawable,
         });
+        commissionChargedFromBalance = deduction.fromBalance;
+        commissionChargedFromWithdrawable = deduction.fromWithdrawable;
       }
 
       transaction.update(bookingRef, {
@@ -842,6 +899,11 @@ class FirestoreService {
         'driverEarnings': driverEarnings,
         'commissionDeducted': commission,
         'commissionDeductedAt': FieldValue.serverTimestamp(),
+        if (commission > 0)
+          'commissionChargedFromBalance': commissionChargedFromBalance,
+        if (commission > 0)
+          'commissionChargedFromWithdrawable':
+              commissionChargedFromWithdrawable,
         'commissionRefunded': false,
         'rideStatus': 'driver_approaching',
         'lockedPrice': ridePrice, // Prix verrouillé pour sécurité
@@ -2866,22 +2928,15 @@ class FirestoreService {
         final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
         final withdrawableEarnings =
             (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
-        if (amount <= 0 || amount > withdrawableEarnings || amount > balance) {
+        if (amount <= 0 || amount > withdrawableEarnings) {
           throw StateError('INSUFFICIENT_CREDIT');
         }
-        final newBalance = balance - amount;
-        final newWithdrawable = withdrawableEarnings - amount;
-        tx.set(ref, {
-          'driverId': driverId,
-          'balance': newBalance,
-          'withdrawableEarnings': newWithdrawable,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
         final withdrawalRef = _firestore.collection('driverWithdrawals').doc();
         tx.set(withdrawalRef, {
           'driverId': driverId,
           'amount': amount,
-          'eligibleEarningsDeducted': amount,
+          'eligibleEarningsRequested': amount,
+          'eligibleEarningsDeducted': 0.0,
           'rechargeCreditDeducted': 0.0, // compat historique admin
           'type': 'earnings_credit_only',
           'withdrawalScope': 'wallet_earnings_only',
@@ -2898,13 +2953,15 @@ class FirestoreService {
           'amount': amount,
           'status': 'pending',
           'paymentMethod': withdrawalMethod ?? 'manual',
-          'description': description ?? 'Retrait gains éligibles',
+          'description':
+              description ??
+              'Demande de retrait en attente d\'approbation admin',
           'withdrawalMethod': withdrawalMethod,
           'withdrawalScope': 'wallet_earnings_only',
           'balanceBefore': balance,
-          'balanceAfter': newBalance,
+          'balanceAfter': balance,
           'withdrawableBefore': withdrawableEarnings,
-          'withdrawableAfter': newWithdrawable,
+          'withdrawableAfter': withdrawableEarnings,
           'createdAt': FieldValue.serverTimestamp(),
           'timestamp': FieldValue.serverTimestamp(),
         });
@@ -2951,13 +3008,12 @@ class FirestoreService {
         if (status != 'pending') {
           throw StateError('WITHDRAWAL_NOT_PENDING');
         }
-        final amount = (w['amount'] as num?)?.toDouble() ?? 0.0;
         final legacyRechargeDeducted = (w['rechargeCreditDeducted'] as num?)
             ?.toDouble();
         final eligibleEarningsDeducted =
             (w['eligibleEarningsDeducted'] as num?)?.toDouble() ??
             legacyRechargeDeducted ??
-            amount;
+            0.0;
         final withdrawalScope = (w['withdrawalScope'] as String?) ?? '';
         final withdrawalType = (w['type'] as String?) ?? '';
         final isLegacyRechargeWithdrawal =
@@ -2965,6 +3021,9 @@ class FirestoreService {
             withdrawalType == 'credit_only' &&
             legacyRechargeDeducted != null &&
             legacyRechargeDeducted > 0;
+        final legacyRechargeAmount = isLegacyRechargeWithdrawal
+            ? legacyRechargeDeducted
+            : 0.0;
         if ((w['driverId'] as String?) != driverId) {
           throw StateError('UNAUTHORIZED');
         }
@@ -2979,14 +3038,17 @@ class FirestoreService {
             (data['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
         final withdrawableEarnings =
             (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+        final refundedBalance = isLegacyRechargeWithdrawal
+            ? legacyRechargeAmount
+            : eligibleEarningsDeducted;
         tx.set(creditRef, {
           'driverId': driverId,
-          'balance': balance + amount,
+          'balance': balance + refundedBalance,
           'withdrawableEarnings': isLegacyRechargeWithdrawal
               ? withdrawableEarnings
               : (withdrawableEarnings + eligibleEarningsDeducted),
           'rechargeCredit': isLegacyRechargeWithdrawal
-              ? (rechargeCredit + legacyRechargeDeducted)
+              ? (rechargeCredit + legacyRechargeAmount)
               : rechargeCredit,
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));

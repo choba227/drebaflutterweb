@@ -40,26 +40,26 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _buildChip(
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: [
+          _buildChip(
             label: 'Maison',
             icon: Icons.home_rounded,
             place: _home,
             type: PlaceType.home,
           ),
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: _buildChip(
+          const SizedBox(width: 6),
+          _buildChip(
             label: 'Travail',
             icon: Icons.work_rounded,
             place: _work,
             type: PlaceType.work,
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -86,9 +86,9 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
           }
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 1),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: chipColor),
@@ -96,15 +96,15 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 17, color: chipColor),
-                const SizedBox(width: 7),
+                Icon(icon, size: 15, color: chipColor),
+                const SizedBox(width: 6),
                 Flexible(
                   child: Text(
                     hasPlace ? label : '+ $label',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: 13,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: chipColor,
                     ),

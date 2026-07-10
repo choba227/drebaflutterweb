@@ -13,6 +13,16 @@ Booking _completedBooking(DateTime date, {double price = 1000}) {
   );
 }
 
+Booking _cancelledBooking(DateTime date) {
+  return Booking(
+    bookingId: 'c-${date.millisecondsSinceEpoch}',
+    status: 'cancelled',
+    pickupAddress: 'Pickup cancelled',
+    pickupLocation: const {'lat': 13.5, 'lng': 2.1},
+    updatedAt: date,
+  );
+}
+
 void main() {
   group('DriverBookingEarningsHelper period', () {
     test('today filter keeps only same-day completed rides', () {
@@ -32,10 +42,46 @@ void main() {
       expect(total, lessThan(500 + 900));
     });
 
+    test('period filter includes cancelled rides for activity stats', () {
+      final now = DateTime.now();
+      final cancelled = _cancelledBooking(now);
+      final completed = _completedBooking(now, price: 800);
+
+      expect(
+        DriverBookingEarningsHelper.isInPeriod(
+          cancelled,
+          DriverEarningsPeriod.today,
+        ),
+        isTrue,
+      );
+      expect(
+        DriverBookingEarningsHelper.isInPeriod(
+          completed,
+          DriverEarningsPeriod.today,
+        ),
+        isTrue,
+      );
+
+      final net = DriverBookingEarningsHelper.sumNetEarningsForPeriod(
+        [cancelled, completed],
+        DriverEarningsPeriod.today,
+      );
+      expect(net, greaterThan(0));
+      expect(net, lessThanOrEqualTo(800));
+    });
+
     test('periodLabel returns French labels', () {
       expect(
         DriverBookingEarningsHelper.periodLabel(DriverEarningsPeriod.today),
         "Aujourd'hui",
+      );
+      expect(
+        DriverBookingEarningsHelper.periodLabel(DriverEarningsPeriod.all),
+        'Total',
+      );
+      expect(
+        DriverBookingEarningsHelper.periodLabel(DriverEarningsPeriod.week),
+        'Cette semaine',
       );
     });
   });

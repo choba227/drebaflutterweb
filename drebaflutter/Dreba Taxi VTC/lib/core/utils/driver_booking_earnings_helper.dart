@@ -62,8 +62,12 @@ class DriverBookingEarningsHelper {
     return booking.updatedAt ?? booking.createdAt;
   }
 
+  /// Inclut les courses terminées et annulées pour les stats / listes Activité.
+  /// Les revenus nets restent calculés uniquement sur les courses terminées.
   static bool isInPeriod(Booking booking, DriverEarningsPeriod period) {
-    if (booking.status != 'completed') return false;
+    if (booking.status != 'completed' && booking.status != 'cancelled') {
+      return false;
+    }
     if (period == DriverEarningsPeriod.all) return true;
     final date = completionDate(booking);
     if (date == null) return false;
@@ -89,7 +93,7 @@ class DriverBookingEarningsHelper {
     DriverEarningsPeriod period,
   ) {
     return sumNetEarnings(
-      bookings.where((b) => isInPeriod(b, period)),
+      bookings.where((b) => isInPeriod(b, period) && b.status == 'completed'),
     );
   }
 

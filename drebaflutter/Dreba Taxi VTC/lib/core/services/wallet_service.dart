@@ -1099,12 +1099,13 @@ class WalletService {
   }
 
   /// Fonds utilisables pour payer la commission à l'acceptation.
+  /// Règle stricte: uniquement le solde opérationnel (balance), sans gains retirables.
   static Future<double> getDriverOperationalFunds(String driverId) async {
     final funds = await getDriverWalletFunds(driverId);
     return funds.operationalTotal;
   }
 
-  /// Déduit la commission : solde opérationnel d'abord, puis gains retirables.
+  /// Déduit la commission uniquement sur le solde opérationnel (balance).
   static CommissionDeductionResult planCommissionDeduction({
     required double balance,
     required double withdrawableEarnings,
@@ -1118,17 +1119,17 @@ class WalletService {
         newWithdrawable: withdrawableEarnings,
       );
     }
-    final total = balance + withdrawableEarnings;
+    final total = balance;
     if (total < commission) {
       throw StateError('INSUFFICIENT_OPERATIONAL_FUNDS');
     }
-    final fromBalance = commission <= balance ? commission : balance;
-    final fromWithdrawable = commission - fromBalance;
+    final fromBalance = commission;
+    const fromWithdrawable = 0.0;
     return CommissionDeductionResult(
       fromBalance: fromBalance,
       fromWithdrawable: fromWithdrawable,
       newBalance: balance - fromBalance,
-      newWithdrawable: withdrawableEarnings - fromWithdrawable,
+      newWithdrawable: withdrawableEarnings,
     );
   }
 
@@ -1377,7 +1378,8 @@ class DriverWalletFunds {
   });
 
   /// Total utilisable pour payer une commission à l'acceptation.
-  double get operationalTotal => balance + withdrawableEarnings;
+  /// Solde opérationnel strict: ne tient pas compte des gains retirables.
+  double get operationalTotal => balance;
 }
 
 class CommissionDeductionResult {

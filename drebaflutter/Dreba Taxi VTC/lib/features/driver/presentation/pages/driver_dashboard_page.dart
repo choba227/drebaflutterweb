@@ -581,12 +581,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ],
         ),
         content: Text(
-          'La commission est prélevée à l\'acceptation depuis le solde opérationnel.\n'
-          'Les gains retirables ne sont mobilisés qu\'après votre approbation.\n\n'
+          'La commission est prélevée à l\'acceptation uniquement depuis le solde opérationnel.\n'
+          'Les gains retirables ne sont pas inclus dans ce calcul.\n\n'
           'Commission requise : ${requiredCommission.toStringAsFixed(0)} FCFA\n'
           'Solde opérationnel : ${balance.toStringAsFixed(0)} FCFA\n'
-          'Gains retirables (sur confirmation) : ${withdrawable.toStringAsFixed(0)} FCFA\n'
-          'Fonds mobilisables (avec confirmation) : ${operationalFunds.toStringAsFixed(0)} FCFA\n'
+          'Gains retirables (hors calcul opérationnel) : ${withdrawable.toStringAsFixed(0)} FCFA\n'
+          'Fonds opérationnels disponibles : ${operationalFunds.toStringAsFixed(0)} FCFA\n'
           'Recharge conseillée : ${shortfall.toStringAsFixed(0)} FCFA',
           style: GoogleFonts.poppins(fontSize: 15),
         ),
@@ -3518,7 +3518,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   Expanded(
                     child: Text(
                       'Pour accepter une course: ${numberFormat.format(funds.balance.round())} FCFA sur le solde opérationnel. '
-                      'Les gains retirables ne sont utilisés qu\'après confirmation.',
+                      'Les gains retirables sont exclus de ce calcul.',
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         color: AppTheme.grey700,

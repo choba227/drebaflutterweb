@@ -27,6 +27,7 @@ import '../../../../core/utils/booking_estimate_helper.dart';
 import '../../../../core/utils/driver_booking_earnings_helper.dart';
 import '../../../../core/utils/distance_format_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/widgets/driver/driver_period_dropdown.dart';
 import '../../../../core/utils/locked_price_helper.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -1320,34 +1321,14 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                     ],
                   ),
                   const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: DriverEarningsPeriod.values.map((period) {
-                        final selected = _earningsPeriod == period;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: FilterChip(
-                            label: Text(
-                              DriverBookingEarningsHelper.periodLabel(period),
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.primaryBlack,
-                              ),
-                            ),
-                            selected: selected,
-                            onSelected: (_) {
-                              setState(() => _earningsPeriod = period);
-                            },
-                            selectedColor: Colors.white,
-                            backgroundColor: Colors.white.withOpacity(0.55),
-                            checkmarkColor: AppTheme.primaryBlack,
-                            side: BorderSide.none,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        );
-                      }).toList(),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: DriverPeriodDropdown(
+                      value: _earningsPeriod,
+                      lightOnGold: true,
+                      onChanged: (period) {
+                        setState(() => _earningsPeriod = period);
+                      },
                     ),
                   ),
                 ],
@@ -2634,22 +2615,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 ),
               ),
               const SizedBox(height: 16),
-              Wrap(
-                spacing: 6,
-                alignment: WrapAlignment.center,
-                children: DriverEarningsPeriod.values.map((period) {
-                  final selected = _earningsPeriod == period;
-                  return FilterChip(
-                    label: Text(
-                      DriverBookingEarningsHelper.periodLabel(period),
-                      style: GoogleFonts.poppins(fontSize: 12),
-                    ),
-                    selected: selected,
-                    onSelected: (_) {
-                      setState(() => _earningsPeriod = period);
-                    },
-                  );
-                }).toList(),
+              DriverPeriodDropdown(
+                value: _earningsPeriod,
+                onChanged: (period) {
+                  setState(() => _earningsPeriod = period);
+                },
               ),
             ],
           ),
@@ -2714,17 +2684,29 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Activité',
-                      style: GoogleFonts.poppins(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w700,
-                        color: Theme.of(context).colorScheme.onSurface,
-                        letterSpacing: -0.5,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Activité',
+                            style: GoogleFonts.poppins(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.onSurface,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                        ),
+                        DriverPeriodDropdown(
+                          value: _earningsPeriod,
+                          onChanged: (period) {
+                            setState(() => _earningsPeriod = period);
+                          },
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 16),
-                    // Cartes statistiques
+                    const SizedBox(height: 12),
+                    // Cartes statistiques compactes
                     Row(
                       children: [
                         Expanded(
@@ -2735,7 +2717,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             AppTheme.accentGold,
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: _buildHistoryStatCard(
                             'Terminées',
@@ -2744,7 +2726,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                             AppTheme.primaryGreen,
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: _buildHistoryStatCard(
                             'Annulées',
@@ -2755,33 +2737,13 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: DriverEarningsPeriod.values.map((period) {
-                          final selected = _earningsPeriod == period;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: FilterChip(
-                              label: Text(
-                                DriverBookingEarningsHelper.periodLabel(period),
-                                style: GoogleFonts.poppins(fontSize: 11),
-                              ),
-                              selected: selected,
-                              onSelected: (_) {
-                                setState(() => _earningsPeriod = period);
-                              },
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     // Revenus
                     Container(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: [
@@ -2791,60 +2753,54 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
-                            color: AppTheme.accentGold.withOpacity(0.3),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
+                            color: AppTheme.accentGold.withOpacity(0.25),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
                           ),
                         ],
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Revenu net · $periodLabel',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14,
-                                  color: Colors.white.withOpacity(0.9),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${totalEarnings.toStringAsFixed(0)} FCFA',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              if (completed.isNotEmpty) ...[
-                                const SizedBox(height: 4),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  'Moyenne nette : ${avgEarnings.toStringAsFixed(0)} FCFA',
+                                  'Revenu net · $periodLabel',
                                   style: GoogleFonts.poppins(
                                     fontSize: 12,
-                                    color: Colors.white.withOpacity(0.8),
+                                    color: Colors.white.withOpacity(0.9),
                                   ),
                                 ),
-                              ],
-                              const SizedBox(height: 2),
-                              Text(
-                                'Après commission Dréba',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 11,
-                                  color: Colors.white.withOpacity(0.75),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${totalEarnings.toStringAsFixed(0)} FCFA',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
                                 ),
-                              ),
-                            ],
+                                if (completed.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Moyenne nette : ${avgEarnings.toStringAsFixed(0)} FCFA',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 11,
+                                      color: Colors.white.withOpacity(0.8),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                           Icon(
                             Icons.account_balance_wallet,
-                            size: 48,
+                            size: 32,
                             color: Colors.white.withOpacity(0.9),
                           ),
                         ],
@@ -3020,36 +2976,39 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     Color color,
   ) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
         color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: color.withOpacity(0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: color),
-              const SizedBox(width: 6),
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 4),
               Expanded(
                 child: Text(
                   label,
                   style: GoogleFonts.poppins(
-                    fontSize: 12,
+                    fontSize: 10,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.grey700,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Text(
             value,
             style: GoogleFonts.poppins(
-              fontSize: 20,
+              fontSize: 16,
               fontWeight: FontWeight.w700,
               color: color,
             ),

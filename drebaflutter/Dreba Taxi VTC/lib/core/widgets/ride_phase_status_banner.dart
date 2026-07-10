@@ -70,7 +70,10 @@ class RidePhaseStatusBanner extends StatelessWidget {
 
     return Container(
       margin: EdgeInsets.symmetric(horizontal: compact ? 0 : hp),
-      padding: EdgeInsets.all(compact ? 12 : hp),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 10 : hp,
+        vertical: compact ? 8 : hp,
+      ),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: isDark
@@ -85,7 +88,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(br + (compact ? 4 : 8)),
+        borderRadius: BorderRadius.circular(br + (compact ? 2 : 8)),
         border: Border.all(
           color: AppTheme.accentGold.withOpacity(isDark ? 0.35 : 0.25),
         ),
@@ -93,7 +96,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            padding: EdgeInsets.all(compact ? 8 : 14),
+            padding: EdgeInsets.all(compact ? 6 : 14),
             decoration: BoxDecoration(
               color: AppTheme.accentGold.withOpacity(0.18),
               borderRadius: BorderRadius.circular(br),
@@ -101,10 +104,10 @@ class RidePhaseStatusBanner extends StatelessWidget {
             child: Icon(
               icon,
               color: AppTheme.accentGold,
-              size: compact ? 20 : 26,
+              size: compact ? 16 : 26,
             ),
           ),
-          SizedBox(width: compact ? 10 : 16),
+          SizedBox(width: compact ? 8 : 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,7 +116,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
                 Text(
                   label,
                   style: GoogleFonts.poppins(
-                    fontSize: compact ? 13 : 16,
+                    fontSize: compact ? 12 : 16,
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurface,
                   ),
@@ -121,11 +124,11 @@ class RidePhaseStatusBanner extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 1),
                   Text(
                     subtitle,
                     style: GoogleFonts.poppins(
-                      fontSize: compact ? 11 : 12,
+                      fontSize: compact ? 10 : 12,
                       color: theme.colorScheme.onSurface.withValues(
                         alpha: isDark ? 0.86 : 0.72,
                       ),

@@ -420,40 +420,10 @@ class FirestoreService {
     required String driverId,
   }) async {
     try {
-      String? driverPhoneE164;
-      try {
-        final driverDoc = await _firestore
-            .collection('drivers')
-            .doc(driverId)
-            .get();
-        final rawPhone = (driverDoc.data()?['phone'] as String?)?.trim();
-        if (rawPhone != null && rawPhone.isNotEmpty) {
-          final digits = rawPhone.replaceAll(RegExp(r'\s'), '');
-          driverPhoneE164 = digits.startsWith('+')
-              ? digits
-              : (digits.startsWith('227') ? '+$digits' : '+227$digits');
-        }
-      } catch (_) {}
-      final walletDriverId =
-          WalletService.canonicalDriverWalletId(
-            driverId: driverId,
-            phoneE164: driverPhoneE164,
-          ) ??
-          driverId;
+      // Rembourse sur le même doc crédit que le prélèvement à l'acceptation.
+      // Ne pas dépendre d'une requête transactions (index composite) qui
+      // faisait échouer silencieusement tout le remboursement.
       final bookingRef = _firestore.collection('bookings').doc(bookingId);
-      final commissionTxSnap = await _firestore
-          .collection('transactions')
-          .where('bookingId', isEqualTo: bookingId)
-          .where('driverId', isEqualTo: walletDriverId)
-          .where('type', isEqualTo: 'commission')
-          .orderBy('createdAt', descending: true)
-          .limit(1)
-          .get();
-      final commissionWithdrawableUsed = commissionTxSnap.docs.isNotEmpty
-          ? (commissionTxSnap.docs.first.data()['withdrawableUsed'] as num?)
-                    ?.toDouble() ??
-                0.0
-          : 0.0;
       await _firestore.runTransaction((tx) async {
         final bookingSnap = await tx.get(bookingRef);
         if (!bookingSnap.exists) return;
@@ -464,16 +434,16 @@ class FirestoreService {
             (data['commissionDeducted'] as num?)?.toDouble() ?? 0.0;
         final commissionRefunded = data['commissionRefunded'] == true;
         if (commissionDeducted <= 0 || commissionRefunded) return;
+
         final bookingWithdrawableCharged =
             (data['commissionChargedFromWithdrawable'] as num?)?.toDouble() ??
-            commissionWithdrawableUsed;
+            0.0;
         final withdrawableToRestore = bookingWithdrawableCharged
             .clamp(0.0, commissionDeducted)
             .toDouble();
         final balanceToRestore = commissionDeducted - withdrawableToRestore;
-        final creditRef = _firestore
-            .collection('driverCredits')
-            .doc(walletDriverId);
+
+        final creditRef = _firestore.collection('driverCredits').doc(driverId);
         final creditSnap = await tx.get(creditRef);
         final balance =
             (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
@@ -484,7 +454,7 @@ class FirestoreService {
         final newWithdrawable = withdrawable + withdrawableToRestore;
 
         tx.set(creditRef, {
-          'driverId': walletDriverId,
+          'driverId': driverId,
           'balance': newBalance,
           'withdrawableEarnings': newWithdrawable,
           'updatedAt': FieldValue.serverTimestamp(),
@@ -492,7 +462,7 @@ class FirestoreService {
 
         final transactionRef = _firestore.collection('transactions').doc();
         tx.set(transactionRef, {
-          'driverId': walletDriverId,
+          'driverId': driverId,
           'bookingId': bookingId,
           'type': 'commission_refund',
           'amount': commissionDeducted,
@@ -511,6 +481,7 @@ class FirestoreService {
         tx.update(bookingRef, {
           'commissionRefunded': true,
           'commissionRefundedAt': FieldValue.serverTimestamp(),
+          'commissionRefundedAmount': commissionDeducted,
         });
       });
     } catch (e) {

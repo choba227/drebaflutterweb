@@ -23,7 +23,6 @@ import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/services/dreba_navigation_service.dart';
 import '../../../../core/widgets/driver/navigation_app_picker_sheet.dart';
 import '../../../../core/widgets/ride_phase_status_banner.dart';
-import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
@@ -68,7 +67,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   RideChatInAppListener? _chatListener;
   bool _topInfoCollapsed = false;
   bool _actionPanelCollapsed = false;
-  static const Duration _autoCollapseDelay = Duration(seconds: 3);
+  bool _hasAutoCollapsedOnce = false;
+  static const Duration _initialAutoCollapseDelay = Duration(seconds: 10);
+  static const Duration _subsequentAutoCollapseDelay = Duration(seconds: 20);
 
   /// Points de la route pour la médiane (évite recalcul à chaque frame).
   List<LatLng>? _routePoints;
@@ -165,11 +166,15 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
 
   void _scheduleAutoCollapsePanels() {
     _autoCollapsePanelsTimer?.cancel();
-    _autoCollapsePanelsTimer = Timer(_autoCollapseDelay, () {
+    final delay = _hasAutoCollapsedOnce
+        ? _subsequentAutoCollapseDelay
+        : _initialAutoCollapseDelay;
+    _autoCollapsePanelsTimer = Timer(delay, () {
       if (_isDisposed || !mounted) return;
       setState(() {
         _topInfoCollapsed = true;
         _actionPanelCollapsed = true;
+        _hasAutoCollapsedOnce = true;
       });
     });
   }
@@ -972,13 +977,6 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          RideTimelineStepper(
-                            variant: RideTimelineVariant.driver,
-                            bookingStatus: _booking?.status ?? 'accepted',
-                            rideStatus: status,
-                            compact: true,
-                          ),
                         ],
                       ),
                     ),
@@ -1136,21 +1134,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             children: [
               Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      RidePhaseStatusBanner.phaseLabel(
-                        status,
-                        forDriver: true,
-                      ),
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.accentGold,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+                  const Spacer(),
                   _DriverMiniPillButton(
                     icon: Icons.expand_less_rounded,
                     label: 'Masquer',

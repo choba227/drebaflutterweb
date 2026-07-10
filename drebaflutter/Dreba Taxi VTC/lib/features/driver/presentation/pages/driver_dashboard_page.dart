@@ -137,6 +137,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   int _fluxRetryKey = 0;
   int _financesSegment = 0;
   DriverEarningsPeriod _earningsPeriod = DriverEarningsPeriod.all;
+  final Set<String> _collapsedActivityDateKeys = <String>{};
   int _nearbyPendingCount = 0;
   double _commissionPercentOnAccept = PricingService.commissionPercentCached;
   bool _isWithdrawing = false;
@@ -2898,68 +2899,105 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               }
             }
 
+            final isCollapsed = _collapsedActivityDateKeys.contains(dateKey);
+
             return SliverMainAxisGroup(
               slivers: [
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 4,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            color: AppTheme.accentGold,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          dateLabel,
-                          style: GoogleFonts.poppins(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () {
+                          HapticFeedbackHelper.selection();
+                          setState(() {
+                            if (isCollapsed) {
+                              _collapsedActivityDateKeys.remove(dateKey);
+                            } else {
+                              _collapsedActivityDateKeys.add(dateKey);
+                            }
+                          });
+                        },
+                        child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
+                            horizontal: 4,
+                            vertical: 4,
                           ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.grey200,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            '${dateBookings.length}',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.grey700,
-                            ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 4,
+                                height: 20,
+                                decoration: BoxDecoration(
+                                  color: AppTheme.accentGold,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  dateLabel,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.grey200,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '${dateBookings.length}',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.grey700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Icon(
+                                isCollapsed
+                                    ? Icons.keyboard_arrow_down_rounded
+                                    : Icons.keyboard_arrow_up_rounded,
+                                size: 20,
+                                color: AppTheme.grey600,
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      final booking = dateBookings[index];
-                      // Isoler chaque carte avec RepaintBoundary et clé stable
-                      return RepaintBoundary(
-                        key: ValueKey(
-                          'booking_${booking.bookingId ?? index}_$index',
-                        ),
-                        child: _buildHistoryBookingCard(booking, index),
-                      );
-                    }, childCount: dateBookings.length),
+                if (!isCollapsed)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final booking = dateBookings[index];
+                        return RepaintBoundary(
+                          key: ValueKey(
+                            'booking_${booking.bookingId ?? index}_$index',
+                          ),
+                          child: _buildHistoryBookingCard(booking, index),
+                        );
+                      }, childCount: dateBookings.length),
+                    ),
                   ),
-                ),
+                if (isCollapsed)
+                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
               ],
             );
           }),

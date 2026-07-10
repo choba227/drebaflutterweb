@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/services/saved_places_service.dart';
-import '../../../../core/theme/app_theme.dart';
 
 /// Raccourcis Maison / Travail sur l'écran de réservation (type Uber).
 class HomeWorkShortcutChips extends StatefulWidget {
@@ -71,11 +70,14 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
     required PlaceType type,
   }) {
     final hasPlace = place != null;
+    final chipColor = type == PlaceType.home
+        ? const Color(0xFF10B981)
+        : const Color(0xFF3B82F6);
     return Material(
-      color: AppTheme.primaryOrange.withOpacity(0.07),
-      borderRadius: BorderRadius.circular(10),
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         onTap: () {
           if (hasPlace) {
             widget.onPlaceSelected(place);
@@ -84,24 +86,32 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
           }
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 15, color: AppTheme.primaryOrange),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  hasPlace ? label : '+ $label',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: chipColor),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 17, color: chipColor),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    hasPlace ? label : '+ $label',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: chipColor,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

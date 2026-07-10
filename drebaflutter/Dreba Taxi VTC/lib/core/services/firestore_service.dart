@@ -3008,7 +3008,6 @@ class FirestoreService {
         if (status != 'pending') {
           throw StateError('WITHDRAWAL_NOT_PENDING');
         }
-        final amount = (w['amount'] as num?)?.toDouble() ?? 0.0;
         final legacyRechargeDeducted = (w['rechargeCreditDeducted'] as num?)
             ?.toDouble();
         final eligibleEarningsDeducted =
@@ -3022,6 +3021,9 @@ class FirestoreService {
             withdrawalType == 'credit_only' &&
             legacyRechargeDeducted != null &&
             legacyRechargeDeducted > 0;
+        final legacyRechargeAmount = isLegacyRechargeWithdrawal
+            ? legacyRechargeDeducted
+            : 0.0;
         if ((w['driverId'] as String?) != driverId) {
           throw StateError('UNAUTHORIZED');
         }
@@ -3037,7 +3039,7 @@ class FirestoreService {
         final withdrawableEarnings =
             (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
         final refundedBalance = isLegacyRechargeWithdrawal
-            ? (legacyRechargeDeducted ?? 0.0)
+            ? legacyRechargeAmount
             : eligibleEarningsDeducted;
         tx.set(creditRef, {
           'driverId': driverId,
@@ -3046,7 +3048,7 @@ class FirestoreService {
               ? withdrawableEarnings
               : (withdrawableEarnings + eligibleEarningsDeducted),
           'rechargeCredit': isLegacyRechargeWithdrawal
-              ? (rechargeCredit + (legacyRechargeDeducted ?? 0.0))
+              ? (rechargeCredit + legacyRechargeAmount)
               : rechargeCredit,
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));

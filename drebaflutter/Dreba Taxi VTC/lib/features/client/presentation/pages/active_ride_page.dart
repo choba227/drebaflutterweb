@@ -33,18 +33,13 @@ import '../../../../core/services/deep_link_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/booking_estimate_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
-import '../../../../core/widgets/modern_map_widget.dart';
+import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/qr_code_scanner_widget.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/services/payment_service.dart';
 import '../../../../core/services/driver_scoring_service.dart';
-import '../../../../core/widgets/connectivity_banner.dart';
-import '../../../../core/widgets/ride_contact_card.dart';
-import '../../../../core/widgets/ride_phase_status_banner.dart';
-import '../../../../core/widgets/ride_timeline_stepper.dart';
-import '../../../../core/widgets/client_booking_fare_display.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
@@ -56,6 +51,7 @@ import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 import '../../../../core/utils/locked_price_helper.dart';
 import '../../../../core/utils/booking_navigation_helper.dart';
 import '../../../../core/services/app_analytics_service.dart';
+import '../widgets/active_ride/active_ride_widgets.dart';
 import 'client_driver_waiting_page.dart';
 
 /// Étapes fin de course : arrivée → paiement → remerciement.
@@ -97,15 +93,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   /// Mode de paiement choisi en fin de course (null = garder celui de la réservation)
   String? _selectedPaymentMethodAtEnd;
 
-  /// Carte chauffeur : visible par défaut, le client peut la fermer
-  bool _driverCardVisible = true;
-
-  /// Panneau haut (driver + status) rétracté pour libérer la carte
-  bool _topPanelCollapsed = false;
-
-  /// Panneau bas (sécurité / fin de course) rétracté pour libérer la carte
+  /// Bottom sheet (course en cours / paiement) rétracté pour libérer la carte
   bool _bottomPanelCollapsed = false;
   bool _isDisposed = false;
+
+  /// Vitesse affichée (km/h) — GPS client, affichage UI uniquement.
+  double? _displaySpeedKmh;
+  StreamSubscription<Position>? _speedSubscription;
 
   /// Pour afficher une notification in-app au changement de statut (chauffeur arrive, arrivé à destination).
   String? _previousRideStatus;
@@ -136,7 +130,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   Booking? _pendingBooking;
   bool _hasSeenBooking = false;
   Timer? _rebuildThrottleTimer;
-  Timer? _autoCollapseTopPanelTimer;
+  Timer? _autoCollapseBottomSheetTimer;
   static const Duration _rebuildThrottleDuration = Duration(milliseconds: 1500);
 
   @override
@@ -149,6 +143,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       if (!_isDisposed && mounted) setState(() {});
     });
     _loadClientPosition();
+    _startSpeedUpdates();
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen((
       results,
     ) {
@@ -182,17 +177,56 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       onUnreadChanged: (delta) {
         if (!mounted) return;
         setState(() => _chatUnreadCount += delta);
+        _showNewMessageToast(delta);
       },
     )..start();
-    _scheduleAutoCollapseTopPanel();
+    _scheduleAutoCollapseBottomSheet();
   }
 
-  void _scheduleAutoCollapseTopPanel() {
-    _autoCollapseTopPanelTimer?.cancel();
-    _autoCollapseTopPanelTimer = Timer(const Duration(seconds: 5), () {
-      if (!mounted || _topPanelCollapsed) return;
-      setState(() => _topPanelCollapsed = true);
+  void _scheduleAutoCollapseBottomSheet() {
+    _autoCollapseBottomSheetTimer?.cancel();
+    _autoCollapseBottomSheetTimer = Timer(const Duration(seconds: 8), () {
+      if (!mounted || _bottomPanelCollapsed) return;
+      setState(() => _bottomPanelCollapsed = true);
     });
+  }
+
+  void _startSpeedUpdates() {
+    _speedSubscription?.cancel();
+    _speedSubscription = LocationService.getPositionStream().listen(
+      (pos) {
+        if (_isDisposed || !mounted) return;
+        final kmh = pos.speed >= 0 ? pos.speed * 3.6 : null;
+        if (kmh == _displaySpeedKmh) return;
+        setState(() {
+          _clientPosition = pos;
+          _displaySpeedKmh = kmh;
+        });
+      },
+      onError: (_) {},
+    );
+  }
+
+  void _showNewMessageToast(int delta) {
+    if (!mounted || delta <= 0) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          delta == 1
+              ? 'Nouveau message du chauffeur'
+              : '$delta nouveaux messages du chauffeur',
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+        action: SnackBarAction(
+          label: 'Ouvrir',
+          onPressed: _openRideChat,
+        ),
+      ),
+    );
   }
 
   Future<void> _ensureTripRoutePolyline() async {
@@ -397,8 +431,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     _bookingSubscription = null;
     _rebuildThrottleTimer?.cancel();
     _rebuildThrottleTimer = null;
-    _autoCollapseTopPanelTimer?.cancel();
-    _autoCollapseTopPanelTimer = null;
+    _autoCollapseBottomSheetTimer?.cancel();
+    _autoCollapseBottomSheetTimer = null;
+    _speedSubscription?.cancel();
+    _speedSubscription = null;
     _chatListener?.dispose();
     _chatListener = null;
     _successCommentController.dispose();
@@ -540,9 +576,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       }
     } catch (_) {}
   }
-
-  String _rideStatusLabel(String? status) =>
-      RidePhaseStatusBanner.phaseLabel(status, forDriver: false);
 
   void _onSOS() async {
     final ok = await showDialog<bool>(
@@ -1552,7 +1585,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         return false;
       },
       child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        backgroundColor: ActiveRideTokens.scaffoldBg,
         body: Builder(
           builder: (context) {
             final booking = _booking;
@@ -1632,58 +1665,254 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
               return _buildCompletionSuccessStage();
             }
 
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned.fill(child: RepaintBoundary(child: _buildMap())),
-                SafeArea(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 0,
-                        child: _topPanelCollapsed
-                            ? _buildCollapsedTopBar(rideStatus)
-                            : Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const ConnectivityBanner(),
-                                  if (_driverCardVisible &&
-                                      (booking.driverId != null ||
-                                          booking.driverName != null))
-                                    _buildDriverCard()
-                                  else
-                                    _buildCompactHeader(),
-                                  const SizedBox(height: 8),
-                                  _buildStatusCard(rideStatus),
-                                ],
-                              ),
+            // Paiement fin de course : conserve le panneau existant.
+            if (showEndOfRide) {
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fill(child: RepaintBoundary(child: _buildMap())),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: RepaintBoundary(
+                      child: SafeArea(
+                        top: false,
+                        child: _bottomPanelCollapsed
+                            ? CollapsedRideBar(
+                                onExpand: () => setState(
+                                  () => _bottomPanelCollapsed = false,
+                                ),
+                              )
+                            : _buildEndOfRidePanel(),
                       ),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: RepaintBoundary(
-                          child: SafeArea(
-                            top: false,
-                            child: _bottomPanelCollapsed
-                                ? _buildCollapsedBottomBar(showEndOfRide)
-                                : showEndOfRide
-                                ? _buildEndOfRidePanel()
-                                : _buildSafetyPanel(),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            );
+                ],
+              );
+            }
+
+            return _buildInProgressRideLayout(booking, rideStatus);
           },
         ),
       ),
+    );
+  }
+
+  /// Layout premium « En course » (carte + floating + bottom sheet).
+  Widget _buildInProgressRideLayout(Booking booking, String rideStatus) {
+    final sheetReserve = _bottomPanelCollapsed
+        ? 100.0
+        : MediaQuery.sizeOf(context).height * 0.38;
+
+    final driver = _driverDetails;
+    final driverName =
+        driver?.fullName ?? booking.driverName ?? 'Chauffeur';
+    final vehicleParts = <String>[];
+    final brand = driver?.vehicleBrand?.trim();
+    final color = driver?.vehicleColor?.trim();
+    if (brand != null && brand.isNotEmpty) vehicleParts.add(brand);
+    if (color != null && color.isNotEmpty) vehicleParts.add(color);
+    final vehicleLabel =
+        vehicleParts.isEmpty ? null : vehicleParts.join(' • ');
+    final plate = driver?.plate?.trim();
+
+    final eta = _computeLiveEta(rideStatus);
+    final amount = LockedPriceHelper.contractPrice(booking) ??
+        booking.estimatedPrice;
+    final distanceKm = eta.displayKm ?? booking.estimatedDistance;
+    final durationMin = eta.displayEtaMin ?? booking.estimatedDuration;
+    final progress = _tripProgress(
+      remainingKm: eta.displayKm,
+      totalKm: booking.estimatedDistance,
+    );
+    final times = _timelineTimeLabels(durationMin);
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(child: RepaintBoundary(child: _buildMap())),
+        const Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: ConnectivityBanner(),
+        ),
+        Positioned.fill(
+          child: FloatingButtons(
+            onBack: () {
+              HapticFeedbackHelper.light();
+              _blockRideExit();
+            },
+            onAssistance: () => _openAssistanceSheet(rideStatus),
+            onSos: _onSOS,
+            speedKmh: _displaySpeedKmh,
+            bottomInset: sheetReserve,
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: RepaintBoundary(
+            child: AnimatedSwitcher(
+              duration: ActiveRideTokens.animDuration,
+              switchInCurve: ActiveRideTokens.animCurve,
+              switchOutCurve: ActiveRideTokens.animCurve,
+              child: _bottomPanelCollapsed
+                  ? CollapsedRideBar(
+                      key: const ValueKey('collapsed'),
+                      onExpand: () {
+                        setState(() => _bottomPanelCollapsed = false);
+                        _scheduleAutoCollapseBottomSheet();
+                      },
+                    )
+                  : BottomRideSheet(
+                      key: const ValueKey('expanded'),
+                      driverName: driverName,
+                      driverAvatarUrl: driver?.profilePhotoUrl,
+                      driverRating: _driverRating,
+                      vehicleLabel: vehicleLabel,
+                      plate: plate,
+                      unreadCount: _chatUnreadCount,
+                      amountFcfa: amount,
+                      paymentLabel: _paymentMethodLabel(booking.paymentMethod),
+                      paymentIcon: _paymentMethodIcon(booking.paymentMethod),
+                      distanceKm: distanceKm,
+                      durationMin: durationMin,
+                      progress: progress,
+                      pickupTimeLabel: times.$1,
+                      arrivalTimeLabel: times.$2,
+                      isCancelling: _isCancelling,
+                      onMasquer: () {
+                        setState(() => _bottomPanelCollapsed = true);
+                      },
+                      onMessage: _openRideChat,
+                      onSafetyTap: () => _openAssistanceSheet(rideStatus),
+                      onAddStop: _onAddIntermediateStop,
+                      onCancel: _cancelCurrentRide,
+                    ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _openAssistanceSheet(String rideStatus) {
+    HapticFeedbackHelper.light();
+    showActiveRideAssistanceSheet(
+      context: context,
+      onShare: _onSharePosition,
+      onPolice: _callPoliceDirectly,
+      onLostItem: _openLostItemSheet,
+      onOpenMaps: () => _openRideInMaps(
+        rideStatus,
+        _getPickupLatLng(),
+        _getDestLatLng(),
+      ),
+    );
+  }
+
+  void _onAddIntermediateStop() {
+    HapticFeedbackHelper.light();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Arrêt intermédiaire — fonctionnalité bientôt disponible',
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  String _paymentMethodLabel(String? method) {
+    switch ((method ?? '').toLowerCase()) {
+      case 'wallet':
+        return 'Payé par wallet';
+      case 'nita':
+        return 'NITA';
+      case 'amana':
+        return 'AMANA';
+      case 'cash':
+        return 'Espèces';
+      default:
+        return method == null || method.isEmpty ? 'Paiement' : method;
+    }
+  }
+
+  IconData _paymentMethodIcon(String? method) {
+    switch ((method ?? '').toLowerCase()) {
+      case 'wallet':
+        return Icons.account_balance_wallet_rounded;
+      case 'nita':
+      case 'amana':
+        return Icons.qr_code_rounded;
+      case 'cash':
+        return Icons.payments_rounded;
+      default:
+        return Icons.account_balance_wallet_rounded;
+    }
+  }
+
+  /// Progression 0..1 à partir de la distance restante vs totale estimée.
+  double _tripProgress({double? remainingKm, double? totalKm}) {
+    if (totalKm == null || totalKm <= 0) return 0.35;
+    if (remainingKm == null) return 0.35;
+    final done = ((totalKm - remainingKm) / totalKm).clamp(0.0, 1.0);
+    return done < 0.05 ? 0.05 : done;
+  }
+
+  (String?, String?) _timelineTimeLabels(int? durationMin) {
+    final start = _booking?.rideStartedAt ?? _booking?.arrivedAt;
+    if (start == null) return (null, null);
+    String fmt(DateTime d) {
+      final h = d.hour.toString().padLeft(2, '0');
+      final m = d.minute.toString().padLeft(2, '0');
+      return '$h:$m';
+    }
+
+    final pickup = fmt(start);
+    if (durationMin == null) return (pickup, null);
+    final arrival = fmt(start.add(Duration(minutes: durationMin)));
+    return (pickup, arrival);
+  }
+
+  ({double? displayKm, int? displayEtaMin}) _computeLiveEta(String rideStatus) {
+    final driverLatLng = _getDriverLatLng();
+    final pickupLatLng = _getPickupLatLng();
+    final destLatLng = _getDestLatLng();
+    double? distanceMeters;
+    if (driverLatLng != null) {
+      if (rideStatus == 'driver_approaching' && pickupLatLng != null) {
+        distanceMeters = RouteService.calculateDistance(
+          driverLatLng.latitude,
+          driverLatLng.longitude,
+          pickupLatLng.latitude,
+          pickupLatLng.longitude,
+        );
+      } else if ((rideStatus == 'en_route' ||
+              rideStatus == 'departed' ||
+              rideStatus == 'driver_arrived' ||
+              rideStatus == 'arrived') &&
+          destLatLng != null) {
+        distanceMeters = RouteService.calculateDistance(
+          driverLatLng.latitude,
+          driverLatLng.longitude,
+          destLatLng.latitude,
+          destLatLng.longitude,
+        );
+      }
+    }
+    final distanceKm = distanceMeters != null ? distanceMeters / 1000 : null;
+    final etaMinFallback = distanceKm != null
+        ? (distanceKm / 0.5).round().clamp(1, 999)
+        : null;
+    return (
+      displayKm: _etaApiKm ?? distanceKm,
+      displayEtaMin: _etaApiMinutes ?? etaMinFallback,
     );
   }
 
@@ -1701,7 +1930,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           DriverIconHelper.getCachedMapIcon(
             _booking?.serviceType ?? _booking?.taxiCategory ?? '',
           ) ??
-          BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
+          BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueYellow);
       markers.add(
         Marker(
           markerId: const MarkerId('driver'),
@@ -1738,526 +1967,43 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         Polyline(
           polylineId: const PolylineId('active-route'),
           points: coords,
-          width: 4,
-          color: AppTheme.primaryOrange,
+          width: 7,
+          color: ActiveRideTokens.routeLine,
+          geodesic: true,
+        ),
+      ];
+    } else if (_tripRoutePoints != null && _tripRoutePoints!.length >= 2) {
+      polylines = [
+        Polyline(
+          polylineId: const PolylineId('active-route'),
+          points: _tripRoutePoints!,
+          width: 7,
+          color: ActiveRideTokens.routeLine,
           geodesic: true,
         ),
       ];
     }
 
-    return ModernMapWidget(
-      pickupLocation: pickup ?? driver,
-      destinationLocation: dest ?? pickup,
-      polylines: polylines,
-      routePointsForAnimation: polylines == null ? _tripRoutePoints : null,
-      customMarkers: markers.isNotEmpty ? markers : null,
-    );
-  }
-
-  /// Barre minimale quand le panneau haut est rétracté — tap pour développer.
-  Widget _buildCollapsedTopBar(String rideStatus) {
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        margin: EdgeInsets.symmetric(horizontal: hp, vertical: 8),
-        decoration: BoxDecoration(
-          color: (isDark ? AppTheme.darkSurfaceContainer : Colors.white)
-              .withOpacity(0.96),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.35 : 0.1),
-              blurRadius: 20,
-              offset: const Offset(0, 4),
-              spreadRadius: -2,
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => setState(() => _topPanelCollapsed = false),
-              borderRadius: BorderRadius.circular(24),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: hp * 0.8,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    Material(
-                      color: (isDark ? AppTheme.grey800 : AppTheme.grey100)
-                          .withOpacity(0.8),
-                      borderRadius: BorderRadius.circular(14),
-                      child: IconButton(
-                        onPressed: () {
-                          HapticFeedbackHelper.light();
-                          _blockRideExit();
-                        },
-                        icon: const Icon(Icons.arrow_back_rounded, size: 22),
-                        style: IconButton.styleFrom(
-                          foregroundColor: theme.colorScheme.onSurface,
-                          padding: const EdgeInsets.all(8),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: hp * 0.6),
-                    Expanded(
-                      child: Text(
-                        _rideStatusLabel(rideStatus),
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: theme.colorScheme.onSurface,
-                          letterSpacing: -0.2,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryOrange.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: AppTheme.primaryOrange.withOpacity(0.3),
-                          width: 1,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.expand_less_rounded,
-                            size: 22,
-                            color: AppTheme.primaryOrange,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Ouvrir',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.primaryOrange,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Barre minimale quand le panneau bas est rétracté — tap pour développer.
-  Widget _buildCollapsedBottomBar(bool showEndOfRide) {
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        margin: EdgeInsets.all(hp),
-        decoration: BoxDecoration(
-          color: (isDark ? AppTheme.darkSurfaceContainer : Colors.white)
-              .withOpacity(0.96),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.35 : 0.1),
-              blurRadius: 20,
-              offset: const Offset(0, -4),
-              spreadRadius: -2,
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => setState(() => _bottomPanelCollapsed = false),
-              borderRadius: BorderRadius.circular(24),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: hp * 1.5,
-                  vertical: 16,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      decoration: BoxDecoration(
-                        color: (isDark ? AppTheme.grey600 : AppTheme.grey400),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.expand_less_rounded,
-                          size: 24,
-                          color: AppTheme.primaryOrange,
-                        ),
-                        SizedBox(width: hp * 0.5),
-                        Text(
-                          showEndOfRide
-                              ? 'Fin de course'
-                              : 'Sécurité et actions',
-                          style: GoogleFonts.poppins(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: theme.colorScheme.onSurface,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Barre compacte quand la carte chauffeur est fermée
-  Widget _buildCompactHeader() {
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final sp = ResponsiveHelper.spacing(context);
-    final br = ResponsiveHelper.borderRadius(context);
-    final bodySize = ResponsiveHelper.bodyFontSize(context);
-    final iconSize = ResponsiveHelper.iconSize(context);
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: hp * 0.5),
-      child: Row(
-        children: [
-          Material(
-            color: (isDark ? AppTheme.grey800 : Colors.white).withOpacity(0.95),
-            borderRadius: BorderRadius.circular(br + 2),
-            child: IconButton(
-              onPressed: () {
-                HapticFeedbackHelper.light();
-                _blockRideExit();
-              },
-              icon: const Icon(Icons.arrow_back_rounded),
-            ),
-          ),
-          SizedBox(width: sp * 0.5),
-          Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => setState(() => _driverCardVisible = true),
-                borderRadius: BorderRadius.circular(br + 4),
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: hp,
-                    vertical: sp * 1.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color:
-                        (isDark ? AppTheme.darkSurfaceContainer : Colors.white)
-                            .withOpacity(0.95),
-                    borderRadius: BorderRadius.circular(br + 4),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(isDark ? 0.2 : 0.06),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 20,
-                        backgroundColor: AppTheme.primaryOrange.withOpacity(
-                          0.15,
-                        ),
-                        child: _driverDetails?.profilePhotoUrl != null
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(20),
-                                child: CachedNetworkImage(
-                                  imageUrl: _driverDetails!.profilePhotoUrl!,
-                                  fit: BoxFit.cover,
-                                  width: 40,
-                                  height: 40,
-                                  placeholder: (_, __) => Icon(
-                                    Icons.person_rounded,
-                                    color: AppTheme.primaryOrange,
-                                  ),
-                                  errorWidget: (_, __, ___) => Icon(
-                                    Icons.person_rounded,
-                                    color: AppTheme.primaryOrange,
-                                  ),
-                                ),
-                              )
-                            : Icon(
-                                Icons.person_rounded,
-                                color: AppTheme.primaryOrange,
-                                size: iconSize + 2,
-                              ),
-                      ),
-                      SizedBox(width: sp),
-                      Expanded(
-                        child: Text(
-                          _booking?.driverName ?? 'Chauffeur',
-                          style: GoogleFonts.poppins(
-                            fontSize: bodySize + 2,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Icon(
-                        Icons.expand_less_rounded,
-                        color: AppTheme.primaryOrange,
-                        size: 22,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(width: sp * 0.5),
-          Material(
-            color: (isDark ? AppTheme.grey800 : AppTheme.grey100).withOpacity(
-              0.9,
-            ),
-            borderRadius: BorderRadius.circular(12),
-            child: IconButton(
-              onPressed: () => setState(() => _topPanelCollapsed = true),
-              icon: const Icon(Icons.keyboard_arrow_down_rounded),
-              tooltip: 'Masquer',
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Carte élégante : rectangle horizontal (avatar + note, nom, véhicule • plaque, bouton appel)
-  Widget _buildDriverCard() {
-    final driver = _driverDetails;
-    final name = driver?.fullName ?? _booking?.driverName ?? 'Chauffeur';
-    final vehicleParts = <String>[];
-    if (driver != null && (driver.vehicleBrand ?? '').isNotEmpty) {
-      vehicleParts.add((driver.vehicleBrand ?? '').toUpperCase());
-    }
-    if (driver != null && (driver.plate ?? '').isNotEmpty) {
-      vehicleParts.add(driver.plate!);
-    }
-    final subtitle = vehicleParts.isEmpty ? null : vehicleParts.join(' • ');
-    final subtitleHighlight = (driver?.plate ?? '').trim().isEmpty
-        ? null
-        : driver!.plate;
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final hp = ResponsiveHelper.horizontalPadding(context);
-
-    return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: hp * 0.5),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Material(
-                    color: (isDark ? AppTheme.grey800 : Colors.white)
-                        .withOpacity(0.95),
-                    borderRadius: BorderRadius.circular(14),
-                    elevation: 0,
-                    shadowColor: Colors.transparent,
-                    child: IconButton(
-                      onPressed: () {
-                        HapticFeedbackHelper.light();
-                        _blockRideExit();
-                      },
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.transparent,
-                        foregroundColor: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  _ModernPillButton(
-                    icon: Icons.keyboard_arrow_down_rounded,
-                    label: 'Masquer',
-                    onTap: () {
-                      HapticFeedbackHelper.light();
-                      setState(() => _topPanelCollapsed = true);
-                    },
-                  ),
-                ],
-              ),
-            ),
-            RideContactCard(
-              name: name,
-              subtitle: subtitle,
-              subtitleHighlight: subtitleHighlight,
-              phone: null,
-              avatarUrl: driver?.profilePhotoUrl,
-              rating: _driverRating,
-            ),
-          ],
-        )
-        .animate()
-        .fadeIn(duration: 280.ms)
-        .slideY(begin: -0.08, end: 0, curve: Curves.easeOut, duration: 280.ms);
-  }
-
-  Widget _buildStatusCard(String rideStatus) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final br = ResponsiveHelper.borderRadius(context);
-    final contentInset = hp * 0.5;
-    final driverLatLng = _getDriverLatLng();
-    final pickupLatLng = _getPickupLatLng();
-    final destLatLng = _getDestLatLng();
-    double? distanceMeters;
-    String? etaLabel;
-    if (driverLatLng != null) {
-      if (rideStatus == 'driver_approaching' && pickupLatLng != null) {
-        distanceMeters = RouteService.calculateDistance(
-          driverLatLng.latitude,
-          driverLatLng.longitude,
-          pickupLatLng.latitude,
-          pickupLatLng.longitude,
-        );
-        etaLabel = 'jusqu\'à vous';
-      } else if ((rideStatus == 'en_route' ||
-              rideStatus == 'departed' ||
-              rideStatus == 'driver_arrived' ||
-              rideStatus == 'arrived') &&
-          destLatLng != null) {
-        distanceMeters = RouteService.calculateDistance(
-          driverLatLng.latitude,
-          driverLatLng.longitude,
-          destLatLng.latitude,
-          destLatLng.longitude,
-        );
-        etaLabel = 'jusqu\'à la destination';
+    final stops = <LatLng>[];
+    final rawStops = _booking?.stops;
+    if (rawStops != null) {
+      for (final s in rawStops) {
+        final lat = s['lat'] ?? s['latitude'];
+        final lng = s['lng'] ?? s['longitude'] ?? s['lon'];
+        if (lat is num && lng is num) {
+          stops.add(LatLng(lat.toDouble(), lng.toDouble()));
+        }
       }
     }
-    final distanceKm = distanceMeters != null ? distanceMeters / 1000 : null;
-    final etaMinFallback = distanceKm != null
-        ? (distanceKm / 0.5).round().clamp(1, 999)
-        : null;
-    final displayKm = _etaApiKm ?? distanceKm;
-    final displayEtaMin = _etaApiMinutes ?? etaMinFallback;
-    String? distanceSubtitle;
-    if (displayKm != null && etaLabel != null && displayEtaMin != null) {
-      distanceSubtitle =
-          'À ${displayKm.toStringAsFixed(1)} km • ${_etaApiMinutes != null ? '' : '~'}$displayEtaMin min $etaLabel';
-    }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (_booking != null) ...[
-          RideTimelineStepper(
-            variant: RideTimelineVariant.client,
-            bookingStatus: _booking!.status,
-            rideStatus: rideStatus,
-            compact: true,
-          ),
-          const SizedBox(height: 10),
-        ],
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: contentInset),
-          child: RidePhaseStatusBanner(
-            rideStatus: rideStatus,
-            forDriver: false,
-            etaMinutes: displayEtaMin,
-            distanceLabel: distanceSubtitle,
-            compact: true,
-          ),
-        ),
-        if (_booking != null) ...[
-          const SizedBox(height: 10),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: contentInset),
-            child: ClientBookingFareDisplay(
-              booking: _booking!,
-              mainFontSize: 15,
-            ),
-          ),
-        ],
-        if (driverLatLng != null &&
-            (pickupLatLng != null || destLatLng != null)) ...[
-          const SizedBox(height: 12),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: contentInset),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
-                onPressed: () =>
-                    _openRideInMaps(rideStatus, pickupLatLng, destLatLng),
-                icon: const Icon(Icons.map_outlined, size: 18),
-                label: const Text(
-                  'Ouvrir dans Maps',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: isDark
-                      ? theme.colorScheme.surfaceContainerHighest.withValues(
-                          alpha: 0.92,
-                        )
-                      : theme.colorScheme.surfaceContainerHighest.withValues(
-                          alpha: 0.85,
-                        ),
-                  foregroundColor: theme.colorScheme.onSurface,
-                  textStyle: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  minimumSize: const Size.fromHeight(36),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(br + 2),
-                    side: BorderSide(
-                      color: theme.colorScheme.outline.withValues(alpha: 0.24),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
-    ).animate().fadeIn().slideY(begin: -0.2, end: 0, curve: Curves.easeOut);
+    return RideMapSection(
+      pickupLocation: pickup ?? driver,
+      destinationLocation: dest ?? pickup,
+      stops: stops.isEmpty ? null : stops,
+      polylines: polylines,
+      routePointsForAnimation: null,
+      customMarkers: markers.isNotEmpty ? markers : null,
+    );
   }
 
   Future<void> _openRideInMaps(
@@ -2343,169 +2089,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     if (mounted) setState(() => _chatSheetOpen = false);
   }
 
-  Widget _buildSafetyPanel() {
-    final booking = _booking;
-    final penaltyPreview = booking == null
-        ? 0.0
-        : _estimateClientCancellationPenalty(booking);
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final br = ResponsiveHelper.borderRadius(context);
-    return Container(
-      margin: EdgeInsets.all(hp),
-      padding: EdgeInsets.all(hp * 1.2),
-      decoration: BoxDecoration(
-        color: (isDark ? AppTheme.darkSurfaceContainer : Colors.white)
-            .withOpacity(0.98),
-        borderRadius: BorderRadius.circular(br + 8),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.35 : 0.08),
-            blurRadius: 24,
-            offset: const Offset(0, -4),
-            spreadRadius: -2,
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Sécurité',
-                style: GoogleFonts.poppins(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.2,
-                ),
-              ),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () {
-                    HapticFeedbackHelper.light();
-                    setState(() => _bottomPanelCollapsed = true);
-                  },
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          size: 20,
-                          color: AppTheme.primaryOrange,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Masquer',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.primaryOrange,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 10,
-            children: [
-              _safetyButton(
-                icon: Icons.emergency_rounded,
-                label: 'SOS',
-                color: AppTheme.errorRed,
-                onTap: _onSOS,
-              ),
-              _safetyButton(
-                icon: Icons.local_police_rounded,
-                label: 'Police',
-                color: AppTheme.errorRed,
-                onTap: _callPoliceDirectly,
-              ),
-              _safetyButton(
-                icon: Icons.share_location_rounded,
-                label: 'Partager',
-                color: AppTheme.primaryOrange,
-                onTap: _onSharePosition,
-              ),
-              _safetyButton(
-                icon: Icons.inventory_2_rounded,
-                label: 'Objet perdu',
-                color: AppTheme.accentGold,
-                onTap: _openLostItemSheet,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          RideChatButton(
-            onTap: _openRideChat,
-            unreadCount: _chatUnreadCount,
-            label: 'Message au chauffeur',
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.tonalIcon(
-              onPressed: _isCancelling ? null : _cancelCurrentRide,
-              icon: _isCancelling
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AppTheme.errorRed,
-                      ),
-                    )
-                  : const Icon(Icons.cancel_outlined, size: 20),
-              label: Text(
-                _isCancelling ? 'Annulation...' : 'Annuler la course',
-                style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.errorRed.withOpacity(0.12),
-                foregroundColor: AppTheme.errorRed,
-                disabledBackgroundColor: AppTheme.errorRed.withOpacity(0.06),
-                disabledForegroundColor: AppTheme.errorRed.withOpacity(0.6),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(br + 2),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            penaltyPreview <= 0
-                ? 'Annulation avant acceptation: aucune pénalité.'
-                : penaltyPreview == 300
-                ? 'Pénalité appliquée après arrivée du chauffeur: 300 FCFA.'
-                : 'Pénalité d\'annulation après acceptation: 100 FCFA.',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.poppins(fontSize: 12, color: AppTheme.grey600),
-          ),
-        ],
-      ),
-    ).animate().fadeIn().slideY(begin: 0.2, end: 0, curve: Curves.easeOut);
-  }
-
   double _driverHeadingFromBooking() {
     final heading = _booking?.driverLocation?['heading'];
     final headingValue = heading is num
@@ -2514,43 +2097,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     if (headingValue == null || headingValue.isNaN) return 0;
     if (headingValue < 0 || headingValue > 360) return 0;
     return headingValue;
-  }
-
-  Widget _safetyButton({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    final textColor = Theme.of(context).colorScheme.onSurface;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: color, size: 20),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.poppins(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: textColor,
-                  letterSpacing: -0.1,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _buildEndOfRideStepIndicator({required int activeStep}) {
@@ -3634,58 +3180,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                   fontSize: 13,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   color: selected ? Colors.white : theme.colorScheme.onSurface,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Bouton pill moderne pour actions secondaires (ex. Masquer).
-class _ModernPillButton extends StatelessWidget {
-  const _ModernPillButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final radius = BorderRadius.circular(14);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: radius,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: AppTheme.primaryOrange.withOpacity(isDark ? 0.15 : 0.1),
-            borderRadius: radius,
-            border: Border.all(
-              color: AppTheme.primaryOrange.withOpacity(0.25),
-              width: 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 18, color: AppTheme.primaryOrange),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.primaryOrange,
                 ),
               ),
             ],

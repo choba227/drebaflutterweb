@@ -67,21 +67,30 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 400,
-            height: 800,
-            child: FloatingButtons(
-              onBack: () => back = true,
-              onAssistance: () => assist = true,
-              onSos: () => sos = true,
-              speedKmh: 48,
-              bottomInset: 100,
-            ),
-          ),
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 800,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: FloatingButtons.positionedChildren(
+                    context: context,
+                    onBack: () => back = true,
+                    onAssistance: () => assist = true,
+                    onSos: () => sos = true,
+                    speedKmh: 48,
+                    bottomInset: 100,
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
+    await tester.pump();
 
     expect(find.text('48'), findsOneWidget);
     expect(find.text('km/h'), findsOneWidget);

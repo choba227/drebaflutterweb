@@ -12,11 +12,14 @@ class ClientReliabilityBadge extends StatefulWidget {
     required this.clientId,
     this.clientName,
     this.compact = false,
+    /// Quand false (ex. nom déjà affiché au-dessus), n'affiche que la note.
+    this.showName = true,
   });
 
   final String? clientId;
   final String? clientName;
   final bool compact;
+  final bool showName;
 
   @override
   State<ClientReliabilityBadge> createState() => _ClientReliabilityBadgeState();
@@ -84,16 +87,18 @@ class _ClientReliabilityBadgeState extends State<ClientReliabilityBadge> {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.person_outline, size: 14, color: AppTheme.grey600),
-          const SizedBox(width: 4),
-          Text(
-            name?.isNotEmpty == true ? name! : 'Client',
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+          if (widget.showName) ...[
+            const Icon(Icons.person_outline, size: 14, color: AppTheme.grey600),
+            const SizedBox(width: 4),
+            Text(
+              name?.isNotEmpty == true ? name! : 'Client',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(width: 6),
+            const SizedBox(width: 6),
+          ],
           const Icon(Icons.star, size: 13, color: AppTheme.primaryOrange),
           Text(
             starRating.toStringAsFixed(1),

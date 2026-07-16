@@ -68,7 +68,10 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   RideChatInAppListener? _chatListener;
   bool _topInfoCollapsed = false;
   bool _actionPanelCollapsed = false;
-  static const Duration _autoCollapseDelay = Duration(seconds: 3);
+  /// Auto-rétraction unique : 30 s à l'arrivée (ou changement de phase).
+  /// Après, les modals restent ouverts jusqu'à un "Masquer" manuel.
+  bool _autoCollapseArmed = true;
+  static const Duration _autoCollapseDelay = Duration(seconds: 30);
 
   /// Points de la route pour la médiane (évite recalcul à chaque frame).
   List<LatLng>? _routePoints;
@@ -114,6 +117,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         if (statusChanged) {
           _topInfoCollapsed = false;
           _actionPanelCollapsed = false;
+          _autoCollapseArmed = true;
           _scheduleAutoCollapsePanels();
         }
         setState(() {});
@@ -164,38 +168,48 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   }
 
   void _scheduleAutoCollapsePanels() {
+    if (!_autoCollapseArmed) return;
     _autoCollapsePanelsTimer?.cancel();
     _autoCollapsePanelsTimer = Timer(_autoCollapseDelay, () {
-      if (_isDisposed || !mounted) return;
+      if (_isDisposed || !mounted || !_autoCollapseArmed) return;
       setState(() {
         _topInfoCollapsed = true;
         _actionPanelCollapsed = true;
+        _autoCollapseArmed = false;
       });
     });
   }
 
   void _collapseTopInfo() {
-    _autoCollapsePanelsTimer?.cancel();
     setState(() => _topInfoCollapsed = true);
-    if (!_actionPanelCollapsed) _scheduleAutoCollapsePanels();
+    // Si les deux sont déjà masqués manuellement, on désarme l'auto.
+    if (_actionPanelCollapsed) {
+      _autoCollapsePanelsTimer?.cancel();
+      _autoCollapseArmed = false;
+    }
   }
 
   void _collapseActionPanel() {
-    _autoCollapsePanelsTimer?.cancel();
     setState(() => _actionPanelCollapsed = true);
-    if (!_topInfoCollapsed) _scheduleAutoCollapsePanels();
+    if (_topInfoCollapsed) {
+      _autoCollapsePanelsTimer?.cancel();
+      _autoCollapseArmed = false;
+    }
   }
 
   void _expandTopInfo() {
     HapticFeedbackHelper.light();
+    // Réouverture manuelle : le modal reste ouvert (pas d'auto-rétraction).
+    _autoCollapsePanelsTimer?.cancel();
+    _autoCollapseArmed = false;
     setState(() => _topInfoCollapsed = false);
-    _scheduleAutoCollapsePanels();
   }
 
   void _expandActionPanel() {
     HapticFeedbackHelper.light();
+    _autoCollapsePanelsTimer?.cancel();
+    _autoCollapseArmed = false;
     setState(() => _actionPanelCollapsed = false);
-    _scheduleAutoCollapsePanels();
   }
 
   Future<void> _loadDriverPosition() async {
@@ -950,6 +964,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                                         clientId: _booking?.clientId,
                                         clientName: _booking?.clientName,
                                         compact: true,
+                                        // Nom déjà affiché juste au-dessus.
+                                        showName: false,
                                       ),
                                   ],
                                 ),

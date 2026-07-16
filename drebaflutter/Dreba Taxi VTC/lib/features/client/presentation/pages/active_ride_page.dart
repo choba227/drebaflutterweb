@@ -185,7 +185,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
   void _scheduleAutoCollapseBottomSheet() {
     _autoCollapseBottomSheetTimer?.cancel();
-    _autoCollapseBottomSheetTimer = Timer(const Duration(seconds: 8), () {
+    _autoCollapseBottomSheetTimer = Timer(const Duration(seconds: 45), () {
       if (!mounted || _bottomPanelCollapsed) return;
       setState(() => _bottomPanelCollapsed = true);
     });
@@ -1731,6 +1731,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     return Stack(
       fit: StackFit.expand,
       children: [
+        // Carte seule en plein écran — aucun calque opaque plein écran par-dessus
+        // (sinon Google Maps web peut rester blank).
         Positioned.fill(child: RepaintBoundary(child: _buildMap())),
         const Positioned(
           top: 0,
@@ -1738,17 +1740,17 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           right: 0,
           child: ConnectivityBanner(),
         ),
-        Positioned.fill(
-          child: FloatingButtons(
-            onBack: () {
-              HapticFeedbackHelper.light();
-              _blockRideExit();
-            },
-            onAssistance: () => _openAssistanceSheet(rideStatus),
-            onSos: _onSOS,
-            speedKmh: _displaySpeedKmh,
-            bottomInset: sheetReserve,
-          ),
+        // Boutons positionnés individuellement (pas de Positioned.fill).
+        ...FloatingButtons.positionedChildren(
+          context: context,
+          onBack: () {
+            HapticFeedbackHelper.light();
+            _blockRideExit();
+          },
+          onAssistance: () => _openAssistanceSheet(rideStatus),
+          onSos: _onSOS,
+          speedKmh: _displaySpeedKmh,
+          bottomInset: sheetReserve,
         ),
         Positioned(
           left: 0,

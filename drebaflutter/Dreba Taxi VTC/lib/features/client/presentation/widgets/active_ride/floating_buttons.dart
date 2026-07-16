@@ -4,67 +4,60 @@ import 'package:google_fonts/google_fonts.dart';
 import 'active_ride_tokens.dart';
 
 /// Boutons flottants sur la carte : retour, assistance, SOS, compteur vitesse.
-class FloatingButtons extends StatelessWidget {
-  const FloatingButtons({
-    super.key,
-    required this.onBack,
-    required this.onAssistance,
-    required this.onSos,
-    this.speedKmh,
-    this.bottomInset = 0,
-  });
+///
+/// Retourne des [Positioned] à placer **directement** dans le [Stack] parent
+/// (sans calque plein écran) pour ne pas masquer Google Maps sur le web.
+class FloatingButtons {
+  FloatingButtons._();
 
-  final VoidCallback onBack;
-  final VoidCallback onAssistance;
-  final VoidCallback onSos;
-  final double? speedKmh;
-  final double bottomInset;
-
-  @override
-  Widget build(BuildContext context) {
+  static List<Widget> positionedChildren({
+    required BuildContext context,
+    required VoidCallback onBack,
+    required VoidCallback onAssistance,
+    required VoidCallback onSos,
+    double? speedKmh,
+    double bottomInset = 0,
+  }) {
     final top = MediaQuery.paddingOf(context).top;
-    final speed = speedKmh != null && speedKmh! >= 0
-        ? speedKmh!.round().clamp(0, 999)
+    final speed = speedKmh != null && speedKmh >= 0
+        ? speedKmh.round().clamp(0, 999)
         : null;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Positioned(
-          top: top + 8,
-          left: 16,
-          child: _RoundMapButton(
-            icon: Icons.arrow_back_rounded,
-            tooltip: 'Retour',
-            onTap: onBack,
-          ),
+    return [
+      Positioned(
+        top: top + 8,
+        left: 16,
+        child: _RoundMapButton(
+          icon: Icons.arrow_back_rounded,
+          tooltip: 'Retour',
+          onTap: onBack,
         ),
-        Positioned(
-          top: top + 8,
-          right: 16,
-          child: _RoundMapButton(
-            icon: Icons.support_agent_rounded,
-            tooltip: 'Assistance',
-            onTap: onAssistance,
-          ),
+      ),
+      Positioned(
+        top: top + 8,
+        right: 16,
+        child: _RoundMapButton(
+          icon: Icons.support_agent_rounded,
+          tooltip: 'Assistance',
+          onTap: onAssistance,
         ),
-        Positioned(
-          top: top + 120,
-          right: 16,
-          child: _RoundMapButton(
-            icon: Icons.sos_rounded,
-            tooltip: 'SOS',
-            iconColor: ActiveRideTokens.dangerRed,
-            onTap: onSos,
-          ),
+      ),
+      Positioned(
+        top: top + 120,
+        right: 16,
+        child: _RoundMapButton(
+          icon: Icons.sos_rounded,
+          tooltip: 'SOS',
+          iconColor: ActiveRideTokens.dangerRed,
+          onTap: onSos,
         ),
-        Positioned(
-          left: 16,
-          bottom: bottomInset + 16,
-          child: _Speedometer(speedKmh: speed),
-        ),
-      ],
-    );
+      ),
+      Positioned(
+        left: 16,
+        bottom: bottomInset + 16,
+        child: _Speedometer(speedKmh: speed),
+      ),
+    ];
   }
 }
 

@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../../core/widgets/modern_map_widget.dart';
-import 'active_ride_tokens.dart';
 
 /// Section carte plein écran (sous status bar) pour la course en cours.
+///
+/// Délègue à [ModernMapWidget] sans calque opaque par-dessus, pour éviter
+/// les problèmes d'affichage Google Maps (notamment sur le web).
 class RideMapSection extends StatelessWidget {
   const RideMapSection({
     super.key,
@@ -25,18 +27,16 @@ class RideMapSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: ActiveRideTokens.scaffoldBg,
-      child: ModernMapWidget(
-        pickupLocation: pickupLocation,
-        destinationLocation: destinationLocation,
-        stops: stops,
-        polylines: polylines,
-        routePointsForAnimation: routePointsForAnimation,
-        customMarkers: customMarkers,
-        showMyLocationButton: false,
-        showZoomControls: false,
-      ),
+    return ModernMapWidget(
+      pickupLocation: pickupLocation,
+      destinationLocation: destinationLocation,
+      stops: stops,
+      polylines: polylines,
+      routePointsForAnimation: routePointsForAnimation,
+      customMarkers: customMarkers,
+      // Même config que l'ancien écran course (carte visible + gestes).
+      showMyLocationButton: true,
+      showZoomControls: false,
     );
   }
 }

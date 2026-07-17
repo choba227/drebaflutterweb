@@ -1133,6 +1133,26 @@ class WalletService {
     );
   }
 
+  /// Calcule combien créditer sur balance vs gains retirables lors d'un
+  /// remboursement de commission (miroir de [planCommissionDeduction] /
+  /// des champs stockés à l'acceptation).
+  static ({double balanceToRestore, double withdrawableToRestore})
+  planCommissionRefundRestore({
+    required double commissionDeducted,
+    double chargedFromWithdrawable = 0,
+  }) {
+    if (commissionDeducted <= 0) {
+      return (balanceToRestore: 0, withdrawableToRestore: 0);
+    }
+    final withdrawableToRestore = chargedFromWithdrawable
+        .clamp(0.0, commissionDeducted)
+        .toDouble();
+    return (
+      balanceToRestore: commissionDeducted - withdrawableToRestore,
+      withdrawableToRestore: withdrawableToRestore,
+    );
+  }
+
   /// Ajoute la commission due (courses cash) - sera déduite sur prochains encaissements digitaux
   static Future<void> addDriverCommissionDue({
     required String driverId,

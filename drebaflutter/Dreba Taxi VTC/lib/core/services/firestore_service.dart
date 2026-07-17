@@ -415,45 +415,22 @@ class FirestoreService {
     }
   }
 
+  /// Rembourse intégralement la commission débitée à l'acceptation lorsque
+  /// le **client** annule (idempotent via `commissionRefunded`).
+  ///
+  /// Ne dépend d'aucune requête composite sur `transactions` : la répartition
+  /// balance / gains retirables est déjà stockée sur le booking à l'acceptation
+  /// (`commissionChargedFromWithdrawable`). Une requête indexée manquante
+  /// faisait échouer tout le remboursement en silence.
   Future<void> _refundDriverCommissionIfNeeded({
     required String bookingId,
     required String driverId,
   }) async {
     try {
-      String? driverPhoneE164;
-      try {
-        final driverDoc = await _firestore
-            .collection('drivers')
-            .doc(driverId)
-            .get();
-        final rawPhone = (driverDoc.data()?['phone'] as String?)?.trim();
-        if (rawPhone != null && rawPhone.isNotEmpty) {
-          final digits = rawPhone.replaceAll(RegExp(r'\s'), '');
-          driverPhoneE164 = digits.startsWith('+')
-              ? digits
-              : (digits.startsWith('227') ? '+$digits' : '+227$digits');
-        }
-      } catch (_) {}
-      final walletDriverId =
-          WalletService.canonicalDriverWalletId(
-            driverId: driverId,
-            phoneE164: driverPhoneE164,
-          ) ??
-          driverId;
       final bookingRef = _firestore.collection('bookings').doc(bookingId);
-      final commissionTxSnap = await _firestore
-          .collection('transactions')
-          .where('bookingId', isEqualTo: bookingId)
-          .where('driverId', isEqualTo: walletDriverId)
-          .where('type', isEqualTo: 'commission')
-          .orderBy('createdAt', descending: true)
-          .limit(1)
-          .get();
-      final commissionWithdrawableUsed = commissionTxSnap.docs.isNotEmpty
-          ? (commissionTxSnap.docs.first.data()['withdrawableUsed'] as num?)
-                    ?.toDouble() ??
-                0.0
-          : 0.0;
+      // Même doc portefeuille que [acceptBooking] (`driverCredits/{driverId}`).
+      final creditRef = _firestore.collection('driverCredits').doc(driverId);
+
       await _firestore.runTransaction((tx) async {
         final bookingSnap = await tx.get(bookingRef);
         if (!bookingSnap.exists) return;
@@ -464,16 +441,16 @@ class FirestoreService {
             (data['commissionDeducted'] as num?)?.toDouble() ?? 0.0;
         final commissionRefunded = data['commissionRefunded'] == true;
         if (commissionDeducted <= 0 || commissionRefunded) return;
-        final bookingWithdrawableCharged =
-            (data['commissionChargedFromWithdrawable'] as num?)?.toDouble() ??
-            commissionWithdrawableUsed;
-        final withdrawableToRestore = bookingWithdrawableCharged
-            .clamp(0.0, commissionDeducted)
-            .toDouble();
-        final balanceToRestore = commissionDeducted - withdrawableToRestore;
-        final creditRef = _firestore
-            .collection('driverCredits')
-            .doc(walletDriverId);
+
+        final restore = WalletService.planCommissionRefundRestore(
+          commissionDeducted: commissionDeducted,
+          chargedFromWithdrawable:
+              (data['commissionChargedFromWithdrawable'] as num?)?.toDouble() ??
+              0.0,
+        );
+        final balanceToRestore = restore.balanceToRestore;
+        final withdrawableToRestore = restore.withdrawableToRestore;
+
         final creditSnap = await tx.get(creditRef);
         final balance =
             (creditSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
@@ -484,7 +461,7 @@ class FirestoreService {
         final newWithdrawable = withdrawable + withdrawableToRestore;
 
         tx.set(creditRef, {
-          'driverId': walletDriverId,
+          'driverId': driverId,
           'balance': newBalance,
           'withdrawableEarnings': newWithdrawable,
           'updatedAt': FieldValue.serverTimestamp(),
@@ -492,7 +469,7 @@ class FirestoreService {
 
         final transactionRef = _firestore.collection('transactions').doc();
         tx.set(transactionRef, {
-          'driverId': walletDriverId,
+          'driverId': driverId,
           'bookingId': bookingId,
           'type': 'commission_refund',
           'amount': commissionDeducted,
@@ -511,10 +488,12 @@ class FirestoreService {
         tx.update(bookingRef, {
           'commissionRefunded': true,
           'commissionRefundedAt': FieldValue.serverTimestamp(),
+          'commissionRefundedAmount': commissionDeducted,
+          'commissionRetainedAmount': 0,
         });
       });
-    } catch (e) {
-      debugPrint('Erreur remboursement commission chauffeur: $e');
+    } catch (e, st) {
+      debugPrint('Erreur remboursement commission chauffeur: $e\n$st');
     }
   }
 

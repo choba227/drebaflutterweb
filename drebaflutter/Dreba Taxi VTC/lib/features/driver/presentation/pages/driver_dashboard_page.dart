@@ -4869,6 +4869,25 @@ class _FluxSection extends StatelessWidget {
     (value: 'penalty', label: 'Pénalités'),
   ];
 
+  /// Couleurs du petit libellé mode de paiement (Transactions).
+  static Color _paymentMethodColor(String? method) {
+    switch ((method ?? '').trim().toLowerCase()) {
+      case 'cash':
+      case 'especes':
+      case 'espèces':
+        return const Color(0xFF7C3AED); // Violet
+      case 'amana':
+        return const Color(0xFF16A34A); // Vert
+      case 'nita':
+        return const Color(0xFFC2410C); // Orange foncé
+      case 'wallet':
+      case 'portefeuille':
+        return AppTheme.accentGold; // Or
+      default:
+        return AppTheme.grey600;
+    }
+  }
+
   /// Types qui représentent une sortie d'argent : affichés en rouge avec signe moins.
   /// Commission = toujours un prélèvement (sortie). commission_refund = entrée si amount > 0.
   static bool _isDeductionType(String type, double amount) {

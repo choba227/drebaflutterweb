@@ -636,10 +636,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ],
         ),
         content: Text(
-          'Pour accepter cette course, ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA seront prélevés depuis vos gains retirables.\n\n'
+          'Pour accepter cette course, ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA seront prélevés depuis votre Argent retirables (Portefeuille).\n\n'
           'Commission totale : ${requiredCommission.toStringAsFixed(0)} FCFA\n'
           'Prélevé sur solde opérationnel : ${deduction.fromBalance.toStringAsFixed(0)} FCFA\n'
-          'Prélevé sur gains retirables : ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA',
+          'Prélevé sur Argent retirables : ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA',
           style: GoogleFonts.poppins(fontSize: 14.5),
         ),
         actions: [
@@ -1698,9 +1698,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     return AppTheme.accentGold; // ok
   }
 
-  /// Solde opérationnel (stream) — onglet Courses uniquement (+ texte d'aide).
+  /// Solde opérationnel (stream) — onglet Courses uniquement.
   Widget _buildOperationalBalanceStreamCard() {
-    final numberFormat = NumberFormat('#,###', 'fr');
     return StreamBuilder<double>(
       key: ValueKey('driver_balance_ops_$_driverId'),
       stream: _driverId != null
@@ -1712,55 +1711,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             !snapshot.hasData;
         final balance = snapshot.data ?? 0.0;
         final isNegative = !isLoading && balance < 0;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildOperationalBalanceCard(
-              balance: balance,
-              isLoading: isLoading,
-              isNegative: isNegative,
-              compact: false,
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .surfaceContainerHighest
-                    .withOpacity(0.5),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 20,
-                    color: _rechargeAccentForBalance(
-                      balance,
-                      isLoading: isLoading,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      isLoading
-                          ? 'Chargement du solde…'
-                          : 'Cet Argent vous permet d\'accepter des courses.\n'
-                              'Pour accepter une course : ${numberFormat.format(balance.round())} FCFA sur le solde opérationnel. '
-                              'L\'Argent retirables (Portefeuille) est exclu de ce calcul.',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        height: 1.35,
-                        color: AppTheme.grey700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        return _buildOperationalBalanceCard(
+          balance: balance,
+          isLoading: isLoading,
+          isNegative: isNegative,
+          compact: false,
         );
       },
     );
@@ -2866,16 +2821,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     // Calculer les statistiques
     final completed = bookings.where((b) => b.status == 'completed').toList();
     final cancelled = bookings.where((b) => b.status == 'cancelled').toList();
-    final totalEarnings = DriverBookingEarningsHelper.sumNetEarningsForPeriod(
-      bookings,
-      _earningsPeriod,
-    );
-    final periodLabel = DriverBookingEarningsHelper.periodLabel(
-      _earningsPeriod,
-    );
-    final avgEarnings = completed.isNotEmpty
-        ? totalEarnings / completed.length
-        : 0.0;
 
     // Grouper par date
     final Map<String, List<Booking>> groupedByDate = {};
@@ -2968,75 +2913,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 12),
-                    // Revenus
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            AppTheme.accentGold,
-                            AppTheme.accentGold.withOpacity(0.8),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppTheme.accentGold.withOpacity(0.25),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Revenu net · $periodLabel',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 12,
-                                    color: Colors.white.withOpacity(0.9),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${totalEarnings.toStringAsFixed(0)} FCFA',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                if (completed.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Moyenne nette : ${avgEarnings.toStringAsFixed(0)} FCFA',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 11,
-                                      color: Colors.white.withOpacity(0.8),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.account_balance_wallet,
-                            size: 32,
-                            color: Colors.white.withOpacity(0.9),
-                          ),
-                        ],
-                      ),
                     ),
                   ],
                 ),
@@ -3670,7 +3546,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final surfaceBottom = isNegative
         ? null
         : (isDark
-              ? AppTheme.darkSurfaceContainer.withValues(alpha: 0.92)
+              ? AppTheme.darkCard
               : const Color(0xFFFFFBF5));
     final rechargeColor = _rechargeAccentForBalance(
       balance,
@@ -3682,6 +3558,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         !isLoading &&
         !needsRecharge &&
         balance < _kMinCreditToOperate * 2;
+    final titleColor = isNegative
+        ? AppTheme.errorRed
+        : (isDark ? Colors.white : AppTheme.primaryBlack);
+    final amountColor = isNegative
+        ? AppTheme.errorRed
+        : (isDark ? Colors.white : AppTheme.primaryBlack);
+    final subtitleColor = needsRecharge
+        ? AppTheme.errorRed
+        : lowBalance
+        ? AppTheme.primaryOrange
+        : (isDark ? Colors.white.withOpacity(0.65) : AppTheme.grey700);
+    final iconColor = isNegative
+        ? AppTheme.errorRed
+        : (isDark ? AppTheme.accentGold : AppTheme.primaryBlack);
 
     final card = Container(
       decoration: BoxDecoration(
@@ -3689,8 +3579,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         gradient: isNegative
             ? LinearGradient(
                 colors: [
-                  AppTheme.errorRed.withValues(alpha: 0.18),
-                  AppTheme.errorRed.withValues(alpha: 0.06),
+                  AppTheme.errorRed.withValues(alpha: isDark ? 0.28 : 0.18),
+                  AppTheme.errorRed.withValues(alpha: isDark ? 0.12 : 0.06),
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -3703,7 +3593,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         border: Border.all(
           color: isNegative
               ? AppTheme.errorRed.withValues(alpha: 0.4)
-              : accentStart.withValues(alpha: isDark ? 0.28 : 0.22),
+              : accentStart.withValues(alpha: isDark ? 0.35 : 0.22),
           width: 1.5,
         ),
         boxShadow: [
@@ -3781,9 +3671,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               child: Icon(
                                 Icons.account_balance_wallet_rounded,
                                 size: 16,
-                                color: isNegative
-                                    ? AppTheme.errorRed
-                                    : AppTheme.primaryBlack,
+                                color: iconColor,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -3792,9 +3680,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               style: GoogleFonts.poppins(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: isNegative
-                                    ? AppTheme.errorRed
-                                    : AppTheme.primaryBlack,
+                                color: titleColor,
                               ),
                             ),
                           ],
@@ -3824,9 +3710,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                 style: GoogleFonts.poppins(
                                   fontSize: compact ? 22 : 28,
                                   fontWeight: FontWeight.w800,
-                                  color: isNegative
-                                      ? AppTheme.errorRed
-                                      : AppTheme.primaryBlack,
+                                  color: amountColor,
                                   letterSpacing: -0.5,
                                 ),
                               )
@@ -3848,11 +3732,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           style: GoogleFonts.poppins(
                             fontSize: 11,
                             height: 1.3,
-                            color: needsRecharge
-                                ? AppTheme.errorRed
-                                : lowBalance
-                                ? AppTheme.primaryOrange
-                                : AppTheme.grey700,
+                            color: subtitleColor,
                           ),
                         ),
                       ],
@@ -4082,7 +3962,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             ),
             _FluxSection(
               title: 'Historique',
-              icon: Icons.swap_vert_rounded,
               color: AppTheme.accentGold,
               transactions: movements,
               numberFormat: _numberFormatFlux,
@@ -4953,7 +4832,6 @@ class _KeepAliveTabState extends State<_KeepAliveTab>
 class _FluxSection extends StatelessWidget {
   const _FluxSection({
     required this.title,
-    required this.icon,
     required this.color,
     required this.transactions,
     required this.numberFormat,
@@ -4968,7 +4846,6 @@ class _FluxSection extends StatelessWidget {
   });
 
   final String title;
-  final IconData icon;
   final Color color;
   final List<tx_model.Transaction> transactions;
   final NumberFormat numberFormat;
@@ -5412,12 +5289,12 @@ class _FluxSection extends StatelessWidget {
           onToggleDateCollapsed(dateKey);
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
           child: Row(
             children: [
               Container(
                 width: 3,
-                height: 16,
+                height: 20,
                 decoration: BoxDecoration(
                   color: color.withOpacity(0.85),
                   borderRadius: BorderRadius.circular(1.5),
@@ -5428,18 +5305,18 @@ class _FluxSection extends StatelessWidget {
                 child: Text(
                   dateLabel,
                   style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface.withOpacity(0.85),
-                    letterSpacing: 0.2,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: colorScheme.onSurface.withOpacity(0.9),
+                    letterSpacing: 0.15,
                   ),
                 ),
               ),
               Text(
                 '$count',
                 style: GoogleFonts.poppins(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
@@ -5448,7 +5325,7 @@ class _FluxSection extends StatelessWidget {
                 isCollapsed
                     ? Icons.keyboard_arrow_down_rounded
                     : Icons.keyboard_arrow_up_rounded,
-                size: 18,
+                size: 20,
                 color: colorScheme.onSurfaceVariant.withOpacity(0.75),
               ),
             ],
@@ -5550,61 +5427,53 @@ class _FluxSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Icon(icon, size: 18, color: color),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: GoogleFonts.poppins(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
-                    ),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  HapticFeedbackHelper.selection();
+                  _showFilterSheet(context);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 6,
                   ),
-                ),
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () {
-                      HapticFeedbackHelper.selection();
-                      _showFilterSheet(context);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.filter_list_rounded,
+                        size: 20,
+                        color: typeFilter != null
+                            ? color
+                            : colorScheme.onSurface,
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.filter_list_rounded,
-                            size: 18,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          typeFilter == null ? title : filterLabel,
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
                             color: typeFilter != null
                                 ? color
-                                : colorScheme.onSurfaceVariant,
+                                : colorScheme.onSurface,
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            typeFilter == null ? 'Filtrer' : filterLabel,
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: typeFilter != null
-                                  ? color
-                                  : colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 22,
+                        color: typeFilter != null
+                            ? color
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
           if (filtered.isEmpty)

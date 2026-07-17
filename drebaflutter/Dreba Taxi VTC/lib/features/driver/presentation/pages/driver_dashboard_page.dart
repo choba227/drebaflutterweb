@@ -5246,8 +5246,8 @@ class _FluxSection extends StatelessWidget {
                           : t.paymentMethod!,
                       style: GoogleFonts.poppins(
                         fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                        color: _paymentMethodColor(t.paymentMethod),
                       ),
                     ),
                   ],
@@ -5325,9 +5325,7 @@ class _FluxSection extends StatelessWidget {
                 style: GoogleFonts.poppins(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: isDark
-                      ? colorScheme.onSurfaceVariant
-                      : colorScheme.onSurfaceVariant,
+                  color: colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(width: 4),

@@ -1340,6 +1340,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     return ListView(
       padding: ResponsiveHelper.containerPadding(context),
       children: [
+        _buildNetRevenueCard(),
+        const SizedBox(height: 16),
         StreamBuilder<double>(
           key: ValueKey('driver_balance_online_$_driverId'),
           stream: _driverId != null
@@ -1445,10 +1447,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           },
         ),
         const SizedBox(height: 16),
-        // Widget isolé pour le solde - évite les rebuilds de toute la page
+        _buildWithdrawableEarningsHomeCard(),
+        const SizedBox(height: 16),
+        // Alertes solde (sans carte opérationnelle — déplacée vers Courses)
         RepaintBoundary(
           child: StreamBuilder<double>(
-            key: ValueKey('driver_balance_$_driverId'),
+            key: ValueKey('driver_balance_alerts_$_driverId'),
             stream: _driverId != null
                 ? WalletService.watchDriverBalance(_driverId!)
                 : Stream.value(0.0),
@@ -1460,6 +1464,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               final debtBlocked = !isLoading && balance < -_kDebtLimitFCFA;
               final lowCredit =
                   !isLoading && balance < _kMinCreditToOperate && !debtBlocked;
+              if (!debtBlocked && !lowCredit) {
+                return const SizedBox.shrink();
+              }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1490,7 +1497,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         ],
                       ),
                     ),
-                  if (lowCredit) ...[
+                  if (lowCredit)
                     Container(
                       padding: const EdgeInsets.all(12),
                       margin: const EdgeInsets.only(bottom: 12),
@@ -1517,27 +1524,179 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                         ],
                       ),
                     ),
-                  ],
-                  // Solde opérationnel + recharge rapide
-                  Builder(
-                    builder: (context) {
-                      final isNegative = !isLoading && balance < 0;
-                      return _buildOperationalBalanceCard(
-                        balance: balance,
-                        isLoading: isLoading,
-                        isNegative: isNegative,
-                        compact: false,
-                      );
-                    },
-                  ),
                 ],
               );
             },
           ),
         ),
-        const SizedBox(height: 16),
         _buildDemandesAlentourCard(),
       ],
+    );
+  }
+
+  /// Carte gains retirables style Uber — Accueil, sous Disponible.
+  /// Conserve la logique métier de retrait (min. 1 000 FCFA, dialog existant).
+  Widget _buildWithdrawableEarningsHomeCard() {
+    if (_driverId == null) return const SizedBox.shrink();
+    final numberFormat = NumberFormat('#,###', 'fr');
+    return StreamBuilder<DriverWalletFunds>(
+      key: ValueKey('driver_withdrawable_home_$_driverId'),
+      stream: WalletService.watchDriverWalletFunds(_driverId!),
+      builder: (context, snapshot) {
+        final funds =
+            snapshot.data ??
+            const DriverWalletFunds(balance: 0, withdrawableEarnings: 0);
+        final isLoading =
+            snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData;
+        final amount = funds.withdrawableEarnings;
+        final canWithdraw =
+            !isLoading && !_isWithdrawing && amount >= 1000;
+
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: canWithdraw
+                ? () {
+                    HapticFeedbackHelper.selection();
+                    _requestWithdraw(amount);
+                  }
+                : null,
+            borderRadius: BorderRadius.circular(18),
+            child: Ink(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF12171C), Color(0xFF1A2229)],
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.22),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Gains retirables',
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white.withOpacity(0.72),
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            isLoading
+                                ? '—'
+                                : '${numberFormat.format(amount.round())} FCFA',
+                            style: GoogleFonts.poppins(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              height: 1.1,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            canWithdraw
+                                ? 'Paiements digitaux confirmés'
+                                : 'Minimum 1 000 FCFA pour retirer',
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w400,
+                              color: Colors.white.withOpacity(0.55),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    AnimatedOpacity(
+                      duration: const Duration(milliseconds: 200),
+                      opacity: canWithdraw || _isWithdrawing ? 1 : 0.55,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: canWithdraw
+                              ? AppTheme.primaryGreen
+                              : Colors.white.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(28),
+                        ),
+                        child: _isWithdrawing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    canWithdraw ? 'Retirer' : 'Retrait',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    Icons.arrow_forward_rounded,
+                                    size: 16,
+                                    color: Colors.white.withOpacity(0.9),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Solde opérationnel (stream) — utilisé sur l'onglet Courses.
+  Widget _buildOperationalBalanceStreamCard() {
+    return StreamBuilder<double>(
+      key: ValueKey('driver_balance_ops_$_driverId'),
+      stream: _driverId != null
+          ? WalletService.watchDriverBalance(_driverId!)
+          : Stream.value(0.0),
+      builder: (context, snapshot) {
+        final isLoading =
+            snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData;
+        final balance = snapshot.data ?? 0.0;
+        final isNegative = !isLoading && balance < 0;
+        return _buildOperationalBalanceCard(
+          balance: balance,
+          isLoading: isLoading,
+          isNegative: isNegative,
+          compact: false,
+        );
+      },
     );
   }
 
@@ -2057,34 +2216,39 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
   Widget _buildRidesTab() {
     if (!_isOnline || _currentPosition == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.wifi_off_rounded, size: 64, color: AppTheme.grey400),
-              const SizedBox(height: 16),
-              Text(
-                'Indisponible',
-                style: GoogleFonts.poppins(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.onSurface,
+      return ListView(
+        padding: ResponsiveHelper.containerPadding(context),
+        children: [
+          _buildOperationalBalanceStreamCard(),
+          const SizedBox(height: 24),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.wifi_off_rounded, size: 64, color: AppTheme.grey400),
+                const SizedBox(height: 16),
+                Text(
+                  'Indisponible',
+                  style: GoogleFonts.poppins(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Passez en Disponible dans l\'onglet Accueil pour recevoir les demandes de course.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  color: AppTheme.grey600,
+                const SizedBox(height: 8),
+                Text(
+                  'Passez en Disponible dans l\'onglet Accueil pour recevoir les demandes de course.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    color: AppTheme.grey600,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       );
     }
     return StreamBuilder<List<Booking>>(
@@ -2134,6 +2298,12 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           },
           child: CustomScrollView(
             slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: _buildOperationalBalanceStreamCard(),
+                ),
+              ),
               // En-tête avec configuration du rayon
               SliverToBoxAdapter(
                 child: Builder(
@@ -3903,7 +4073,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   ),
                 ),
               ),
-              _buildNetRevenueCard(),
               const SizedBox(height: 24),
               Center(
                 child: Padding(
@@ -3949,8 +4118,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 ),
               ),
             ),
-            _buildNetRevenueCard(),
-            const SizedBox(height: 16),
             _FluxSection(
               title: 'Historique',
               icon: Icons.swap_vert_rounded,

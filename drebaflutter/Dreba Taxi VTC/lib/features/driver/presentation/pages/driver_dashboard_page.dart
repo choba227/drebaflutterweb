@@ -5280,6 +5280,14 @@ class _FluxSection extends StatelessWidget {
     required int count,
     required bool isCollapsed,
   }) {
+    // Noir + 10 % orange (clair) / blanc + 10 % orange (sombre)
+    final dateBase =
+        isDark ? colorScheme.onSurface : AppTheme.primaryBlack;
+    final dateColor = Color.alphaBlend(
+      AppTheme.accentGold.withValues(alpha: 0.10),
+      dateBase,
+    );
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -5296,7 +5304,7 @@ class _FluxSection extends StatelessWidget {
                 width: 3,
                 height: 20,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.85),
+                  color: color.withOpacity(isDark ? 0.95 : 0.85),
                   borderRadius: BorderRadius.circular(1.5),
                 ),
               ),
@@ -5307,12 +5315,7 @@ class _FluxSection extends StatelessWidget {
                   style: GoogleFonts.poppins(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: Color.lerp(
-                          isDark ? Colors.white : AppTheme.primaryBlack,
-                          AppTheme.accentGold,
-                          0.10,
-                        ) ??
-                        (isDark ? Colors.white : AppTheme.primaryBlack),
+                    color: dateColor,
                     letterSpacing: 0.15,
                   ),
                 ),
@@ -5322,7 +5325,9 @@ class _FluxSection extends StatelessWidget {
                 style: GoogleFonts.poppins(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: colorScheme.onSurfaceVariant,
+                  color: isDark
+                      ? colorScheme.onSurfaceVariant
+                      : colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(width: 4),
@@ -5331,7 +5336,9 @@ class _FluxSection extends StatelessWidget {
                     ? Icons.keyboard_arrow_down_rounded
                     : Icons.keyboard_arrow_up_rounded,
                 size: 20,
-                color: colorScheme.onSurfaceVariant.withOpacity(0.75),
+                color: colorScheme.onSurfaceVariant.withOpacity(
+                  isDark ? 0.85 : 0.75,
+                ),
               ),
             ],
           ),

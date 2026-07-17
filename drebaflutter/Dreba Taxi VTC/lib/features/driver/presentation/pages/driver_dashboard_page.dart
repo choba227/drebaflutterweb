@@ -636,10 +636,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ],
         ),
         content: Text(
-          'Pour accepter cette course, ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA seront prélevés depuis vos gains retirables.\n\n'
+          'Pour accepter cette course, ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA seront prélevés depuis votre Argent retirables (Portefeuille).\n\n'
           'Commission totale : ${requiredCommission.toStringAsFixed(0)} FCFA\n'
           'Prélevé sur solde opérationnel : ${deduction.fromBalance.toStringAsFixed(0)} FCFA\n'
-          'Prélevé sur gains retirables : ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA',
+          'Prélevé sur Argent retirables : ${deduction.fromWithdrawable.toStringAsFixed(0)} FCFA',
           style: GoogleFonts.poppins(fontSize: 14.5),
         ),
         actions: [
@@ -1701,6 +1701,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   /// Solde opérationnel (stream) — onglet Courses uniquement (+ texte d'aide).
   Widget _buildOperationalBalanceStreamCard() {
     final numberFormat = NumberFormat('#,###', 'fr');
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return StreamBuilder<double>(
       key: ValueKey('driver_balance_ops_$_driverId'),
       stream: _driverId != null
@@ -1712,6 +1713,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             !snapshot.hasData;
         final balance = snapshot.data ?? 0.0;
         final isNegative = !isLoading && balance < 0;
+        final accent = _rechargeAccentForBalance(
+          balance,
+          isLoading: isLoading,
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1721,43 +1726,56 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               isNegative: isNegative,
               compact: false,
             ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .surfaceContainerHighest
-                    .withOpacity(0.5),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 20,
-                    color: _rechargeAccentForBalance(
-                      balance,
-                      isLoading: isLoading,
-                    ),
+            // Paragraphe collé sous la carte (élevé, lisible en dark)
+            Transform.translate(
+              offset: const Offset(0, -6),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppTheme.darkCard
+                      : Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest
+                            .withOpacity(0.85),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark
+                        ? AppTheme.darkBorder
+                        : accent.withOpacity(0.22),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      isLoading
-                          ? 'Chargement du solde…'
-                          : 'Cet Argent vous permet d\'accepter des courses.\n'
-                              'Pour accepter une course : ${numberFormat.format(balance.round())} FCFA sur le solde opérationnel. '
-                              'L\'Argent retirables (Portefeuille) est exclu de ce calcul.',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        height: 1.35,
-                        color: AppTheme.grey700,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(isDark ? 0.35 : 0.06),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline, size: 20, color: accent),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        isLoading
+                            ? 'Chargement du solde…'
+                            : 'Cet Argent vous permet d\'accepter des courses.\n'
+                                'Pour accepter une course : ${numberFormat.format(balance.round())} FCFA sur le solde opérationnel. '
+                                'L\'Argent retirables (Portefeuille) est exclu de ce calcul.',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          height: 1.35,
+                          color: isDark
+                              ? Colors.white.withOpacity(0.82)
+                              : AppTheme.grey700,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -2866,16 +2884,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     // Calculer les statistiques
     final completed = bookings.where((b) => b.status == 'completed').toList();
     final cancelled = bookings.where((b) => b.status == 'cancelled').toList();
-    final totalEarnings = DriverBookingEarningsHelper.sumNetEarningsForPeriod(
-      bookings,
-      _earningsPeriod,
-    );
-    final periodLabel = DriverBookingEarningsHelper.periodLabel(
-      _earningsPeriod,
-    );
-    final avgEarnings = completed.isNotEmpty
-        ? totalEarnings / completed.length
-        : 0.0;
 
     // Grouper par date
     final Map<String, List<Booking>> groupedByDate = {};
@@ -2968,75 +2976,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 12),
-                    // Revenus
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            AppTheme.accentGold,
-                            AppTheme.accentGold.withOpacity(0.8),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppTheme.accentGold.withOpacity(0.25),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Revenu net · $periodLabel',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 12,
-                                    color: Colors.white.withOpacity(0.9),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${totalEarnings.toStringAsFixed(0)} FCFA',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                if (completed.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Moyenne nette : ${avgEarnings.toStringAsFixed(0)} FCFA',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 11,
-                                      color: Colors.white.withOpacity(0.8),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.account_balance_wallet,
-                            size: 32,
-                            color: Colors.white.withOpacity(0.9),
-                          ),
-                        ],
-                      ),
                     ),
                   ],
                 ),
@@ -3670,7 +3609,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final surfaceBottom = isNegative
         ? null
         : (isDark
-              ? AppTheme.darkSurfaceContainer.withValues(alpha: 0.92)
+              ? AppTheme.darkCard
               : const Color(0xFFFFFBF5));
     final rechargeColor = _rechargeAccentForBalance(
       balance,
@@ -3682,6 +3621,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         !isLoading &&
         !needsRecharge &&
         balance < _kMinCreditToOperate * 2;
+    final titleColor = isNegative
+        ? AppTheme.errorRed
+        : (isDark ? Colors.white : AppTheme.primaryBlack);
+    final amountColor = isNegative
+        ? AppTheme.errorRed
+        : (isDark ? Colors.white : AppTheme.primaryBlack);
+    final subtitleColor = needsRecharge
+        ? AppTheme.errorRed
+        : lowBalance
+        ? AppTheme.primaryOrange
+        : (isDark ? Colors.white.withOpacity(0.65) : AppTheme.grey700);
+    final iconColor = isNegative
+        ? AppTheme.errorRed
+        : (isDark ? AppTheme.accentGold : AppTheme.primaryBlack);
 
     final card = Container(
       decoration: BoxDecoration(
@@ -3689,8 +3642,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         gradient: isNegative
             ? LinearGradient(
                 colors: [
-                  AppTheme.errorRed.withValues(alpha: 0.18),
-                  AppTheme.errorRed.withValues(alpha: 0.06),
+                  AppTheme.errorRed.withValues(alpha: isDark ? 0.28 : 0.18),
+                  AppTheme.errorRed.withValues(alpha: isDark ? 0.12 : 0.06),
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -3703,7 +3656,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         border: Border.all(
           color: isNegative
               ? AppTheme.errorRed.withValues(alpha: 0.4)
-              : accentStart.withValues(alpha: isDark ? 0.28 : 0.22),
+              : accentStart.withValues(alpha: isDark ? 0.35 : 0.22),
           width: 1.5,
         ),
         boxShadow: [
@@ -3781,9 +3734,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               child: Icon(
                                 Icons.account_balance_wallet_rounded,
                                 size: 16,
-                                color: isNegative
-                                    ? AppTheme.errorRed
-                                    : AppTheme.primaryBlack,
+                                color: iconColor,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -3792,9 +3743,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               style: GoogleFonts.poppins(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: isNegative
-                                    ? AppTheme.errorRed
-                                    : AppTheme.primaryBlack,
+                                color: titleColor,
                               ),
                             ),
                           ],
@@ -3824,9 +3773,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                                 style: GoogleFonts.poppins(
                                   fontSize: compact ? 22 : 28,
                                   fontWeight: FontWeight.w800,
-                                  color: isNegative
-                                      ? AppTheme.errorRed
-                                      : AppTheme.primaryBlack,
+                                  color: amountColor,
                                   letterSpacing: -0.5,
                                 ),
                               )
@@ -3848,11 +3795,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           style: GoogleFonts.poppins(
                             fontSize: 11,
                             height: 1.3,
-                            color: needsRecharge
-                                ? AppTheme.errorRed
-                                : lowBalance
-                                ? AppTheme.primaryOrange
-                                : AppTheme.grey700,
+                            color: subtitleColor,
                           ),
                         ),
                       ],

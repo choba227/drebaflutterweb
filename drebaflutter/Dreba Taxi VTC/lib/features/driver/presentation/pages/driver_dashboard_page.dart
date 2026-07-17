@@ -5292,12 +5292,12 @@ class _FluxSection extends StatelessWidget {
           onToggleDateCollapsed(dateKey);
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
           child: Row(
             children: [
               Container(
                 width: 3,
-                height: 16,
+                height: 20,
                 decoration: BoxDecoration(
                   color: color.withOpacity(0.85),
                   borderRadius: BorderRadius.circular(1.5),
@@ -5308,18 +5308,18 @@ class _FluxSection extends StatelessWidget {
                 child: Text(
                   dateLabel,
                   style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface.withOpacity(0.85),
-                    letterSpacing: 0.2,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: colorScheme.onSurface.withOpacity(0.9),
+                    letterSpacing: 0.15,
                   ),
                 ),
               ),
               Text(
                 '$count',
                 style: GoogleFonts.poppins(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
@@ -5328,7 +5328,7 @@ class _FluxSection extends StatelessWidget {
                 isCollapsed
                     ? Icons.keyboard_arrow_down_rounded
                     : Icons.keyboard_arrow_up_rounded,
-                size: 18,
+                size: 20,
                 color: colorScheme.onSurfaceVariant.withOpacity(0.75),
               ),
             ],
@@ -5430,61 +5430,53 @@ class _FluxSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Icon(icon, size: 18, color: color),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: GoogleFonts.poppins(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
-                    ),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  HapticFeedbackHelper.selection();
+                  _showFilterSheet(context);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 6,
                   ),
-                ),
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () {
-                      HapticFeedbackHelper.selection();
-                      _showFilterSheet(context);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.filter_list_rounded,
+                        size: 20,
+                        color: typeFilter != null
+                            ? color
+                            : colorScheme.onSurface,
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.filter_list_rounded,
-                            size: 18,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          typeFilter == null ? title : filterLabel,
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
                             color: typeFilter != null
                                 ? color
-                                : colorScheme.onSurfaceVariant,
+                                : colorScheme.onSurface,
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            typeFilter == null ? 'Filtrer' : filterLabel,
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: typeFilter != null
-                                  ? color
-                                  : colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 22,
+                        color: typeFilter != null
+                            ? color
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
           if (filtered.isEmpty)

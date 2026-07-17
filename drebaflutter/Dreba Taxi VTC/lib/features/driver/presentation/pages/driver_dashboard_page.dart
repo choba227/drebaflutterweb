@@ -5305,9 +5305,14 @@ class _FluxSection extends StatelessWidget {
                 child: Text(
                   dateLabel,
                   style: GoogleFonts.poppins(
-                    fontSize: 20,
+                    fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: colorScheme.onSurface.withOpacity(0.9),
+                    color: Color.lerp(
+                          isDark ? Colors.white : AppTheme.primaryBlack,
+                          AppTheme.accentGold,
+                          0.10,
+                        ) ??
+                        (isDark ? Colors.white : AppTheme.primaryBlack),
                     letterSpacing: 0.15,
                   ),
                 ),

@@ -32,9 +32,31 @@
 
   <title>Dréba VTC - Taxi et VTC au Niger</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    /* reCAPTCHA Phone Auth — au-dessus du canvas Flutter, cliquable */
+    #recaptcha-container {
+      position: fixed !important;
+      bottom: 20px !important;
+      left: 50% !important;
+      transform: translateX(-50%) !important;
+      z-index: 2147483647 !important;
+      pointer-events: auto !important;
+      display: none;
+      background: #ffffff;
+      padding: 10px 12px;
+      border-radius: 12px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+      min-height: 78px;
+      min-width: 304px;
+    }
+    #recaptcha-container iframe,
+    #recaptcha-container > div {
+      pointer-events: auto !important;
+    }
+  </style>
 </head>
 <body>
-  <div id="recaptcha-container" style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:99999;"></div>
+  <div id="recaptcha-container" aria-label="Vérification reCAPTCHA"></div>
   <script>
     // Migration : désactive l'ancien service worker et vide les caches Flutter.
     if ('serviceWorker' in navigator) {
@@ -47,6 +69,18 @@
         keys.forEach(function (k) { caches.delete(k); });
       });
     }
+    // Garde le conteneur reCAPTCHA au-dessus après démarrage Flutter.
+    function pinRecaptchaContainer() {
+      var el = document.getElementById('recaptcha-container');
+      if (el && document.body) {
+        document.body.appendChild(el);
+      }
+    }
+    document.addEventListener('DOMContentLoaded', pinRecaptchaContainer);
+    window.addEventListener('load', function () {
+      pinRecaptchaContainer();
+      setTimeout(pinRecaptchaContainer, 1500);
+    });
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

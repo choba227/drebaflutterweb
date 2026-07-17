@@ -17,6 +17,7 @@ import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../../../core/widgets/recaptcha_web_hint.dart';
 import '../../../auth/domain/driver_register_draft.dart';
 import '../widgets/driver_verification_indicator.dart';
 
@@ -1732,7 +1733,14 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 ),
               if (_currentStep > 0) SizedBox(width: horizontalPadding * 0.75),
               Expanded(
-                child: ElevatedButton(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_currentStep >= _totalSteps - 1) ...[
+                      const RecaptchaWebHint(),
+                      const SizedBox(height: 8),
+                    ],
+                    ElevatedButton(
                   onPressed: _isSubmitting
                       ? null
                       : () {
@@ -1781,6 +1789,8 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                    ),
+                  ],
                 ),
               ),
             ],

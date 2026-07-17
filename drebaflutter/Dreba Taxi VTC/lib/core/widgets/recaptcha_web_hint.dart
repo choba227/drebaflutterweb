@@ -27,8 +27,10 @@ class RecaptchaWebHint extends StatelessWidget {
         ),
       ),
       child: Text(
-        'Si une fenêtre de sécurité (reCAPTCHA) s\'affiche en bas de l\'écran, '
-        'validez-la pour recevoir le SMS.',
+        'Sur le web, une case reCAPTCHA « Je ne suis pas un robot » apparaît '
+        'en bas de l\'écran — cochez-la pour recevoir le SMS. '
+        'Si rien n\'apparaît, autorisez les pop-ups / scripts Google et vérifiez '
+        'le domaine dans Firebase (Domaines autorisés).',
         textAlign: TextAlign.center,
         style: GoogleFonts.poppins(
           fontSize: 12.5,

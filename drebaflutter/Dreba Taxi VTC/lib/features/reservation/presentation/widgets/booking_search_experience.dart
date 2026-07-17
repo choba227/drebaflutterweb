@@ -718,7 +718,7 @@ class _BookingDriverFoundOverlayState extends State<BookingDriverFoundOverlay>
       builder: (context, _) {
         final glowT = Curves.easeInOut.transform(_glow.value);
         return Material(
-          color: Colors.black.withValues(alpha: 0.52 * _backdrop.value),
+          color: Colors.black.withValues(alpha: 0.58 * _backdrop.value),
           child: SafeArea(
             child: Center(
               child: Padding(

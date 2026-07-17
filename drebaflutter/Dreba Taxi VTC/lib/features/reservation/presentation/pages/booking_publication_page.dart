@@ -148,7 +148,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             if (!_showFoundOverlay && mounted) {
               setState(() => _showFoundOverlay = true);
             }
-            Future.delayed(const Duration(milliseconds: 1400), () {
+            // Laisse l’overlay success (~900 ms) + une courte pause se jouer.
+            Future.delayed(const Duration(milliseconds: 1650), () {
               if (!mounted) return;
               final route = BookingNavigationHelper.clientRouteForBooking(
                 booking,
@@ -618,7 +619,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     final bookingId = _bookingId;
     if (bookingId == null) return;
     if (mounted) setState(() => _showFoundOverlay = true);
-    Future.delayed(const Duration(milliseconds: 1400), () {
+    // Laisse l’overlay success (~900 ms) + une courte pause se jouer.
+    Future.delayed(const Duration(milliseconds: 1650), () {
       if (!mounted) return;
       context.go('${BookingNavigationHelper.activeRidePrefix}/$bookingId');
     });
@@ -923,9 +925,11 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         driversNotified > 0 || (driversFound > 0 && requestSent);
     final waitingResponse =
         driversContacted && state?.status != BatchMatchingStatus.accepted;
+    // Sous l’overlay, on fige le contenu « recherche » pour éviter
+    // un double succès (hero vert + overlay) et des sauts de titre.
     final searchTitle = bookingSearchTitle(
       isPublishing: _isPublishing,
-      showFound: _showFoundOverlay,
+      showFound: false,
       state: state,
     );
     final searchSubtitle = bookingSearchSubtitle(
@@ -942,6 +946,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       children: [
         Positioned.fill(child: BookingSearchAtmosphere(isDark: isDark)),
         SafeArea(
+          top: false,
           child: Column(
             children: [
               Expanded(
@@ -953,12 +958,15 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
                       SizedBox(height: sp * 0.4),
                       Center(
                         child: BookingSearchHero(
+                          key: const ValueKey('booking_search_hero'),
                           size: 210,
                           active: isSearchingUi,
-                          found: _showFoundOverlay,
+                          found: false,
                         ),
                       )
-                          .animate()
+                          .animate(
+                            key: const ValueKey('booking_search_hero_intro'),
+                          )
                           .fadeIn(
                             duration: 420.ms,
                             curve: BookingSearchMotion.easeOut,

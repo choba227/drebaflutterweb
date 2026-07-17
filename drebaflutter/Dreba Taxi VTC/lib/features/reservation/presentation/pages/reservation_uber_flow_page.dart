@@ -3452,51 +3452,82 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ],
                   SizedBox(height: sp),
                   Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: isDark
                           ? AppTheme.darkSurfaceContainer
                           : AppTheme.grey50,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: borderColor),
                     ),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Icon(Icons.schedule, size: 16, color: mutedColor),
-                        const SizedBox(width: 4),
-                        Text(
-                          _estimatedDuration != null
-                              ? '$_estimatedDuration min'
-                              : '--',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: mutedColor,
-                          ),
+                        Row(
+                          children: [
+                            Icon(Icons.schedule, size: 15, color: mutedColor),
+                            const SizedBox(width: 4),
+                            Text(
+                              _estimatedDuration != null
+                                  ? '$_estimatedDuration min'
+                                  : '--',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: mutedColor,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Icon(Icons.straighten, size: 15, color: mutedColor),
+                            const SizedBox(width: 4),
+                            Text(
+                              _estimatedDistance != null
+                                  ? '${_estimatedDistance!.toStringAsFixed(1)} km'
+                                  : '--',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: mutedColor,
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              _estimatedPrice != null
+                                  ? '${_estimatedPrice!.toStringAsFixed(0)} FCFA'
+                                  : '--',
+                              style: GoogleFonts.poppins(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 12),
-                        Icon(Icons.straighten, size: 16, color: mutedColor),
-                        const SizedBox(width: 4),
-                        Text(
-                          _estimatedDistance != null
-                              ? '${_estimatedDistance!.toStringAsFixed(1)} km'
-                              : '--',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: mutedColor,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          _estimatedPrice != null
-                              ? '${_estimatedPrice!.toStringAsFixed(0)} FCFA'
-                              : '--',
-                          style: GoogleFonts.poppins(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: theme.colorScheme.onSurface,
-                          ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Icon(
+                              _paymentTiming == 'now'
+                                  ? Icons.bolt_rounded
+                                  : Icons.schedule_outlined,
+                              size: 14,
+                              color: AppTheme.primaryOrange,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _paymentTiming == 'now'
+                                  ? 'Payer maintenant'
+                                  : 'À la fin',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -3515,9 +3546,30 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     children: [
                       Expanded(
                         child: _step4DetailCard(
-                          icon: Icons.directions_car,
+                          iconWidget: SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: Transform.scale(
+                              scale: _taxiCategory == 'simple' ? 1.16 : 1.10,
+                              child: DrebaVehicleImage(
+                                serviceType:
+                                    _categoryServiceTypes[_taxiCategory] ??
+                                    _taxiCategory.toUpperCase(),
+                                width: 28,
+                                height: 28,
+                                fallbackIconSize: 22,
+                                fallbackColor: AppTheme.primaryOrange,
+                              ),
+                            ),
+                          ),
                           label: 'Catégorie',
-                          value: _taxiCategory.toUpperCase(),
+                          value: _taxiCategory == 'simple'
+                              ? 'Simple'
+                              : _taxiCategory == 'standard'
+                              ? 'Standard'
+                              : _taxiCategory == 'vip'
+                              ? 'VIP'
+                              : _taxiCategory.toUpperCase(),
                           cardBg: cardBg,
                           borderColor: borderColor,
                         ),
@@ -3525,13 +3577,27 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       const SizedBox(width: 8),
                       Expanded(
                         child: _step4DetailCard(
-                          icon: Icons.payments_outlined,
+                          iconWidget: Icon(
+                            _paymentMethod == 'wallet'
+                                ? Icons.account_balance_wallet
+                                : _paymentMethod == 'cash'
+                                ? Icons.payments
+                                : _paymentMethod == 'nita'
+                                ? Icons.account_balance
+                                : Icons.send_to_mobile,
+                            color: AppTheme.primaryOrange,
+                            size: 20,
+                          ),
                           label: 'Paiement',
                           value: _paymentMethod == 'wallet'
                               ? 'Portefeuille'
                               : _paymentMethod == 'cash'
                               ? 'Espèces'
-                              : _paymentMethod,
+                              : _paymentMethod == 'nita'
+                              ? 'NITA'
+                              : _paymentMethod == 'amana'
+                              ? 'AMANA'
+                              : _paymentMethod.toUpperCase(),
                           cardBg: cardBg,
                           borderColor: borderColor,
                         ),
@@ -3540,7 +3606,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   SizedBox(height: sp),
                   Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: cardBg,
                       borderRadius: BorderRadius.circular(12),
@@ -3549,15 +3618,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     child: Row(
                       children: [
                         Container(
-                          width: 40,
-                          height: 40,
+                          width: 34,
+                          height: 34,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: isDark
                                 ? AppTheme.darkSurfaceContainer
                                 : AppTheme.grey100,
                           ),
-                          child: const Icon(Icons.person_outline),
+                          child: const Icon(Icons.person_outline, size: 18),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -3567,7 +3636,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                               Text(
                                 'Passager',
                                 style: GoogleFonts.poppins(
-                                  fontSize: 13,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -3591,72 +3660,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         TextButton(
                           onPressed: () => setState(() => _step = 2),
                           child: const Text('Modifier'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(height: sp),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: cardBg,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: borderColor),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          _paymentMethod == 'wallet'
-                              ? Icons.account_balance_wallet
-                              : _paymentMethod == 'cash'
-                              ? Icons.payments
-                              : _paymentMethod == 'nita'
-                              ? Icons.account_balance
-                              : Icons.send_to_mobile,
-                          color: AppTheme.primaryOrange,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Paiement',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                '${_paymentMethod.toUpperCase()} • ${_paymentTiming == 'now' ? 'Payer maintenant' : 'À la fin'}',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  color: mutedColor,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              'Estimation',
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                color: mutedColor,
-                              ),
-                            ),
-                            Text(
-                              _estimatedPrice != null
-                                  ? '${_estimatedPrice!.toStringAsFixed(0)} FCFA'
-                                  : '--',
-                              style: GoogleFonts.poppins(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
                         ),
                       ],
                     ),
@@ -3841,27 +3844,28 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Widget _step4DetailCard({
-    required IconData icon,
+    required Widget iconWidget,
     required String label,
     required String value,
     required Color cardBg,
     required Color borderColor,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
       decoration: BoxDecoration(
         color: cardBg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: borderColor),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: AppTheme.primaryOrange, size: 20),
+          SizedBox(height: 28, child: Center(child: iconWidget)),
           const SizedBox(height: 4),
           Text(
             label,
             style: GoogleFonts.poppins(
-              fontSize: 11,
+              fontSize: 10,
               color: AppTheme.grey500,
               fontWeight: FontWeight.w600,
             ),

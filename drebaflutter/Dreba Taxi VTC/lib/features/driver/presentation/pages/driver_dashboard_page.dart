@@ -5305,7 +5305,7 @@ class _FluxSection extends StatelessWidget {
                 child: Text(
                   dateLabel,
                   style: GoogleFonts.poppins(
-                    fontSize: 17,
+                    fontSize: 20,
                     fontWeight: FontWeight.w700,
                     color: colorScheme.onSurface.withOpacity(0.9),
                     letterSpacing: 0.15,

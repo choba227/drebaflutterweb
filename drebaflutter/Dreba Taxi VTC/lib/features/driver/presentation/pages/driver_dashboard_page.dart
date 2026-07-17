@@ -47,6 +47,25 @@ import '../widgets/driver_withdraw_request_dialog.dart';
 import '../widgets/driver_post_approval_onboarding.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
 
+/// Couleur du petit libellé mode de paiement (Activité / Transactions).
+Color driverPaymentMethodColor(String? method) {
+  switch ((method ?? '').trim().toLowerCase()) {
+    case 'cash':
+    case 'especes':
+    case 'espèces':
+      return const Color(0xFF7C3AED); // Violet
+    case 'amana':
+      return const Color(0xFF16A34A); // Vert
+    case 'nita':
+      return const Color(0xFFC2410C); // Orange foncé
+    case 'wallet':
+    case 'portefeuille':
+      return AppTheme.accentGold; // Or
+    default:
+      return AppTheme.grey600;
+  }
+}
+
 class DriverDashboardPage extends StatefulWidget {
   const DriverDashboardPage({
     super.key,
@@ -3316,7 +3335,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       if (booking.paymentMethod != null)
                         _buildInfoChip(
                           '💳 ${_paymentLabel(booking.paymentMethod)}',
-                          AppTheme.grey600,
+                          driverPaymentMethodColor(booking.paymentMethod),
                         ),
                       if (booking.estimatedDistance != null)
                         _buildInfoChip(
@@ -4870,23 +4889,8 @@ class _FluxSection extends StatelessWidget {
   ];
 
   /// Couleurs du petit libellé mode de paiement (Transactions).
-  static Color _paymentMethodColor(String? method) {
-    switch ((method ?? '').trim().toLowerCase()) {
-      case 'cash':
-      case 'especes':
-      case 'espèces':
-        return const Color(0xFF7C3AED); // Violet
-      case 'amana':
-        return const Color(0xFF16A34A); // Vert
-      case 'nita':
-        return const Color(0xFFC2410C); // Orange foncé
-      case 'wallet':
-      case 'portefeuille':
-        return AppTheme.accentGold; // Or
-      default:
-        return AppTheme.grey600;
-    }
-  }
+  static Color _paymentMethodColor(String? method) =>
+      driverPaymentMethodColor(method);
 
   /// Types qui représentent une sortie d'argent : affichés en rouge avec signe moins.
   /// Commission = toujours un prélèvement (sortie). commission_refund = entrée si amount > 0.

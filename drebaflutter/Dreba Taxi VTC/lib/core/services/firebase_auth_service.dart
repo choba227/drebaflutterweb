@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:crypto/crypto.dart';
@@ -8,6 +9,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../models/driver_model.dart';
 import '../models/client_model.dart';
 import '../utils/profile_completion_helper.dart';
+import '../utils/web_recaptcha_dom.dart';
 import 'account_identity_service.dart';
 import 'client_account_guard_service.dart';
 
@@ -313,8 +315,24 @@ class FirebaseAuthService {
   /// Session web (ConfirmationResult) partagée entre instances du service.
   static ConfirmationResult? _webConfirmationResult;
 
+  /// Verifier reCAPTCHA web (widget visible dans `#recaptcha-container`).
+  static RecaptchaVerifier? _webRecaptchaVerifier;
+
+  static const String _webRecaptchaContainerId = 'recaptcha-container';
+
   static void _clearWebPhoneSession() {
     _webConfirmationResult = null;
+    _clearWebRecaptchaVerifier();
+  }
+
+  static void _clearWebRecaptchaVerifier() {
+    try {
+      _webRecaptchaVerifier?.clear();
+    } catch (_) {}
+    _webRecaptchaVerifier = null;
+    if (kIsWeb) {
+      hideWebRecaptchaContainer(_webRecaptchaContainerId);
+    }
   }
 
   /// Envoie un code SMS sur le numéro (E.164). Retourne verificationId ou autoCredential si auto-vérif.
@@ -366,20 +384,54 @@ class FirebaseAuthService {
     return completer.future;
   }
 
-  /// Web : Firebase exige reCAPTCHA via [signInWithPhoneNumber].
+  /// Web : reCAPTCHA **visible** dans `#recaptcha-container` (évite l'échec
+  /// du captcha invisible masqué par le canvas Flutter).
   Future<PhoneOtpResult> _sendPhoneOtpWeb(String e164) async {
     _clearWebPhoneSession();
+    prepareWebRecaptchaContainer(_webRecaptchaContainerId);
 
+    RecaptchaVerifier? verifier;
     try {
-      // reCAPTCHA invisible géré par le SDK (modal si nécessaire).
-      final confirmation = await _auth.signInWithPhoneNumber(e164);
+      verifier = RecaptchaVerifier(
+        auth: FirebaseAuthPlatform.instance,
+        container: _webRecaptchaContainerId,
+        size: RecaptchaVerifierSize.normal,
+        theme: RecaptchaVerifierTheme.light,
+        onError: (FirebaseAuthException e) {
+          debugPrint('reCAPTCHA onError: ${e.code} ${e.message}');
+        },
+        onExpired: () {
+          debugPrint('reCAPTCHA expired — demandez un nouveau code');
+        },
+      );
+      _webRecaptchaVerifier = verifier;
+
+      // Affiche la case « Je ne suis pas un robot » avant l'envoi SMS.
+      await verifier.render();
+      ensureWebRecaptchaContainerOnTop(_webRecaptchaContainerId);
+
+      final confirmation = await _auth.signInWithPhoneNumber(e164, verifier);
       _webConfirmationResult = confirmation;
+      // Masquer le widget après succès (le SMS part).
+      hideWebRecaptchaContainer(_webRecaptchaContainerId);
       return PhoneOtpResult(verificationId: confirmation.verificationId);
     } on FirebaseAuthException catch (e) {
       _clearWebPhoneSession();
-      throw Exception(_userFriendlyAuthErrorMessage(e.message ?? e.code, e.code));
+      throw Exception(
+        _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code),
+      );
     } catch (e) {
       _clearWebPhoneSession();
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('recaptcha') ||
+          msg.contains('captcha') ||
+          msg.contains('callback')) {
+        throw Exception(
+          'Vérification reCAPTCHA impossible. Cochez « Je ne suis pas un robot » '
+          'en bas de l\'écran, vérifiez que le domaine est autorisé dans Firebase '
+          '(Authentication → Domaines autorisés), puis réessayez.',
+        );
+      }
       rethrow;
     }
   }
@@ -446,17 +498,24 @@ class FirebaseAuthService {
 
     if (normalizedCode == 'captcha-check-failed' ||
         normalizedCode == 'auth/invalid-app-credential' ||
-        lower.contains('captcha-check-failed')) {
-      return 'Vérification de sécurité (reCAPTCHA) échouée. Réessayez et cochez « Je ne suis pas un robot ».';
+        normalizedCode == 'invalid-app-credential' ||
+        lower.contains('captcha-check-failed') ||
+        lower.contains('invalid-app-credential')) {
+      return 'Vérification de sécurité (reCAPTCHA) échouée. '
+          'Cochez « Je ne suis pas un robot » en bas de l\'écran, '
+          'vérifiez que ce domaine est dans Firebase → Authentication → Domaines autorisés, '
+          'puis réessayez.';
     }
     if (normalizedCode == 'auth/unauthorized-domain' ||
-        lower.contains('unauthorized domain')) {
+        normalizedCode == 'unauthorized-domain' ||
+        lower.contains('unauthorized domain') ||
+        lower.contains('unauthorized-domain')) {
       return 'Ce site n\'est pas autorisé pour l\'envoi de SMS. '
-          'Ajoutez le domaine dans Firebase Console → Authentication → Domaines autorisés.';
+          'Ajoutez le domaine (ex. dreba.vercel.app) dans Firebase Console → '
+          'Authentication → Settings → Authorized domains.';
     }
     if (lower.contains('app identifier') ||
         lower.contains('play integrity') ||
-        lower.contains('recaptcha') ||
         lower.contains('valid app identifier') ||
         lower.contains('api exception: 10') ||
         lower.contains('developer_error') ||
@@ -465,6 +524,10 @@ class FirebaseAuthService {
       return 'Vérification de sécurité échouée. Assurez-vous que l\'application est correctement configurée '
           '(package com.dreba.taxivtc + empreintes SHA-1/SHA-256 de la clé de signature dans Firebase). '
           'Réessayez ou utilisez une autre méthode de connexion.';
+    }
+    if (lower.contains('recaptcha')) {
+      return 'Vérification reCAPTCHA impossible. Cochez la case en bas de l\'écran '
+          'et vérifiez les domaines autorisés Firebase, puis réessayez.';
     }
     return message;
   }

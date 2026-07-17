@@ -9,6 +9,7 @@ import '../../../../core/utils/auth_error_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
+import '../../../../core/widgets/recaptcha_web_hint.dart';
 
 enum _ResetStep { phone, otp, newPassword }
 
@@ -296,7 +297,9 @@ class _ForgotPinPageState extends State<ForgotPinPage> {
               const SizedBox(height: 28),
               if (_step == _ResetStep.phone) ...[
                 _buildPhoneField(theme, secondary, borderColor, isDark),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
+                const RecaptchaWebHint(),
+                const SizedBox(height: 12),
                 _primaryButton(
                   label: _loading ? 'Envoi...' : 'Continuer',
                   onPressed: _loading ? null : _sendSmsCode,

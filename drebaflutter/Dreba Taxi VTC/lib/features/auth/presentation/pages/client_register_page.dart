@@ -9,6 +9,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
+import '../../../../core/widgets/recaptcha_web_hint.dart';
 import '../../domain/client_register_draft.dart';
 
 class ClientRegisterPage extends StatefulWidget {
@@ -470,6 +471,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                         ),
                       ),
                       SizedBox(height: ResponsiveHelper.verticalPadding(context) * 2),
+                      const RecaptchaWebHint(),
                       ElevatedButton(
                         onPressed: _isLoading ? null : _handleRegister,
                         style: ElevatedButton.styleFrom(

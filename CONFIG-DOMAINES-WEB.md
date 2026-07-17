@@ -52,6 +52,22 @@ Pour les déploiements **preview**, ajoutez le domaine exact affiché par Vercel
 
 ---
 
+## 1bis. Phone Auth web (OTP / reCAPTCHA)
+
+Sans domaine autorisé **ou** avec un reCAPTCHA invisible bloqué par Flutter, l’OTP web échoue (`captcha-check-failed` / `invalid-app-credential`).
+
+### Checklist
+
+1. Firebase Console → **Authentication** → **Settings** → **Authorized domains**  
+   Ajoutez exactement le host utilisé (ex. `dreba.vercel.app`, `localhost`, `taxidrive.org`).
+2. Authentication → **Sign-in method** → **Phone** activé.
+3. L’app affiche un reCAPTCHA **visible** dans `#recaptcha-container` (bas de l’écran) : l’utilisateur doit cocher « Je ne suis pas un robot ».
+4. Si échec persistant : navigation privée, désactiver bloqueurs de pubs / scripts Google (`www.google.com/recaptcha`).
+
+Voir aussi `lib/core/services/firebase_auth_service.dart` (`_sendPhoneOtpWeb`).
+
+---
+
 ## 2. Google Cloud — connexion Google (OAuth Web)
 
 Uniquement si vous utilisez **« Continuer avec Google »** sur le web.

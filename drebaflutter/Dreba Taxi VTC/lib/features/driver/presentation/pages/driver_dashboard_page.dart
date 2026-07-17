@@ -1698,10 +1698,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     return AppTheme.accentGold; // ok
   }
 
-  /// Solde opérationnel (stream) — onglet Courses uniquement (+ texte d'aide).
+  /// Solde opérationnel (stream) — onglet Courses uniquement.
   Widget _buildOperationalBalanceStreamCard() {
-    final numberFormat = NumberFormat('#,###', 'fr');
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return StreamBuilder<double>(
       key: ValueKey('driver_balance_ops_$_driverId'),
       stream: _driverId != null
@@ -1713,72 +1711,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             !snapshot.hasData;
         final balance = snapshot.data ?? 0.0;
         final isNegative = !isLoading && balance < 0;
-        final accent = _rechargeAccentForBalance(
-          balance,
+        return _buildOperationalBalanceCard(
+          balance: balance,
           isLoading: isLoading,
-        );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildOperationalBalanceCard(
-              balance: balance,
-              isLoading: isLoading,
-              isNegative: isNegative,
-              compact: false,
-            ),
-            // Paragraphe collé sous la carte (élevé, lisible en dark)
-            Transform.translate(
-              offset: const Offset(0, -6),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? AppTheme.darkCard
-                      : Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest
-                            .withOpacity(0.85),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isDark
-                        ? AppTheme.darkBorder
-                        : accent.withOpacity(0.22),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(isDark ? 0.35 : 0.06),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.info_outline, size: 20, color: accent),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        isLoading
-                            ? 'Chargement du solde…'
-                            : 'Cet Argent vous permet d\'accepter des courses.\n'
-                                'Pour accepter une course : ${numberFormat.format(balance.round())} FCFA sur le solde opérationnel. '
-                                'L\'Argent retirables (Portefeuille) est exclu de ce calcul.',
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          height: 1.35,
-                          color: isDark
-                              ? Colors.white.withOpacity(0.82)
-                              : AppTheme.grey700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+          isNegative: isNegative,
+          compact: false,
         );
       },
     );

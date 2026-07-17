@@ -643,12 +643,103 @@ async function sendClientBookingNotification(
   }
 }
 
+async function refundDriverCommissionOnClientCancel(db, bookingId, before, after) {
+  const becameCancelled =
+    before.status !== 'cancelled' && after.status === 'cancelled';
+  if (!becameCancelled) return;
+  if (after.cancelledBy !== 'client') return;
+
+  const driverId = typeof after.driverId === 'string' ? after.driverId.trim() : '';
+  if (!driverId) return;
+
+  const commissionDeducted = Number(after.commissionDeducted) || 0;
+  if (commissionDeducted <= 0) return;
+  if (after.commissionRefunded === true) return;
+
+  const bookingRef = db.collection('bookings').doc(bookingId);
+  const creditRef = db.collection('driverCredits').doc(driverId);
+
+  await db.runTransaction(async (tx) => {
+    const bookingSnap = await tx.get(bookingRef);
+    if (!bookingSnap.exists) return;
+    const data = bookingSnap.data() || {};
+    if (data.cancelledBy !== 'client') return;
+    if (data.commissionRefunded === true) return;
+
+    const amount = Number(data.commissionDeducted) || 0;
+    if (amount <= 0) return;
+
+    const chargedFromWithdrawable = Math.min(
+      Math.max(Number(data.commissionChargedFromWithdrawable) || 0, 0),
+      amount,
+    );
+    const balanceToRestore = amount - chargedFromWithdrawable;
+
+    const creditSnap = await tx.get(creditRef);
+    const creditData = creditSnap.data() || {};
+    const balance = Number(creditData.balance) || 0;
+    const withdrawable = Number(creditData.withdrawableEarnings) || 0;
+    const newBalance = balance + balanceToRestore;
+    const newWithdrawable = withdrawable + chargedFromWithdrawable;
+
+    tx.set(
+      creditRef,
+      {
+        driverId,
+        balance: newBalance,
+        withdrawableEarnings: newWithdrawable,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+
+    const txRef = db.collection('transactions').doc();
+    const txPayload = {
+      driverId,
+      bookingId,
+      type: 'commission_refund',
+      amount,
+      status: 'completed',
+      description: 'Remboursement commission après annulation client (serveur)',
+      balanceBefore: balance,
+      balanceAfter: newBalance,
+      withdrawableBefore: withdrawable,
+      withdrawableAfter: newWithdrawable,
+      source: 'cloud_function',
+      timestamp: admin.firestore.FieldValue.serverTimestamp(),
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    };
+    if (chargedFromWithdrawable > 0) {
+      txPayload.withdrawableRestored = chargedFromWithdrawable;
+    }
+    tx.set(txRef, txPayload);
+
+    tx.update(bookingRef, {
+      commissionRefunded: true,
+      commissionRefundedAt: admin.firestore.FieldValue.serverTimestamp(),
+      commissionRefundedAmount: amount,
+      commissionRetainedAmount: 0,
+    });
+  });
+
+  console.log(`Commission refunded on client cancel for booking ${bookingId}`);
+}
+
 exports.notifyClientOnBookingUpdate = functions.firestore
   .document('bookings/{bookingId}')
   .onUpdate(async (change, context) => {
-    const before = change.before.data();
-    const after = change.after.data();
+    const before = change.before.data() || {};
+    const after = change.after.data() || {};
     const bookingId = context.params.bookingId;
+    const db = admin.firestore();
+
+    // Filet de sécurité : remboursement commission (idempotent).
+    // Branché ici car un nouveau trigger Gen1 sur eur3 n'est plus déployable.
+    try {
+      await refundDriverCommissionOnClientCancel(db, bookingId, before, after);
+    } catch (err) {
+      console.error(`refundDriverCommissionOnClientCancel ${bookingId}:`, err);
+    }
 
     let clientPhone = after.clientPhone || after.clientId || '';
     if (!clientPhone) {
@@ -656,7 +747,6 @@ exports.notifyClientOnBookingUpdate = functions.firestore
       return null;
     }
 
-    const db = admin.firestore();
     const driverName = after.driverName || 'Votre chauffeur';
     const pickupAddress = after.pickupAddress || 'Votre course';
 

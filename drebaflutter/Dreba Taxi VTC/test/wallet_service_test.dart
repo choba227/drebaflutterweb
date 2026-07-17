@@ -74,5 +74,43 @@ void main() {
         'driver_uid_1',
       );
     });
+
+    group('planCommissionRefundRestore', () {
+      test('restaure 100% sur le solde quand rien n\'a été pris sur retirable', () {
+        final restore = WalletService.planCommissionRefundRestore(
+          commissionDeducted: 1500,
+          chargedFromWithdrawable: 0,
+        );
+        expect(restore.balanceToRestore, 1500);
+        expect(restore.withdrawableToRestore, 0);
+      });
+
+      test('répartit balance et retirable selon le prélèvement initial', () {
+        final restore = WalletService.planCommissionRefundRestore(
+          commissionDeducted: 1000,
+          chargedFromWithdrawable: 300,
+        );
+        expect(restore.balanceToRestore, 700);
+        expect(restore.withdrawableToRestore, 300);
+      });
+
+      test('borne le retirable au montant de commission', () {
+        final restore = WalletService.planCommissionRefundRestore(
+          commissionDeducted: 500,
+          chargedFromWithdrawable: 900,
+        );
+        expect(restore.balanceToRestore, 0);
+        expect(restore.withdrawableToRestore, 500);
+      });
+
+      test('ne restaure rien si commission nulle', () {
+        final restore = WalletService.planCommissionRefundRestore(
+          commissionDeducted: 0,
+          chargedFromWithdrawable: 100,
+        );
+        expect(restore.balanceToRestore, 0);
+        expect(restore.withdrawableToRestore, 0);
+      });
+    });
   });
 }

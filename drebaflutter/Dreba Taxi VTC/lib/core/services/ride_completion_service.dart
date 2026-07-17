@@ -8,6 +8,7 @@ import '../utils/locked_price_helper.dart';
 import 'pricing_service.dart';
 import 'wallet_service.dart';
 import 'firestore_service.dart';
+import 'payment_confirmation_service.dart';
 
 /// Service de finalisation des courses : facture, paiement, crédit chauffeur, commission admin.
 /// Commission prélevée AVANT versement chauffeur (tous modes : wallet, nita, amana, cash).
@@ -281,7 +282,7 @@ class RideCompletionService {
           }
         }
         // Pour NITA/AMANA : pas de débit wallet (paiement externe)
-        // Le statut reste 'pending' jusqu'à confirmation manuelle par le chauffeur
+        // Confirmation automatique juste après clôture (voir ci-dessous)
 
         // 2. CHAUFFEUR
         if (paymentMethodNorm == 'cash') {
@@ -304,7 +305,7 @@ class RideCompletionService {
             paymentMethod: paymentMethodNorm,
           );
         }
-        // Cash / NITA / AMANA : régularisation et ledger après confirmation chauffeur.
+        // Cash / NITA / AMANA : régularisation ledger via confirmation auto.
 
         // 3. ADMIN : commission
         await _recordAdminCommission(
@@ -332,6 +333,31 @@ class RideCompletionService {
       final paymentStatus = paymentStatusForMethod(paymentMethodNorm);
       await _updateInvoicePaymentStatus(bookingId, paymentStatus,
           invoiceId: invoiceRef.id);
+
+      // Terminer (chauffeur) = preuve de paiement : confirmation auto espèces / NITA / AMANA.
+      // Si le client clôture, le paiement reste pending jusqu'à confirmation chauffeur / litige.
+      if (driverId != null &&
+          completedBy == 'driver' &&
+          requiresDriverPaymentConfirmation(paymentMethodNorm)) {
+        try {
+          final confirmed =
+              await PaymentConfirmationService().confirmExternalPayment(
+            bookingId: bookingId,
+            driverId: driverId,
+            paymentMethod: paymentMethodNorm,
+            confirmationMethod: 'driver_complete_ride',
+            skipMinDelay: true,
+          );
+          if (!confirmed) {
+            debugPrint(
+              'RideCompletionService: auto-confirm échouée pour $bookingId '
+              '($paymentMethodNorm) — facture reste pending',
+            );
+          }
+        } catch (e) {
+          debugPrint('RideCompletionService auto-confirm: $e');
+        }
+      }
 
       // Récompense parrainage (première course complétée du filleul)
       await FirestoreService().triggerReferralRewardForCompletedBooking(bookingId);
@@ -399,12 +425,13 @@ class RideCompletionService {
     return null;
   }
 
-  /// Statut facture après finalisation course (wallet = payé, reste = en attente).
+  /// Statut facture juste après clôture (wallet = payé ; cash/NITA/AMANA =
+  /// pending puis confirmation auto via [PaymentConfirmationService]).
   static String paymentStatusForMethod(String paymentMethodNorm) {
     return paymentMethodNorm == 'wallet' ? 'paid' : 'pending';
   }
 
-  /// Paiement nécessitant confirmation chauffeur avant encaissement comptable.
+  /// Modes confirmés automatiquement à la fin de course (puis litige possible).
   static bool requiresDriverPaymentConfirmation(String paymentMethodNorm) {
     final m = paymentMethodNorm.toLowerCase();
     return m == 'cash' || m == 'nita' || m == 'amana';

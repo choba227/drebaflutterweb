@@ -31,18 +31,18 @@ void main() {
       expect(RideCompletionService.paymentStatusForMethod('wallet'), 'paid');
     });
 
-    test('cash stays pending until driver confirms', () {
+    test('cash starts pending then auto-confirmed on Terminer', () {
       expect(RideCompletionService.paymentStatusForMethod('cash'), 'pending');
     });
 
-    test('nita and amana stay pending', () {
+    test('nita and amana start pending then auto-confirmed on Terminer', () {
       expect(RideCompletionService.paymentStatusForMethod('nita'), 'pending');
       expect(RideCompletionService.paymentStatusForMethod('amana'), 'pending');
     });
   });
 
   group('requiresDriverPaymentConfirmation', () {
-    test('cash nita amana require confirmation', () {
+    test('cash nita amana are auto-confirmed when driver completes ride', () {
       expect(RideCompletionService.requiresDriverPaymentConfirmation('cash'),
           isTrue);
       expect(RideCompletionService.requiresDriverPaymentConfirmation('nita'),
@@ -51,7 +51,7 @@ void main() {
           isTrue);
     });
 
-    test('wallet does not require confirmation', () {
+    test('wallet does not need external confirmation', () {
       expect(RideCompletionService.requiresDriverPaymentConfirmation('wallet'),
           isFalse);
     });

@@ -3962,7 +3962,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             ),
             _FluxSection(
               title: 'Historique',
-              icon: Icons.swap_vert_rounded,
               color: AppTheme.accentGold,
               transactions: movements,
               numberFormat: _numberFormatFlux,
@@ -4833,7 +4832,6 @@ class _KeepAliveTabState extends State<_KeepAliveTab>
 class _FluxSection extends StatelessWidget {
   const _FluxSection({
     required this.title,
-    required this.icon,
     required this.color,
     required this.transactions,
     required this.numberFormat,
@@ -4848,7 +4846,6 @@ class _FluxSection extends StatelessWidget {
   });
 
   final String title;
-  final IconData icon;
   final Color color;
   final List<tx_model.Transaction> transactions;
   final NumberFormat numberFormat;

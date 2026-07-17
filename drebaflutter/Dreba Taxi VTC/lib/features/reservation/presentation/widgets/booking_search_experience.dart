@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/services/batch_matching_service.dart';
@@ -610,41 +609,273 @@ class _ProgressDot extends StatelessWidget {
   }
 }
 
-/// Overlay plein écran « chauffeur trouvé ».
-class BookingDriverFoundOverlay extends StatelessWidget {
+/// Overlay plein écran « chauffeur trouvé » — success motion fluide.
+///
+/// Séquence intentionnelle (≈1.2s) :
+/// 1. fond qui s’assombrit
+/// 2. ondes + noyau check
+/// 3. titre qui monte en douceur
+class BookingDriverFoundOverlay extends StatefulWidget {
   const BookingDriverFoundOverlay({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black.withValues(alpha: 0.45),
-      child: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Text(
-              'Chauffeur trouvé !',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.poppins(
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-                letterSpacing: -0.5,
-              ),
-            )
-                .animate()
-                .fadeIn(duration: 280.ms, curve: BookingSearchMotion.easeOut)
-                .scale(
-                  begin: const Offset(0.94, 0.94),
-                  end: const Offset(1, 1),
-                  duration: 480.ms,
-                  curve: BookingSearchMotion.easeOut,
-                ),
-          ),
-        ),
+  State<BookingDriverFoundOverlay> createState() =>
+      _BookingDriverFoundOverlayState();
+}
+
+class _BookingDriverFoundOverlayState extends State<BookingDriverFoundOverlay>
+    with TickerProviderStateMixin {
+  late final AnimationController _intro;
+  late final AnimationController _ripple;
+  late final AnimationController _glow;
+
+  late final Animation<double> _backdrop;
+  late final Animation<double> _coreScale;
+  late final Animation<double> _coreOpacity;
+  late final Animation<double> _checkScale;
+  late final Animation<double> _titleOpacity;
+  late final Animation<Offset> _titleSlide;
+
+  @override
+  void initState() {
+    super.initState();
+    _intro = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _ripple = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+    _glow = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    );
+
+    _backdrop = CurvedAnimation(
+      parent: _intro,
+      curve: const Interval(0.0, 0.35, curve: Curves.easeOut),
+    );
+    _coreScale = Tween<double>(begin: 0.72, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _intro,
+        curve: const Interval(0.12, 0.62, curve: BookingSearchMotion.easeOut),
       ),
     );
+    _coreOpacity = CurvedAnimation(
+      parent: _intro,
+      curve: const Interval(0.10, 0.45, curve: Curves.easeOut),
+    );
+    _checkScale = Tween<double>(begin: 0.4, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _intro,
+        curve: const Interval(0.28, 0.72, curve: BookingSearchMotion.easeOut),
+      ),
+    );
+    _titleOpacity = CurvedAnimation(
+      parent: _intro,
+      curve: const Interval(0.42, 0.85, curve: Curves.easeOut),
+    );
+    _titleSlide = Tween<Offset>(
+      begin: const Offset(0, 0.18),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: _intro,
+        curve: const Interval(0.42, 0.92, curve: BookingSearchMotion.easeOut),
+      ),
+    );
+
+    final reduce =
+        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures
+            .disableAnimations;
+    if (reduce) {
+      _intro.value = 1;
+      _ripple.value = 0.55;
+      _glow.value = 0.5;
+    } else {
+      _intro.forward();
+      _ripple.repeat();
+      _glow.repeat(reverse: true);
+    }
   }
+
+  @override
+  void dispose() {
+    _intro.dispose();
+    _ripple.dispose();
+    _glow.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const success = Color(0xFF22C55E);
+    const successDeep = Color(0xFF16A34A);
+
+    return AnimatedBuilder(
+      animation: Listenable.merge([_intro, _ripple, _glow]),
+      builder: (context, _) {
+        final glowT = Curves.easeInOut.transform(_glow.value);
+        return Material(
+          color: Colors.black.withValues(alpha: 0.52 * _backdrop.value),
+          child: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 168,
+                      height: 168,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CustomPaint(
+                            size: const Size.square(168),
+                            painter: _FoundSuccessAuraPainter(
+                              progress: _ripple.value,
+                              intro: _intro.value,
+                              color: success,
+                            ),
+                          ),
+                          Opacity(
+                            opacity: _coreOpacity.value,
+                            child: Transform.scale(
+                              scale: _coreScale.value *
+                                  (0.985 + glowT * 0.03),
+                              child: Container(
+                                width: 78,
+                                height: 78,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [success, successDeep],
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: success.withValues(
+                                        alpha: 0.28 + glowT * 0.18,
+                                      ),
+                                      blurRadius: 28 + glowT * 10,
+                                      spreadRadius: 2,
+                                      offset: const Offset(0, 8),
+                                    ),
+                                  ],
+                                ),
+                                child: Transform.scale(
+                                  scale: _checkScale.value,
+                                  child: const Icon(
+                                    Icons.check_rounded,
+                                    color: Colors.white,
+                                    size: 40,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    FadeTransition(
+                      opacity: _titleOpacity,
+                      child: SlideTransition(
+                        position: _titleSlide,
+                        child: Column(
+                          children: [
+                            Text(
+                              'Chauffeur trouvé !',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.poppins(
+                                fontSize: 28,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                letterSpacing: -0.5,
+                                height: 1.15,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Connexion avec votre course…',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.white.withValues(alpha: 0.78),
+                                height: 1.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FoundSuccessAuraPainter extends CustomPainter {
+  _FoundSuccessAuraPainter({
+    required this.progress,
+    required this.intro,
+    required this.color,
+  });
+
+  final double progress;
+  final double intro;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final maxR = size.width / 2;
+    final appear = BookingSearchMotion.easeOut.transform(
+      (intro / 0.55).clamp(0.0, 1.0),
+    );
+
+    final ambient = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          color.withValues(alpha: 0.22 * appear),
+          color.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromCircle(center: center, radius: maxR));
+    canvas.drawCircle(center, maxR, ambient);
+
+    for (var i = 0; i < 3; i++) {
+      final t = (progress + i / 3) % 1.0;
+      final eased = BookingSearchMotion.easeOut.transform(t);
+      final radius = maxR * (0.30 + eased * 0.68);
+      final opacity = (1.0 - eased) * 0.48 * appear;
+      final paint = Paint()
+        ..color = color.withValues(alpha: opacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8 + (1.0 - eased);
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    final ring = Paint()
+      ..color = color.withValues(alpha: 0.35 * appear)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2;
+    canvas.drawCircle(center, maxR * 0.42, ring);
+  }
+
+  @override
+  bool shouldRepaint(_FoundSuccessAuraPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.intro != intro ||
+      oldDelegate.color != color;
 }
 
 /// Overlay minimal pendant l'envoi initial (intégré au flux modal).

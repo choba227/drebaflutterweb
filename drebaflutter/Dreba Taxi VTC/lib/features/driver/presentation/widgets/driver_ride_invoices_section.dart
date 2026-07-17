@@ -8,6 +8,7 @@ import '../../../../core/services/payment_confirmation_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/widgets/driver_ride_amount_display.dart';
+import 'driver_ride_dispute_sheet.dart';
 
 /// Encaissements par course (factures) — section Finances > Transactions.
 class DriverRideInvoicesSection extends StatelessWidget {
@@ -111,11 +112,20 @@ class DriverRideInvoicesSection extends StatelessWidget {
             ),
             if (pendingExternalInvoices.isNotEmpty) ...[
               Text(
-                'Paiements externes en attente de confirmation',
+                'Paiements non finalisés (rare)',
                 style: GoogleFonts.poppins(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: AppTheme.accentGold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Normalement confirmés automatiquement à « Terminer ». '
+                'Utilisez Confirmer ou Signaler un problème si besoin.',
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  color: secondaryColor,
                 ),
               ),
               const SizedBox(height: 8),
@@ -185,6 +195,8 @@ class _PendingExternalInvoiceTileState
       bookingId: widget.invoice.bookingId,
       driverId: widget.driverId,
       paymentMethod: method,
+      confirmationMethod: 'driver_manual',
+      skipMinDelay: true,
     );
     if (!mounted) return;
     setState(() => _isSubmitting = false);
@@ -193,12 +205,20 @@ class _PendingExternalInvoiceTileState
         content: Text(
           confirmed
               ? 'Paiement ${_paymentLabel(method)} confirmé avec succès.'
-              : 'Confirmation impossible. Vérifiez que le paiement est bien en attente, puis réessayez.',
+              : 'Confirmation impossible (déjà traité, litige en cours, ou contrôle sécurité). Signalez un problème si besoin.',
         ),
         backgroundColor: confirmed
             ? AppTheme.successGreen
             : AppTheme.primaryOrange,
       ),
+    );
+  }
+
+  Future<void> _openDispute() async {
+    await showDriverRideDisputeSheet(
+      context: context,
+      bookingId: widget.invoice.bookingId,
+      driverId: widget.driverId,
     );
   }
 
@@ -267,6 +287,20 @@ class _PendingExternalInvoiceTileState
                 ),
               ),
             ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _isSubmitting ? null : _openDispute,
+              child: Text(
+                'Signaler un problème',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.primaryOrange,
+                ),
+              ),
+            ),
           ),
         ],
       ),

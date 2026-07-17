@@ -30,6 +30,7 @@ import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/driver/client_reliability_badge.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
+import '../widgets/driver_ride_dispute_sheet.dart';
 
 /// Seuils de distance pour les boutons (en mètres).
 const double _kNearPickupMeters =
@@ -737,7 +738,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     if (result.success) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Course terminée'),
+          content: Text(
+            'Course terminée — paiement enregistré',
+          ),
           backgroundColor: AppTheme.accentGold,
         ),
       );
@@ -1392,42 +1395,80 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                         ),
                       ),
                   ],
-                  if (showTerminer)
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _isUpdating ? null : _onCompleteRide,
-                        icon: _isUpdating
-                            ? const SizedBox(
-                                width: iconSz,
-                                height: iconSz,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(
-                                Icons.check_circle_outline,
-                                size: iconSz + 2,
-                              ),
-                        label: Text(
-                          _isUpdating ? 'Finalisation...' : 'Terminer la course',
-                          style: GoogleFonts.poppins(
-                            fontSize: bodySz,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.accentGold,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          minimumSize: const Size(0, btnH),
-                          visualDensity: VisualDensity.compact,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                    ),
                 ],
               ),
+              if (showTerminer) ...[
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  onPressed: _isUpdating
+                      ? null
+                      : () async {
+                          HapticFeedbackHelper.selection();
+                          final driverId =
+                              _booking?.driverId ??
+                              await SessionService.getDriverId();
+                          if (!mounted ||
+                              driverId == null ||
+                              driverId.isEmpty) {
+                            return;
+                          }
+                          await showDriverRideDisputeSheet(
+                            context: context,
+                            bookingId: widget.bookingId,
+                            driverId: driverId,
+                          );
+                        },
+                  icon: const Icon(
+                    Icons.flag_outlined,
+                    size: 16,
+                    color: AppTheme.primaryOrange,
+                  ),
+                  label: Text(
+                    'Signaler un problème',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.primaryOrange,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _isUpdating ? null : _onCompleteRide,
+                    icon: _isUpdating
+                        ? const SizedBox(
+                            width: iconSz,
+                            height: iconSz,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.check_circle_outline,
+                            size: iconSz + 2,
+                          ),
+                    label: Text(
+                      _isUpdating
+                          ? 'Finalisation...'
+                          : 'Terminer la course',
+                      style: GoogleFonts.poppins(
+                        fontSize: bodySz,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.accentGold,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      minimumSize: const Size(0, btnH),
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

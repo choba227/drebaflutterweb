@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dréba Admin — Litiges courses</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --card: #1a2229;
+      --border: #2a3440;
+      --text: #f4f6f8;
+      --muted: #9aa5b1;
+      --green: #1f9d55;
+      --gold: #c9a227;
+      --orange: #e67e22;
+      --red: #c0392b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: radial-gradient(1200px 600px at 10% -10%, #1c2a22, transparent),
+                  radial-gradient(900px 500px at 100% 0%, #2a2414, transparent),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    h1 { margin: 0; font-size: 1.35rem; font-weight: 700; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    main { padding: 20px 24px 48px; max-width: 1100px; margin: 0 auto; }
+    .toolbar {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;
+    }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .chip.active { border-color: var(--gold); color: var(--gold); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .meta { color: var(--muted); font-size: 0.82rem; line-height: 1.5; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .badge.pending { background: #3a2e12; color: var(--gold); }
+    .badge.high { background: #3a1512; color: #ff7b72; }
+    .badge.resolved { background: #123a22; color: #3dd68c; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    button.btn {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .btn-green { background: var(--green); color: white; }
+    .btn-orange { background: var(--orange); color: white; }
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    textarea, input[type="text"] {
+      width: 100%;
+      margin-top: 10px;
+      background: #12181e;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px;
+      font-family: inherit;
+    }
+    #toast-root {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: min(380px, calc(100vw - 32px));
+    }
+    .toast {
+      background: #152018;
+      border: 1px solid #2f5d3f;
+      color: var(--text);
+      padding: 12px 14px;
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.35);
+      animation: slideIn .25s ease;
+    }
+    .toast.high { border-color: #7a2e28; background: #241414; }
+    .toast strong { display: block; margin-bottom: 4px; }
+    .toast small { color: var(--muted); }
+    @keyframes slideIn {
+      from { transform: translateX(20px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+    #auth-box { max-width: 420px; margin: 60px auto; }
+  </style>
+</head>
+<body>
+  <div id="toast-root"></div>
+
+  <div id="auth-box" class="card" style="display:none">
+    <h1>Connexion admin</h1>
+    <p class="sub">Connectez-vous avec un compte Firebase autorisé.</p>
+    <input id="email" type="text" placeholder="Email admin" />
+    <input id="password" type="password" placeholder="Mot de passe" style="margin-top:8px" />
+    <div class="actions">
+      <button class="btn btn-green" id="login-btn">Se connecter</button>
+    </div>
+    <p id="auth-error" class="meta" style="color:#ff7b72"></p>
+  </div>
+
+  <div id="app" style="display:none">
+    <header>
+      <div>
+        <h1>Litiges & réclamations</h1>
+        <div class="sub">Gestion complète des signalements chauffeur / client — Dréba VTC</div>
+      </div>
+      <button class="btn btn-ghost" id="logout-btn">Déconnexion</button>
+    </header>
+    <main>
+      <div class="toolbar">
+        <button class="chip active" data-filter="pending">En attente</button>
+        <button class="chip" data-filter="resolved">Résolus</button>
+        <button class="chip" data-filter="all">Tous</button>
+      </div>
+      <div id="list"></div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getFirestore, collection, query, orderBy, limit, onSnapshot,
+      doc, getDoc, updateDoc, addDoc, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    // Config client Firebase (projet testvtc-3ba2b — clés web publiques)
+    const firebaseConfig = {
+      apiKey: "AIzaSyD0FvBUixogC6vcvobigUBmd2JS5fuQECw",
+      authDomain: "testvtc-3ba2b.firebaseapp.com",
+      projectId: "testvtc-3ba2b",
+      storageBucket: "testvtc-3ba2b.firebasestorage.app",
+      messagingSenderId: "586452104652",
+      appId: "1:586452104652:web:acb46256f960a898915969",
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    let filter = "pending";
+    let unsubDisputes = null;
+    let unsubToasts = null;
+    const notes = new Map();
+
+    function toast(title, message, high = false) {
+      const root = document.getElementById("toast-root");
+      const el = document.createElement("div");
+      el.className = "toast" + (high ? " high" : "");
+      el.innerHTML = `<strong>${escapeHtml(title)}</strong><div>${escapeHtml(message || "")}</div><small>À l'instant</small>`;
+      root.prepend(el);
+      setTimeout(() => el.remove(), 7000);
+    }
+
+    function escapeHtml(s) {
+      return String(s || "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function fmtDate(ts) {
+      try {
+        const d = ts?.toDate ? ts.toDate() : null;
+        if (!d) return "—";
+        return d.toLocaleString("fr-FR");
+      } catch { return "—"; }
+    }
+
+    function render(docs) {
+      const list = document.getElementById("list");
+      if (!docs.length) {
+        list.innerHTML = `<div class="empty">Aucun litige pour ce filtre.</div>`;
+        return;
+      }
+      list.innerHTML = docs.map((d) => {
+        const x = d.data();
+        const id = d.id;
+        const status = x.status || "pending";
+        const high = (x.priority || "") === "high";
+        const note = notes.get(id) || "";
+        return `
+          <article class="card" data-id="${id}">
+            <div class="row">
+              <div>
+                <div style="font-weight:700;margin-bottom:4px">${escapeHtml(x.typeLabel || x.reason || x.type || "Litige")}</div>
+                <div class="meta">
+                  Booking: <code>${escapeHtml(x.bookingId || "")}</code><br/>
+                  Chauffeur: ${escapeHtml(x.driverId || "—")} · Client: ${escapeHtml(x.clientId || "—")}<br/>
+                  Montant: ${(Number(x.amount)||0).toLocaleString("fr-FR")} FCFA · Mode: ${escapeHtml(x.paymentMethod || "—")}<br/>
+                  Source: ${escapeHtml(x.reportedBy || "client")} · ${fmtDate(x.createdAt)}
+                </div>
+              </div>
+              <div>
+                <span class="badge ${status === "resolved" ? "resolved" : "pending"}">${escapeHtml(status)}</span>
+                ${high ? '<span class="badge high" style="margin-left:6px">Priorité haute</span>' : ""}
+              </div>
+            </div>
+            ${x.details ? `<p class="meta" style="margin-top:10px">${escapeHtml(x.details)}</p>` : ""}
+            ${status !== "resolved" ? `
+              <textarea placeholder="Notes admin" data-note="${id}">${escapeHtml(note)}</textarea>
+              <div class="actions">
+                <button class="btn btn-green" data-act="driver_wins" data-id="${id}">Favoriser chauffeur</button>
+                <button class="btn btn-orange" data-act="client_wins" data-id="${id}">Favoriser client</button>
+                <button class="btn btn-ghost" data-act="closed" data-id="${id}">Clôturer</button>
+              </div>
+            ` : `<p class="meta" style="margin-top:10px">Résolution: ${escapeHtml(x.resolution || "—")} — ${escapeHtml(x.adminNotes || "")}</p>`}
+          </article>
+        `;
+      }).join("");
+    }
+
+    function listenDisputes() {
+      if (unsubDisputes) unsubDisputes();
+      const q = query(
+        collection(db, "paymentDisputes"),
+        orderBy("createdAt", "desc"),
+        limit(80)
+      );
+      unsubDisputes = onSnapshot(q, (snap) => {
+        let docs = snap.docs;
+        if (filter === "pending") {
+          docs = docs.filter((d) => {
+            const s = d.data().status || "pending";
+            return s === "pending" || s === "pending_review" || s === "open";
+          });
+        } else if (filter === "resolved") {
+          docs = docs.filter((d) => (d.data().status || "") === "resolved" || d.data().status === "closed");
+        }
+        render(docs);
+      }, (err) => {
+        document.getElementById("list").innerHTML =
+          `<div class="empty">Erreur Firestore: ${escapeHtml(err.message)}</div>`;
+      });
+    }
+
+    function listenToasts() {
+      if (unsubToasts) unsubToasts();
+      const q = query(
+        collection(db, "adminNotifications"),
+        orderBy("createdAt", "desc"),
+        limit(20)
+      );
+      const seen = new Set();
+      unsubToasts = onSnapshot(q, (snap) => {
+        snap.docChanges().forEach((change) => {
+          if (change.type !== "added") return;
+          const id = change.doc.id;
+          if (seen.has(id)) return;
+          seen.add(id);
+          const n = change.doc.data();
+          // Ignorer les notifs trop anciennes au premier chargement (> 2 min)
+          const created = n.createdAt?.toDate?.();
+          if (created && Date.now() - created.getTime() > 120000) return;
+          if (n.type === "driver_ride_dispute" || n.type === "payment_dispute" || n.toast === true) {
+            toast(
+              n.title || "Notification admin",
+              n.message || n.reason || "",
+              n.priority === "high" || n.priority === "critical"
+            );
+          }
+        });
+      });
+    }
+
+    async function resolveDispute(id, resolution) {
+      const noteEl = document.querySelector(`textarea[data-note="${id}"]`);
+      const adminNotes = noteEl?.value?.trim() || "";
+      const ref = doc(db, "paymentDisputes", id);
+      const snap = await getDoc(ref);
+      const data = snap.data() || {};
+      await updateDoc(ref, {
+        status: resolution === "closed" ? "closed" : "resolved",
+        resolution,
+        adminNotes,
+        resolvedBy: auth.currentUser?.uid || null,
+        resolvedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      if (data.invoiceId) {
+        const invRef = doc(db, "rideInvoices", data.invoiceId);
+        if (resolution === "client_wins") {
+          await updateDoc(invRef, {
+            paymentStatus: "cancelled",
+            disputeResolution: "client_wins",
+            updatedAt: serverTimestamp(),
+          });
+        } else if (resolution === "driver_wins") {
+          await updateDoc(invRef, {
+            paymentStatus: "paid",
+            disputeResolution: "driver_wins",
+            paymentConfirmedAt: serverTimestamp(),
+            confirmationMethod: "admin_dispute_resolution",
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      // Journal admin + toast local
+      await addDoc(collection(db, "adminNotifications"), {
+        type: "dispute_resolved",
+        title: "Litige résolu",
+        message: `${resolution} — course ${data.bookingId || id}`,
+        disputeId: id,
+        bookingId: data.bookingId || null,
+        resolution,
+        adminNotes,
+        toast: true,
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+      toast("Litige mis à jour", `Résolution: ${resolution}`);
+    }
+
+    document.getElementById("list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      btn.disabled = true;
+      try {
+        await resolveDispute(btn.dataset.id, btn.dataset.act);
+      } catch (err) {
+        toast("Erreur", err.message || String(err), true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("list").addEventListener("input", (e) => {
+      if (e.target.matches("textarea[data-note]")) {
+        notes.set(e.target.dataset.note, e.target.value);
+      }
+    });
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        filter = chip.dataset.filter;
+        listenDisputes();
+      });
+    });
+
+    document.getElementById("login-btn").addEventListener("click", async () => {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (err) {
+        document.getElementById("auth-error").textContent = err.message;
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+
+    onAuthStateChanged(auth, (user) => {
+      const authBox = document.getElementById("auth-box");
+      const appEl = document.getElementById("app");
+      if (user) {
+        authBox.style.display = "none";
+        appEl.style.display = "block";
+        listenDisputes();
+        listenToasts();
+      } else {
+        appEl.style.display = "none";
+        authBox.style.display = "block";
+        if (unsubDisputes) unsubDisputes();
+        if (unsubToasts) unsubToasts();
+      }
+    });
+  </script>
+</body>
+</html>

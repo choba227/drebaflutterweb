@@ -13,11 +13,17 @@ class PaymentConfirmationService {
   static const String _transactionsCollection = 'transactions';
 
   /// Confirme espèces, NITA ou AMANA après réception effective du paiement.
+  ///
+  /// [confirmationMethod] : `driver_manual` (Finances) ou `driver_complete_ride`
+  /// (automatique à « Terminer la course »).
+  /// [skipMinDelay] : ignore le délai anti-fraude NITA/AMANA (requis pour l'auto-confirm).
   Future<bool> confirmExternalPayment({
     required String bookingId,
     required String driverId,
     required String paymentMethod, // cash, nita, amana
     String? confirmationCode,
+    String confirmationMethod = 'driver_manual',
+    bool skipMinDelay = false,
   }) async {
     try {
       final methodNorm = paymentMethod.toLowerCase();
@@ -63,6 +69,7 @@ class PaymentConfirmationService {
         driverId: driverId,
         amount: invoice.clientTotalCharged ?? invoice.finalPrice,
         paymentMethod: methodNorm,
+        skipMinDelay: skipMinDelay,
       );
 
       if (!securityCheck['allowed']) {
@@ -85,6 +92,7 @@ class PaymentConfirmationService {
         'paymentMethod': methodNorm,
         'status': 'confirmed',
         'confirmationCode': confirmationCode,
+        'confirmationMethod': confirmationMethod,
         'confirmedAt': FieldValue.serverTimestamp(),
         'securityChecks': {
           'completedAt': invoice.completedAt?.toIso8601String(),
@@ -92,6 +100,7 @@ class PaymentConfirmationService {
               ? DateTime.now().difference(invoice.completedAt!).inMinutes
               : null,
           'qrCodeUsed': invoice.qrCodeUsed,
+          'skipMinDelay': skipMinDelay,
         },
       };
 
@@ -101,7 +110,7 @@ class PaymentConfirmationService {
         tx.update(invoiceDoc.reference, {
           'paymentStatus': 'paid',
           'paymentConfirmedAt': FieldValue.serverTimestamp(),
-          'confirmationMethod': 'driver_manual',
+          'confirmationMethod': confirmationMethod,
           if (confirmationCode != null)
             'externalConfirmationCode': confirmationCode,
           'updatedAt': FieldValue.serverTimestamp(),
@@ -249,6 +258,7 @@ class PaymentConfirmationService {
     required String driverId,
     required double amount,
     required String paymentMethod,
+    bool skipMinDelay = false,
   }) async {
     try {
       // Vérifier que le booking existe et appartient au chauffeur
@@ -290,8 +300,8 @@ class PaymentConfirmationService {
         return {'allowed': false, 'reason': 'Montant suspect'};
       }
 
-      // 1. DÉLAI MINIMUM (NITA/AMANA) : pas d'attente pour espèces
-      if (paymentMethod != 'cash') {
+      // 1. DÉLAI MINIMUM (NITA/AMANA) — sauté pour confirmation auto à « Terminer »
+      if (!skipMinDelay && paymentMethod != 'cash') {
         final completedAt = (bookingData['completedAt'] as Timestamp?)
             ?.toDate();
         if (completedAt != null) {

@@ -5283,12 +5283,12 @@ class _FluxSection extends StatelessWidget {
           onToggleDateCollapsed(dateKey);
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
           child: Row(
             children: [
               Container(
                 width: 3,
-                height: 16,
+                height: 20,
                 decoration: BoxDecoration(
                   color: color.withOpacity(0.85),
                   borderRadius: BorderRadius.circular(1.5),
@@ -5299,9 +5299,9 @@ class _FluxSection extends StatelessWidget {
                 child: Text(
                   dateLabel,
                   style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface.withOpacity(0.85),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: colorScheme.onSurface.withOpacity(0.9),
                     letterSpacing: 0.2,
                   ),
                 ),
@@ -5309,8 +5309,8 @@ class _FluxSection extends StatelessWidget {
               Text(
                 '$count',
                 style: GoogleFonts.poppins(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
@@ -5319,7 +5319,7 @@ class _FluxSection extends StatelessWidget {
                 isCollapsed
                     ? Icons.keyboard_arrow_down_rounded
                     : Icons.keyboard_arrow_up_rounded,
-                size: 18,
+                size: 20,
                 color: colorScheme.onSurfaceVariant.withOpacity(0.75),
               ),
             ],

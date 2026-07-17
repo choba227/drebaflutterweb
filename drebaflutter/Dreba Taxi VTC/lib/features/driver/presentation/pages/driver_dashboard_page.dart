@@ -47,6 +47,25 @@ import '../widgets/driver_withdraw_request_dialog.dart';
 import '../widgets/driver_post_approval_onboarding.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
 
+/// Couleur du petit libellé mode de paiement (Activité / Transactions).
+Color driverPaymentMethodColor(String? method) {
+  switch ((method ?? '').trim().toLowerCase()) {
+    case 'cash':
+    case 'especes':
+    case 'espèces':
+      return const Color(0xFF7C3AED); // Violet
+    case 'amana':
+      return const Color(0xFF16A34A); // Vert
+    case 'nita':
+      return const Color(0xFFC2410C); // Orange foncé
+    case 'wallet':
+    case 'portefeuille':
+      return AppTheme.accentGold; // Or
+    default:
+      return AppTheme.grey600;
+  }
+}
+
 class DriverDashboardPage extends StatefulWidget {
   const DriverDashboardPage({
     super.key,
@@ -3316,7 +3335,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                       if (booking.paymentMethod != null)
                         _buildInfoChip(
                           '💳 ${_paymentLabel(booking.paymentMethod)}',
-                          AppTheme.grey600,
+                          driverPaymentMethodColor(booking.paymentMethod),
                         ),
                       if (booking.estimatedDistance != null)
                         _buildInfoChip(
@@ -4869,6 +4888,10 @@ class _FluxSection extends StatelessWidget {
     (value: 'penalty', label: 'Pénalités'),
   ];
 
+  /// Couleurs du petit libellé mode de paiement (Transactions).
+  static Color _paymentMethodColor(String? method) =>
+      driverPaymentMethodColor(method);
+
   /// Types qui représentent une sortie d'argent : affichés en rouge avec signe moins.
   /// Commission = toujours un prélèvement (sortie). commission_refund = entrée si amount > 0.
   static bool _isDeductionType(String type, double amount) {
@@ -5246,8 +5269,8 @@ class _FluxSection extends StatelessWidget {
                           : t.paymentMethod!,
                       style: GoogleFonts.poppins(
                         fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                        color: _paymentMethodColor(t.paymentMethod),
                       ),
                     ),
                   ],
@@ -5280,6 +5303,14 @@ class _FluxSection extends StatelessWidget {
     required int count,
     required bool isCollapsed,
   }) {
+    // Noir + 10 % orange (clair) / blanc + 10 % orange (sombre)
+    final dateBase =
+        isDark ? colorScheme.onSurface : AppTheme.primaryBlack;
+    final dateColor = Color.alphaBlend(
+      AppTheme.accentGold.withValues(alpha: 0.10),
+      dateBase,
+    );
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -5296,7 +5327,7 @@ class _FluxSection extends StatelessWidget {
                 width: 3,
                 height: 20,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.85),
+                  color: color.withOpacity(isDark ? 0.95 : 0.85),
                   borderRadius: BorderRadius.circular(1.5),
                 ),
               ),
@@ -5305,9 +5336,9 @@ class _FluxSection extends StatelessWidget {
                 child: Text(
                   dateLabel,
                   style: GoogleFonts.poppins(
-                    fontSize: 20,
+                    fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: colorScheme.onSurface.withOpacity(0.9),
+                    color: dateColor,
                     letterSpacing: 0.15,
                   ),
                 ),
@@ -5326,7 +5357,9 @@ class _FluxSection extends StatelessWidget {
                     ? Icons.keyboard_arrow_down_rounded
                     : Icons.keyboard_arrow_up_rounded,
                 size: 20,
-                color: colorScheme.onSurfaceVariant.withOpacity(0.75),
+                color: colorScheme.onSurfaceVariant.withOpacity(
+                  isDark ? 0.85 : 0.75,
+                ),
               ),
             ],
           ),

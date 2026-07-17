@@ -586,10 +586,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         ),
         content: Text(
           'La commission est prélevée à l\'acceptation uniquement depuis le solde opérationnel.\n'
-          'Les gains retirables ne sont pas inclus dans ce calcul.\n\n'
+          'L\'Argent retirables (Portefeuille) n\'est pas inclus dans ce calcul.\n\n'
           'Commission requise : ${requiredCommission.toStringAsFixed(0)} FCFA\n'
           'Solde opérationnel : ${balance.toStringAsFixed(0)} FCFA\n'
-          'Gains retirables (hors calcul opérationnel) : ${withdrawable.toStringAsFixed(0)} FCFA\n'
+          'Argent retirables (hors calcul opérationnel) : ${withdrawable.toStringAsFixed(0)} FCFA\n'
           'Fonds opérationnels disponibles : ${operationalFunds.toStringAsFixed(0)} FCFA\n'
           'Recharge conseillée : ${shortfall.toStringAsFixed(0)} FCFA',
           style: GoogleFonts.poppins(fontSize: 15),
@@ -1534,11 +1534,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     );
   }
 
-  /// Carte gains retirables style Uber — Accueil, sous Disponible.
+  /// Carte Argent retirables (Portefeuille) — Accueil + Finances (même design).
   /// Conserve la logique métier de retrait (min. 1 000 FCFA, dialog existant).
   Widget _buildWithdrawableEarningsHomeCard() {
     if (_driverId == null) return const SizedBox.shrink();
-    final numberFormat = NumberFormat('#,###', 'fr');
     return StreamBuilder<DriverWalletFunds>(
       key: ValueKey('driver_withdrawable_home_$_driverId'),
       stream: WalletService.watchDriverWalletFunds(_driverId!),
@@ -1549,136 +1548,159 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final isLoading =
             snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData;
-        final amount = funds.withdrawableEarnings;
-        final canWithdraw =
-            !isLoading && !_isWithdrawing && amount >= 1000;
-
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: canWithdraw
-                ? () {
-                    HapticFeedbackHelper.selection();
-                    _requestWithdraw(amount);
-                  }
-                : null,
-            borderRadius: BorderRadius.circular(18),
-            child: Ink(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFF12171C), Color(0xFF1A2229)],
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.22),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Gains retirables',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white.withOpacity(0.72),
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            isLoading
-                                ? '—'
-                                : '${numberFormat.format(amount.round())} FCFA',
-                            style: GoogleFonts.poppins(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              height: 1.1,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            canWithdraw
-                                ? 'Paiements digitaux confirmés'
-                                : 'Minimum 1 000 FCFA pour retirer',
-                            style: GoogleFonts.poppins(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w400,
-                              color: Colors.white.withOpacity(0.55),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    AnimatedOpacity(
-                      duration: const Duration(milliseconds: 200),
-                      opacity: canWithdraw || _isWithdrawing ? 1 : 0.55,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: canWithdraw
-                              ? AppTheme.primaryGreen
-                              : Colors.white.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                        child: _isWithdrawing
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    canWithdraw ? 'Retirer' : 'Retrait',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    Icons.arrow_forward_rounded,
-                                    size: 16,
-                                    color: Colors.white.withOpacity(0.9),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        return _buildWithdrawableEarningsCard(
+          amount: funds.withdrawableEarnings,
+          isLoading: isLoading,
         );
       },
     );
   }
 
-  /// Solde opérationnel (stream) — utilisé sur l'onglet Courses.
+  /// Design partagé Accueil / Finances — argent à retirer (portefeuille).
+  Widget _buildWithdrawableEarningsCard({
+    required double amount,
+    required bool isLoading,
+  }) {
+    final numberFormat = NumberFormat('#,###', 'fr');
+    final canWithdraw = !isLoading && !_isWithdrawing && amount >= 1000;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: canWithdraw
+            ? () {
+                HapticFeedbackHelper.selection();
+                _requestWithdraw(amount);
+              }
+            : null,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF12171C), Color(0xFF1A2229)],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.22),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Argent retirables (Portefeuille)',
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white.withOpacity(0.72),
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        isLoading
+                            ? '—'
+                            : '${numberFormat.format(amount.round())} FCFA',
+                        style: GoogleFonts.poppins(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          height: 1.1,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        canWithdraw
+                            ? 'À retirer — paiements digitaux confirmés'
+                            : 'Minimum 1 000 FCFA pour retirer',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w400,
+                          color: Colors.white.withOpacity(0.55),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                AnimatedOpacity(
+                  duration: const Duration(milliseconds: 200),
+                  opacity: canWithdraw || _isWithdrawing ? 1 : 0.55,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: canWithdraw
+                          ? AppTheme.primaryGreen
+                          : Colors.white.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                    child: _isWithdrawing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                canWithdraw ? 'Retirer' : 'Retrait',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 16,
+                                color: Colors.white.withOpacity(0.9),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Couleur Recharger selon le solde opérationnel (ok / bas / insuffisant).
+  Color _rechargeAccentForBalance(double balance, {required bool isLoading}) {
+    if (isLoading) return AppTheme.accentGold;
+    if (balance < 0 || balance < _kMinCreditToOperate) {
+      return AppTheme.errorRed; // insuffisant
+    }
+    if (balance < _kMinCreditToOperate * 2) {
+      return AppTheme.primaryOrange; // bas
+    }
+    return AppTheme.accentGold; // ok
+  }
+
+  /// Solde opérationnel (stream) — onglet Courses uniquement (+ texte d'aide).
   Widget _buildOperationalBalanceStreamCard() {
+    final numberFormat = NumberFormat('#,###', 'fr');
     return StreamBuilder<double>(
       key: ValueKey('driver_balance_ops_$_driverId'),
       stream: _driverId != null
@@ -1690,11 +1712,55 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             !snapshot.hasData;
         final balance = snapshot.data ?? 0.0;
         final isNegative = !isLoading && balance < 0;
-        return _buildOperationalBalanceCard(
-          balance: balance,
-          isLoading: isLoading,
-          isNegative: isNegative,
-          compact: false,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildOperationalBalanceCard(
+              balance: balance,
+              isLoading: isLoading,
+              isNegative: isNegative,
+              compact: false,
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Theme.of(context)
+                    .colorScheme
+                    .surfaceContainerHighest
+                    .withOpacity(0.5),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    size: 20,
+                    color: _rechargeAccentForBalance(
+                      balance,
+                      isLoading: isLoading,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      isLoading
+                          ? 'Chargement du solde…'
+                          : 'Cet Argent vous permet d\'accepter des courses.\n'
+                              'Pour accepter une course : ${numberFormat.format(balance.round())} FCFA sur le solde opérationnel. '
+                              'L\'Argent retirables (Portefeuille) est exclu de ce calcul.',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: AppTheme.grey700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         );
       },
     );
@@ -3545,7 +3611,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     if (_driverId == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    final numberFormat = NumberFormat('#,###', 'fr');
     return StreamBuilder<DriverWalletFunds>(
       stream: WalletService.watchDriverWalletFunds(_driverId!),
       builder: (context, fundsSnap) {
@@ -3555,7 +3620,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final isLoading =
             fundsSnap.connectionState == ConnectionState.waiting &&
             !fundsSnap.hasData;
-        final isNegative = funds.balance < 0;
 
         return ListView(
           padding: ResponsiveHelper.containerPadding(context),
@@ -3569,126 +3633,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ),
             ),
             const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryGreen.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: AppTheme.primaryGreen.withOpacity(0.25),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.savings_outlined,
-                        color: AppTheme.primaryGreen,
-                        size: 22,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Gains retirables',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.grey800,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    isLoading
-                        ? '—'
-                        : '${numberFormat.format(funds.withdrawableEarnings.round())} FCFA',
-                    style: GoogleFonts.poppins(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.primaryGreen,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Paiements digitaux confirmés (wallet, NITA, AMANA).',
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: AppTheme.grey600,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed:
-                          _isWithdrawing ||
-                              isLoading ||
-                              funds.withdrawableEarnings < 1000
-                          ? null
-                          : () => _requestWithdraw(funds.withdrawableEarnings),
-                      icon: _isWithdrawing
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.account_balance_wallet_outlined),
-                      label: Text(
-                        funds.withdrawableEarnings >= 1000
-                            ? 'Demander un retrait'
-                            : 'Retrait indisponible (min. 1 000 FCFA)',
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryGreen,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            _buildOperationalBalanceCard(
-              balance: funds.balance,
+            _buildWithdrawableEarningsCard(
+              amount: funds.withdrawableEarnings,
               isLoading: isLoading,
-              isNegative: isNegative,
-              compact: false,
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Theme.of(
-                  context,
-                ).colorScheme.surfaceContainerHighest.withOpacity(0.5),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 20,
-                    color: AppTheme.accentGold,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Pour accepter une course: ${numberFormat.format(funds.balance.round())} FCFA sur le solde opérationnel. '
-                      'Les gains retirables sont exclus de ce calcul.',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        color: AppTheme.grey700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
             const SizedBox(height: 16),
             SizedBox(
@@ -3725,6 +3672,16 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         : (isDark
               ? AppTheme.darkSurfaceContainer.withValues(alpha: 0.92)
               : const Color(0xFFFFFBF5));
+    final rechargeColor = _rechargeAccentForBalance(
+      balance,
+      isLoading: isLoading,
+    );
+    final needsRecharge =
+        !isLoading && (isNegative || balance < _kMinCreditToOperate);
+    final lowBalance =
+        !isLoading &&
+        !needsRecharge &&
+        balance < _kMinCreditToOperate * 2;
 
     final card = Container(
       decoration: BoxDecoration(
@@ -3883,12 +3840,18 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                               ),
                         const SizedBox(height: 4),
                         Text(
-                          'Crédit opérationnel pour accepter des courses',
+                          needsRecharge
+                              ? 'Solde insuffisant — rechargez pour accepter des courses'
+                              : lowBalance
+                              ? 'Solde bas — pensez à recharger bientôt'
+                              : 'Cet Argent vous permet d\'accepter des courses',
                           style: GoogleFonts.poppins(
                             fontSize: 11,
                             height: 1.3,
-                            color: isNegative
+                            color: needsRecharge
                                 ? AppTheme.errorRed
+                                : lowBalance
+                                ? AppTheme.primaryOrange
                                 : AppTheme.grey700,
                           ),
                         ),
@@ -3898,15 +3861,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   Column(
                     children: [
                       Material(
-                            color: isNegative
-                                ? AppTheme.errorRed
-                                : AppTheme.primaryBlack,
+                            color: rechargeColor,
                             elevation: 4,
-                            shadowColor:
-                                (isNegative
-                                        ? AppTheme.errorRed
-                                        : AppTheme.primaryBlack)
-                                    .withValues(alpha: 0.45),
+                            shadowColor: rechargeColor.withValues(alpha: 0.45),
                             borderRadius: BorderRadius.circular(14),
                             child: InkWell(
                               onTap: () {
@@ -3927,8 +3884,13 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           .animate(onPlay: (c) => c.repeat(reverse: true))
                           .scale(
                             begin: const Offset(1, 1),
-                            end: const Offset(1.06, 1.06),
-                            duration: 1400.ms,
+                            end: Offset(
+                              needsRecharge || lowBalance ? 1.1 : 1.06,
+                              needsRecharge || lowBalance ? 1.1 : 1.06,
+                            ),
+                            duration: Duration(
+                              milliseconds: needsRecharge ? 900 : 1400,
+                            ),
                             curve: Curves.easeInOut,
                           ),
                       TextButton(
@@ -3942,8 +3904,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           'Recharger',
                           style: GoogleFonts.poppins(
                             fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.accentGold,
+                            fontWeight: FontWeight.w700,
+                            color: rechargeColor,
                           ),
                         ),
                       ),

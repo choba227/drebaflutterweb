@@ -9,7 +9,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../../core/widgets/driver_ride_amount_display.dart';
 
-/// Encaissements par course (factures) — section Finances > Mouvements.
+/// Encaissements par course (factures) — section Finances > Transactions.
 class DriverRideInvoicesSection extends StatelessWidget {
   const DriverRideInvoicesSection({super.key, required this.driverId});
 

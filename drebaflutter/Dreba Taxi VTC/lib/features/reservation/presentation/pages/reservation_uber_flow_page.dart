@@ -570,6 +570,517 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     return '+$digits';
   }
 
+  String _paymentMethodLabel([String? method]) {
+    switch (method ?? _paymentMethod) {
+      case 'wallet':
+        return 'Portefeuille';
+      case 'cash':
+        return 'Espèces';
+      case 'nita':
+        return 'NITA';
+      case 'amana':
+        return 'AMANA';
+      default:
+        return (method ?? _paymentMethod).toUpperCase();
+    }
+  }
+
+  IconData _paymentMethodIcon([String? method]) {
+    switch (method ?? _paymentMethod) {
+      case 'wallet':
+        return Icons.account_balance_wallet;
+      case 'cash':
+        return Icons.payments;
+      case 'nita':
+        return Icons.account_balance;
+      case 'amana':
+        return Icons.send_to_mobile;
+      default:
+        return Icons.payments_outlined;
+    }
+  }
+
+  String get _paymentTimingLabel =>
+      _paymentTiming == 'now' ? 'Payer maintenant' : 'À la fin';
+
+  String get _passengerSummaryLabel {
+    if (_rideFor != 'other') return 'Pour moi-même';
+    final name = _passengerNameController.text.trim();
+    return name.isEmpty ? 'Pour quelqu\'un d\'autre' : name;
+  }
+
+  Widget _confirmationSheetHandle() {
+    return Center(
+      child: Container(
+        width: 40,
+        height: 4,
+        margin: const EdgeInsets.only(bottom: 14),
+        decoration: BoxDecoration(
+          color: AppTheme.grey300,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editConfirmationPaymentMethod() async {
+    HapticFeedbackHelper.selection();
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final sheetBg = isDark ? AppTheme.darkCard : Colors.white;
+    final cardBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
+    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            Future<void> pick(String value) async {
+              await _selectPaymentMethod(value);
+              if (!mounted) return;
+              setModalState(() {});
+              if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+            }
+
+            return Container(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                16 + MediaQuery.paddingOf(sheetContext).bottom,
+              ),
+              decoration: BoxDecoration(
+                color: sheetBg,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _confirmationSheetHandle(),
+                  Text(
+                    'Mode de paiement',
+                    style: GoogleFonts.poppins(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildStep2RefontePaymentTile(
+                    value: 'wallet',
+                    title: 'Portefeuille',
+                    subtitle: _walletBalanceLabel(),
+                    icon: Icons.account_balance_wallet,
+                    selected: _paymentMethod == 'wallet',
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                    warningText: _step2WalletWarningText(),
+                    onTapOverride: () => pick('wallet'),
+                  ),
+                  const SizedBox(height: 8),
+                  _buildStep2RefontePaymentTile(
+                    value: 'cash',
+                    title: 'Espèces',
+                    icon: Icons.payments,
+                    selected: _paymentMethod == 'cash',
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                    onTapOverride: () => pick('cash'),
+                  ),
+                  const SizedBox(height: 8),
+                  _buildStep2RefontePaymentTile(
+                    value: 'nita',
+                    title: 'NITA Transfert',
+                    icon: Icons.account_balance,
+                    selected: _paymentMethod == 'nita',
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                    onTapOverride: () => pick('nita'),
+                  ),
+                  const SizedBox(height: 8),
+                  _buildStep2RefontePaymentTile(
+                    value: 'amana',
+                    title: 'AMANA Transfert',
+                    icon: Icons.send_to_mobile,
+                    selected: _paymentMethod == 'amana',
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                    onTapOverride: () => pick('amana'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _editConfirmationPaymentTiming() async {
+    HapticFeedbackHelper.selection();
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final sheetBg = isDark ? AppTheme.darkCard : Colors.white;
+    final cardBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
+    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            void pick(String value) {
+              if (_paymentTiming != value) {
+                HapticFeedbackHelper.selection();
+                setState(() => _paymentTiming = value);
+              }
+              setModalState(() {});
+              if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+            }
+
+            return Container(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                16 + MediaQuery.paddingOf(sheetContext).bottom,
+              ),
+              decoration: BoxDecoration(
+                color: sheetBg,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _confirmationSheetHandle(),
+                  Text(
+                    'Quand payer ?',
+                    style: GoogleFonts.poppins(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildPaymentTimingChip(
+                    value: 'after',
+                    title: 'À la fin de la course',
+                    subtitle:
+                        'Paiement au chauffeur ou portefeuille en fin de trajet',
+                    selected: _paymentTiming == 'after',
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                    onTapOverride: () => pick('after'),
+                  ),
+                  const SizedBox(height: 8),
+                  _buildPaymentTimingChip(
+                    value: 'now',
+                    title: 'Payer maintenant',
+                    subtitle: _paymentMethod == 'wallet'
+                        ? 'Débit portefeuille dès la confirmation'
+                        : 'Enregistrement du paiement à la réservation',
+                    selected: _paymentTiming == 'now',
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                    onTapOverride: () => pick('now'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _editConfirmationPassenger() async {
+    HapticFeedbackHelper.selection();
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final sheetBg = isDark ? AppTheme.darkCard : Colors.white;
+    final cardBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
+    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
+    final activeBg = isDark ? AppTheme.darkCard : Colors.white;
+    final segmentedBg = isDark
+        ? AppTheme.darkSurfaceContainer
+        : AppTheme.grey200.withOpacity(0.5);
+    final sectionTitleColor = theme.colorScheme.onSurface;
+    final subtitleColor = isDark
+        ? AppTheme.darkTextSecondary
+        : AppTheme.grey600;
+    final labelColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey700;
+    final tertiaryColor = isDark ? AppTheme.darkTextTertiary : AppTheme.grey500;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
+            final safeBottom = MediaQuery.paddingOf(sheetContext).bottom;
+
+            void setRideFor(String value) {
+              HapticFeedbackHelper.selection();
+              setState(() => _rideFor = value);
+              setModalState(() {});
+            }
+
+            return Padding(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + safeBottom),
+                decoration: BoxDecoration(
+                  color: sheetBg,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _confirmationSheetHandle(),
+                      Text(
+                        'Pour qui ?',
+                        style: GoogleFonts.poppins(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: segmentedBg,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.all(4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => setRideFor('me'),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: _rideFor == 'me'
+                                        ? activeBg
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    'Moi',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: _rideFor == 'me'
+                                          ? sectionTitleColor
+                                          : subtitleColor,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => setRideFor('other'),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: _rideFor == 'other'
+                                        ? activeBg
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    'Quelqu\'un d\'autre',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: _rideFor == 'other'
+                                          ? sectionTitleColor
+                                          : subtitleColor,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_rideFor == 'other') ...[
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppTheme.primaryOrange.withOpacity(0.28),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Informations du passager',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: sectionTitleColor,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  await _pickPassengerFromContacts();
+                                  if (mounted) setModalState(() {});
+                                },
+                                icon: const Icon(
+                                  Icons.contacts_outlined,
+                                  size: 20,
+                                ),
+                                label: const Text('Choisir dans mes contacts'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.primaryOrange,
+                                  side: const BorderSide(
+                                    color: AppTheme.primaryOrange,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _passengerNameController,
+                                decoration: InputDecoration(
+                                  labelText: 'Nom complet du passager',
+                                  hintText: 'Ex: Amadou Diallo',
+                                  fillColor: cardBg,
+                                  filled: true,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(color: borderColor),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(color: borderColor),
+                                  ),
+                                  labelStyle: GoogleFonts.poppins(
+                                    color: labelColor,
+                                  ),
+                                  hintStyle: GoogleFonts.poppins(
+                                    color: tertiaryColor,
+                                  ),
+                                  prefixIcon: Icon(
+                                    Icons.person_outline,
+                                    color: subtitleColor,
+                                  ),
+                                ),
+                                style: GoogleFonts.poppins(
+                                  color: theme.colorScheme.onSurface,
+                                ),
+                                textCapitalization: TextCapitalization.words,
+                                onChanged: (_) => setModalState(() {}),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _passengerPhoneController,
+                                decoration: InputDecoration(
+                                  labelText: 'Téléphone du passager',
+                                  hintText: 'Ex: 90123456 ou +22790123456',
+                                  fillColor: cardBg,
+                                  filled: true,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(color: borderColor),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(color: borderColor),
+                                  ),
+                                  labelStyle: GoogleFonts.poppins(
+                                    color: labelColor,
+                                  ),
+                                  hintStyle: GoogleFonts.poppins(
+                                    color: tertiaryColor,
+                                  ),
+                                  prefixIcon: Icon(
+                                    Icons.phone_outlined,
+                                    color: subtitleColor,
+                                  ),
+                                ),
+                                style: GoogleFonts.poppins(
+                                  color: theme.colorScheme.onSurface,
+                                ),
+                                keyboardType: TextInputType.phone,
+                                onChanged: (_) => setModalState(() {}),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 50,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            final error = _validatePassengerStep2Input();
+                            if (error != null) {
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                SnackBar(
+                                  content: Text(error),
+                                  backgroundColor: AppTheme.errorRed,
+                                ),
+                              );
+                              return;
+                            }
+                            HapticFeedbackHelper.selection();
+                            setState(() {});
+                            if (sheetContext.mounted) {
+                              Navigator.of(sheetContext).pop();
+                            }
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryOrange,
+                            foregroundColor: AppTheme.primaryBlack,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: Text(
+                            'Valider',
+                            style: GoogleFonts.poppins(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     if (_currentRoute != null) routeObserver.unsubscribe(this);
@@ -1546,6 +2057,19 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           (_clientPhone != null && _clientPhone!.length >= 8));
 
   Future<void> _submitBooking() async {
+    final passengerError = _validatePassengerStep2Input();
+    if (passengerError != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(passengerError),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+        await _editConfirmationPassenger();
+      }
+      return;
+    }
     final effectiveClientId = _clientId ?? _clientPhone;
     if (effectiveClientId == null || effectiveClientId.isEmpty) {
       if (mounted) {
@@ -3226,13 +3750,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     required bool selected,
     required Color cardBg,
     required Color borderColor,
+    VoidCallback? onTapOverride,
   }) {
     return InkWell(
-      onTap: () {
-        if (_paymentTiming == value) return;
-        HapticFeedbackHelper.selection();
-        setState(() => _paymentTiming = value);
-      },
+      onTap: onTapOverride ??
+          () {
+            if (_paymentTiming == value) return;
+            HapticFeedbackHelper.selection();
+            setState(() => _paymentTiming = value);
+          },
       borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
@@ -3290,10 +3816,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     required Color cardBg,
     required Color borderColor,
     String? warningText,
+    VoidCallback? onTapOverride,
   }) {
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: () => _selectPaymentMethod(value),
+      onTap: onTapOverride ?? () => _selectPaymentMethod(value),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.all(14),
@@ -3507,27 +4034,42 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                           ],
                         ),
                         const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Icon(
-                              _paymentTiming == 'now'
-                                  ? Icons.bolt_rounded
-                                  : Icons.schedule_outlined,
-                              size: 14,
-                              color: AppTheme.primaryOrange,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _paymentTiming == 'now'
-                                  ? 'Payer maintenant'
-                                  : 'À la fin',
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: theme.colorScheme.onSurface,
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: _editConfirmationPaymentTiming,
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _paymentTiming == 'now'
+                                        ? Icons.bolt_rounded
+                                        : Icons.schedule_outlined,
+                                    size: 14,
+                                    color: AppTheme.primaryOrange,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      _paymentTimingLabel,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: theme.colorScheme.onSurface,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 18,
+                                    color: mutedColor,
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
@@ -3578,90 +4120,89 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       Expanded(
                         child: _step4DetailCard(
                           iconWidget: Icon(
-                            _paymentMethod == 'wallet'
-                                ? Icons.account_balance_wallet
-                                : _paymentMethod == 'cash'
-                                ? Icons.payments
-                                : _paymentMethod == 'nita'
-                                ? Icons.account_balance
-                                : Icons.send_to_mobile,
+                            _paymentMethodIcon(),
                             color: AppTheme.primaryOrange,
                             size: 20,
                           ),
                           label: 'Paiement',
-                          value: _paymentMethod == 'wallet'
-                              ? 'Portefeuille'
-                              : _paymentMethod == 'cash'
-                              ? 'Espèces'
-                              : _paymentMethod == 'nita'
-                              ? 'NITA'
-                              : _paymentMethod == 'amana'
-                              ? 'AMANA'
-                              : _paymentMethod.toUpperCase(),
+                          value: _paymentMethodLabel(),
                           cardBg: cardBg,
                           borderColor: borderColor,
+                          onTap: _editConfirmationPaymentMethod,
                         ),
                       ),
                     ],
                   ),
                   SizedBox(height: sp),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cardBg,
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: _editConfirmationPassenger,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: borderColor),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isDark
-                                ? AppTheme.darkSurfaceContainer
-                                : AppTheme.grey100,
-                          ),
-                          child: const Icon(Icons.person_outline, size: 18),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Passager',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                        decoration: BoxDecoration(
+                          color: cardBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: borderColor),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: isDark
+                                    ? AppTheme.darkSurfaceContainer
+                                    : AppTheme.grey100,
                               ),
-                              Text(
-                                _rideFor == 'other'
-                                    ? ((_passengerNameController.text
-                                              .trim()
-                                              .isEmpty
-                                          ? 'Pour quelqu\'un d\'autre'
-                                          : _passengerNameController.text
-                                                .trim()))
-                                    : 'Pour moi-même',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  color: mutedColor,
-                                ),
+                              child: const Icon(
+                                Icons.person_outline,
+                                size: 18,
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Passager',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    _passengerSummaryLabel,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      color: mutedColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              'Modifier',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.primaryOrange,
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: mutedColor,
+                            ),
+                          ],
                         ),
-                        TextButton(
-                          onPressed: () => setState(() => _step = 2),
-                          child: const Text('Modifier'),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                   SizedBox(height: sp * 1.2),
@@ -3849,8 +4390,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     required String value,
     required Color cardBg,
     required Color borderColor,
+    VoidCallback? onTap,
   }) {
-    return Container(
+    final content = Container(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
       decoration: BoxDecoration(
         color: cardBg,
@@ -3880,7 +4422,24 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               fontWeight: FontWeight.w700,
             ),
           ),
+          if (onTap != null) ...[
+            const SizedBox(height: 2),
+            Icon(
+              Icons.edit_outlined,
+              size: 12,
+              color: AppTheme.grey400,
+            ),
+          ],
         ],
+      ),
+    );
+    if (onTap == null) return content;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: content,
       ),
     );
   }

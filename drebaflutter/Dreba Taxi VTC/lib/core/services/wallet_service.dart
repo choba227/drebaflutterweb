@@ -9,6 +9,55 @@ import '../models/booking_model.dart';
 import '../models/client_wallet_snapshot.dart';
 import 'client_outstanding_service.dart';
 
+/// Mode de règlement d'une pénalité d'annulation client.
+enum ClientPenaltyBillingMode {
+  /// Aucun frais (ex. avant acceptation / fenêtre gratuite).
+  none,
+
+  /// Débit immédiat du portefeuille.
+  walletDebit,
+
+  /// Report sur la prochaine facture (solde insuffisant).
+  outstandingOnNextRide,
+}
+
+/// Résultat de l'application d'une pénalité d'annulation client.
+class ClientCancellationPenaltyResult {
+  const ClientCancellationPenaltyResult({
+    required this.amount,
+    required this.billingMode,
+  });
+
+  final double amount;
+  final ClientPenaltyBillingMode billingMode;
+
+  bool get hasPenalty => amount > 0;
+
+  /// Message utilisateur cohérent après annulation.
+  String get userMessage {
+    if (!hasPenalty) return 'Aucune pénalité appliquée.';
+    final fcfa = amount.toStringAsFixed(0);
+    switch (billingMode) {
+      case ClientPenaltyBillingMode.walletDebit:
+        return 'Pénalité de $fcfa FCFA prélevée sur votre portefeuille.';
+      case ClientPenaltyBillingMode.outstandingOnNextRide:
+        return 'Pénalité de $fcfa FCFA : solde insuffisant — à régulariser sur la prochaine facture.';
+      case ClientPenaltyBillingMode.none:
+        return 'Aucune pénalité appliquée.';
+    }
+  }
+}
+
+/// Décide le mode de facturation : wallet si solde suffisant, sinon outstanding.
+ClientPenaltyBillingMode resolveClientPenaltyBillingMode({
+  required double balance,
+  required double penaltyAmount,
+}) {
+  if (penaltyAmount <= 0) return ClientPenaltyBillingMode.none;
+  if (balance >= penaltyAmount) return ClientPenaltyBillingMode.walletDebit;
+  return ClientPenaltyBillingMode.outstandingOnNextRide;
+}
+
 /// Service de gestion des portefeuilles (client, chauffeur).
 /// Admin: côté web (commission perçue).
 class WalletService {
@@ -584,12 +633,14 @@ class WalletService {
   }
 
   /// Calcule le montant de la pénalité selon les règles :
-  /// - Annulation après acceptation < 5 minutes : 100 FCFA
-  /// - Annulation après arrivée du chauffeur : 300 FCFA
   /// - Annulation avant acceptation : 0 FCFA
-  static double _calculateClientPenaltyAmount({
+  /// - Annulation dans la fenêtre gratuite après acceptation : 0 FCFA
+  /// - Annulation après acceptation (hors fenêtre) : [clientCancelPenaltyFcfa]
+  /// - Annulation après arrivée du chauffeur : [clientArrivedCancelPenaltyFcfa]
+  static double calculateClientPenaltyAmount({
     required DateTime? acceptedAt,
     required String? rideStatus,
+    DateTime? now,
   }) {
     final cfg = GrowthConfigService.config;
     if (acceptedAt == null) {
@@ -600,7 +651,7 @@ class WalletService {
       return cfg.clientArrivedCancelPenaltyFcfa;
     }
 
-    final minutesSinceAcceptance = DateTime.now()
+    final minutesSinceAcceptance = (now ?? DateTime.now())
         .difference(acceptedAt)
         .inMinutes;
     if (minutesSinceAcceptance < cfg.clientFreeCancelMinutes) {
@@ -661,23 +712,29 @@ class WalletService {
     }
   }
 
-  /// Frais d'annulation client : ajoutés aux montants à régulariser (prochaine facture).
-  static Future<void> applyClientCancellationPenalty({
+  /// Frais d'annulation client :
+  /// 1) prélèvement automatique sur le portefeuille si solde suffisant ;
+  /// 2) sinon report « à régulariser » sur la prochaine facture.
+  static Future<ClientCancellationPenaltyResult> applyClientCancellationPenalty({
     required String clientId,
     required String bookingId,
     DateTime? acceptedAt,
     String? rideStatus,
     String? description,
   }) async {
+    const noPenalty = ClientCancellationPenaltyResult(
+      amount: 0,
+      billingMode: ClientPenaltyBillingMode.none,
+    );
     try {
-      final amount = _calculateClientPenaltyAmount(
+      final amount = calculateClientPenaltyAmount(
         acceptedAt: acceptedAt,
         rideStatus: rideStatus,
       );
 
       if (amount <= 0) {
-        debugPrint('WalletService: Aucun frais (annulation avant acceptation)');
-        return;
+        debugPrint('WalletService: Aucun frais d\'annulation client');
+        return noPenalty;
       }
 
       var penaltyLabel = description ?? 'Frais annulation course';
@@ -691,14 +748,46 @@ class WalletService {
             'Frais annulation après acceptation ($minutesSinceAcceptance min)';
       }
 
+      final penaltyType =
+          rideStatus == 'arrived' || rideStatus == 'driver_arrived'
+          ? 'cancellation_after_arrival'
+          : 'cancellation_after_acceptance';
+
+      // 1) Tentative de débit portefeuille (atomique, refuse si solde < amount).
+      final debited = await debitClientWallet(
+        clientId: clientId,
+        amount: amount,
+        bookingId: bookingId,
+        description: penaltyLabel,
+      );
+
+      if (debited) {
+        await FirebaseFirestore.instance.collection('clientPenalties').add({
+          'clientId': clientId,
+          'bookingId': bookingId,
+          'amount': amount,
+          'billingMode': 'wallet_debit',
+          'type': penaltyType,
+          'description': penaltyLabel,
+          'acceptedAt': acceptedAt,
+          'rideStatus': rideStatus,
+          'status': 'paid',
+          'settledAt': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        return ClientCancellationPenaltyResult(
+          amount: amount,
+          billingMode: ClientPenaltyBillingMode.walletDebit,
+        );
+      }
+
+      // 2) Solde insuffisant → régularisation sur la prochaine facture.
       await ClientOutstandingService.addOutstandingCharge(
         clientId: clientId,
         amount: amount,
         label: penaltyLabel,
         sourceBookingId: bookingId,
-        type: rideStatus == 'arrived' || rideStatus == 'driver_arrived'
-            ? 'cancellation_after_arrival'
-            : 'cancellation_after_acceptance',
+        type: penaltyType,
       );
 
       await FirebaseFirestore.instance.collection('clientPenalties').add({
@@ -706,17 +795,20 @@ class WalletService {
         'bookingId': bookingId,
         'amount': amount,
         'billingMode': 'outstanding_on_next_ride',
-        'type': rideStatus == 'arrived' || rideStatus == 'driver_arrived'
-            ? 'cancellation_after_arrival'
-            : 'cancellation_after_acceptance',
+        'type': penaltyType,
         'description': penaltyLabel,
         'acceptedAt': acceptedAt,
         'rideStatus': rideStatus,
         'status': 'pending_settlement',
         'createdAt': FieldValue.serverTimestamp(),
       });
+      return ClientCancellationPenaltyResult(
+        amount: amount,
+        billingMode: ClientPenaltyBillingMode.outstandingOnNextRide,
+      );
     } catch (e) {
       debugPrint('WalletService applyClientCancellationPenalty: $e');
+      return noPenalty;
     }
   }
 

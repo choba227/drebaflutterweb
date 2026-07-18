@@ -290,7 +290,9 @@ class FirestoreService {
     })();
   }
 
-  Future<void> cancelBooking(
+  /// Annule une course. Si [cancelledBy] == `client`, retourne le résultat
+  /// de la pénalité (wallet ou report prochaine facture).
+  Future<ClientCancellationPenaltyResult?> cancelBooking(
     String bookingId, {
     String? cancelReason,
     String? cancelReasonCustom,
@@ -317,6 +319,8 @@ class FirestoreService {
       });
     }
 
+    ClientCancellationPenaltyResult? clientPenaltyResult;
+
     // Pénalité client (annulation par le client uniquement)
     final clientId = booking?.clientId;
     if (cancelledBy == 'client' && clientId != null && clientId.isNotEmpty) {
@@ -328,7 +332,19 @@ class FirestoreService {
           booking?.status == 'accepted' ||
           booking?.status == 'in_progress';
 
-      await WalletService.applyClientCancellationPenalty(
+      // 1) Rembourser d'abord un éventuel prépaiement wallet afin que le
+      // solde reflète la réalité avant prélèvement de la pénalité.
+      try {
+        await WalletService.refundPrepaidWalletIfNeeded(
+          booking: booking,
+          bookingId: bookingId,
+        );
+      } catch (e) {
+        debugPrint('FirestoreService wallet refund on cancel: $e');
+      }
+
+      // 2) Pénalité : débit wallet si solde suffisant, sinon outstanding.
+      clientPenaltyResult = await WalletService.applyClientCancellationPenalty(
         clientId: clientId,
         bookingId: bookingId,
         acceptedAt: acceptedAt,
@@ -350,15 +366,6 @@ class FirestoreService {
           debugPrint('FirestoreService client cancellation guard: $e');
         }
       }
-
-      try {
-        await WalletService.refundPrepaidWalletIfNeeded(
-          booking: booking,
-          bookingId: bookingId,
-        );
-      } catch (e) {
-        debugPrint('FirestoreService wallet refund on cancel: $e');
-      }
     }
 
     // Rétablir la commission si le client annule après acceptation
@@ -378,6 +385,8 @@ class FirestoreService {
         cancellationReason: cancelReasonCustom ?? cancelReason,
       );
     }
+
+    return clientPenaltyResult;
   }
 
   /// Applique une pénalité d'annulation chauffeur

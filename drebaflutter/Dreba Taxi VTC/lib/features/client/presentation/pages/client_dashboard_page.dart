@@ -476,17 +476,19 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     final result = await showCancelBookingDialog(context);
     if (result.confirmed != true) return;
 
-    await _firestore.cancelBooking(
+    final penaltyResult = await _firestore.cancelBooking(
       id,
       cancelReason: result.reason,
       cancelReasonCustom: result.reasonCustom,
       cancelledBy: 'client',
     );
     if (!mounted) return;
+    final penaltyText =
+        penaltyResult?.userMessage ?? 'Aucune pénalité appliquée.';
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Réservation annulée. Pénalité de 100 FCFA appliquée.'),
-        duration: Duration(seconds: 4),
+      SnackBar(
+        content: Text('Réservation annulée. $penaltyText'),
+        duration: const Duration(seconds: 4),
         backgroundColor: AppTheme.errorRed,
       ),
     );
@@ -2927,7 +2929,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            '${outstanding.toStringAsFixed(0)} FCFA à régulariser : ce montant sera ajouté automatiquement sur la facture de votre prochaine course (annulation précédente).',
+                            '${outstanding.toStringAsFixed(0)} FCFA à régulariser : solde insuffisant lors d\'une annulation — ce montant sera ajouté automatiquement sur la facture de votre prochaine course.',
                             style: GoogleFonts.poppins(
                               fontSize: 13,
                               color: Theme.of(context).colorScheme.onSurface,

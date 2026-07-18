@@ -1,13 +1,31 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/google_maps_config.dart';
 
+/// Modes de précision GPS — settings plateforme adaptés (Android / iOS / Web).
+enum LocationPrecisionMode {
+  /// Fix rapide (warm start, last-known acceptable).
+  quick,
+
+  /// Pickup / « Ma position » — précision maximale.
+  booking,
+
+  /// Course active / suivi — stream haute précision.
+  tracking,
+}
+
 class LocationService {
   static const Duration _timeout = Duration(seconds: 5);
+
+  /// Seuils alignés skill navigation-inapp-precision-maps-vtc.
+  static const double goodAccuracyMeters = 10.0;
+  static const double retryAccuracyMeters = 15.0;
 
   /// Centre Niamey — repli web si la géolocalisation est refusée ou indisponible.
   static const double fallbackLatitude = 13.5127;
@@ -16,6 +34,67 @@ class LocationService {
   /// Cache de la dernière position utilisée (accueil, réservation, etc.) pour affichage immédiat au retour.
   static Position? _cachedPosition;
   static Position? get cachedPosition => _cachedPosition;
+
+  /// Settings GPS plateforme-spécifiques (bestForNavigation + WebSettings frais).
+  /// [indefinite] : pas de timeLimit (streams de position).
+  static LocationSettings precisionSettings({
+    LocationPrecisionMode mode = LocationPrecisionMode.booking,
+    Duration? timeLimit,
+    int distanceFilter = 0,
+    bool indefinite = false,
+  }) {
+    final accuracy = switch (mode) {
+      LocationPrecisionMode.quick => LocationAccuracy.high,
+      LocationPrecisionMode.booking => LocationAccuracy.bestForNavigation,
+      LocationPrecisionMode.tracking => LocationAccuracy.bestForNavigation,
+    };
+    final Duration? limit = indefinite
+        ? null
+        : (timeLimit ??
+            (mode == LocationPrecisionMode.quick
+                ? const Duration(seconds: 6)
+                : const Duration(seconds: 12)));
+
+    if (kIsWeb) {
+      return WebSettings(
+        accuracy: mode == LocationPrecisionMode.quick
+            ? LocationAccuracy.high
+            : LocationAccuracy.best,
+        distanceFilter: distanceFilter,
+        // Fix frais pour le pickup ; cache OK uniquement en mode quick.
+        maximumAge: mode == LocationPrecisionMode.quick
+            ? const Duration(seconds: 30)
+            : Duration.zero,
+        timeLimit: limit,
+      );
+    }
+
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: accuracy,
+        distanceFilter: distanceFilter,
+        intervalDuration: mode == LocationPrecisionMode.tracking
+            ? const Duration(seconds: 2)
+            : const Duration(seconds: 1),
+        timeLimit: limit,
+        // Garder FusedLocationProvider (forceLocationManager: false).
+      );
+    }
+
+    if (defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS) {
+      return AppleSettings(
+        accuracy: accuracy,
+        activityType: ActivityType.automotiveNavigation,
+        distanceFilter: distanceFilter,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: false,
+        timeLimit: limit,
+      );
+    }
+
+    return LocationSettings(accuracy: accuracy, timeLimit: limit);
+  }
 
   /// Dernière position connue (cache), retournée immédiatement si disponible.
   static Future<Position?> getLastKnownPosition() async {
@@ -28,45 +107,71 @@ class LocationService {
     }
   }
 
-  static Future<Position?> getCurrentPosition() async {
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      return null;
-    }
+  static Future<bool> _ensurePermission() async {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) return false;
 
     LocationPermission permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        return null;
+      if (permission == LocationPermission.denied) return false;
+    }
+    if (permission == LocationPermission.deniedForever) return false;
+    return true;
+  }
+
+  /// Position courante haute précision (Android / iOS / Web).
+  /// Warm path : last-known déjà en cache côté appelant ; ici fix frais + retry + multi-échantillon.
+  /// [lightweight] : un seul fix (+ retry si > 15 m) — pour raffinement périodique.
+  static Future<Position?> getCurrentPosition({
+    LocationPrecisionMode mode = LocationPrecisionMode.booking,
+    bool lightweight = false,
+  }) async {
+    if (!await _ensurePermission()) return null;
+
+    try {
+      Position pos = await Geolocator.getCurrentPosition(
+        locationSettings: precisionSettings(
+          mode: mode,
+          timeLimit: const Duration(seconds: 10),
+        ),
+      );
+
+      // Retry si accuracy médiocre.
+      if (pos.accuracy > retryAccuracyMeters) {
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        try {
+          final retry = await Geolocator.getCurrentPosition(
+            locationSettings: precisionSettings(
+              mode: mode,
+              timeLimit: const Duration(seconds: 8),
+            ),
+          );
+          if (retry.accuracy < pos.accuracy) pos = retry;
+        } catch (_) {}
       }
-    }
 
-    if (permission == LocationPermission.deniedForever) {
-      return null;
-    }
+      // Multi-échantillon booking : 2e fix si toujours > 10 m (sauf raffinement léger).
+      if (!lightweight &&
+          mode == LocationPrecisionMode.booking &&
+          pos.accuracy > goodAccuracyMeters) {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        try {
+          final sample = await Geolocator.getCurrentPosition(
+            locationSettings: precisionSettings(
+              mode: mode,
+              timeLimit: const Duration(seconds: 6),
+            ),
+          );
+          if (sample.accuracy < pos.accuracy) pos = sample;
+        } catch (_) {}
+      }
 
-    // Précision maximale (visée 5–8 m) : best. TimeLimit court pour ne pas bloquer l’UI.
-    const locationSettings = LocationSettings(
-      accuracy: LocationAccuracy.best,
-      timeLimit: Duration(seconds: 10),
-    );
-    Position pos = await Geolocator.getCurrentPosition(
-      locationSettings: locationSettings,
-    );
-    if (pos.accuracy > 15) {
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
-      const retrySettings = LocationSettings(
-        accuracy: LocationAccuracy.best,
-        timeLimit: Duration(seconds: 8),
-      );
-      final retry = await Geolocator.getCurrentPosition(
-        locationSettings: retrySettings,
-      );
-      if (retry.accuracy < pos.accuracy) pos = retry;
+      _cachedPosition = pos;
+      return pos;
+    } catch (_) {
+      return _cachedPosition;
     }
-    _cachedPosition = pos;
-    return pos;
   }
 
   /// Retourne la région de l'utilisateur (ex. "Niamey, Niger", "Maradi, Niger") pour l'affichage sur la home.
@@ -136,14 +241,37 @@ class LocationService {
     double latitude,
     double longitude,
   ) async {
+    final query = <String, String>{
+      'latlng': '$latitude,$longitude',
+      'language': 'fr',
+      'region': 'ne',
+    };
+
+    // Web : proxy CORS `/api/geocode` (même pattern qu'AddressSearchService).
+    if (kIsWeb) {
+      try {
+        final uri = Uri.base.replace(
+          path: '/api/geocode',
+          queryParameters: query,
+        );
+        final response = await http.get(uri).timeout(_timeout);
+        if (response.statusCode != 200) return null;
+        final data = json.decode(response.body) as Map<String, dynamic>;
+        if (data['status'] != 'OK') return null;
+        final results = (data['results'] as List?) ?? [];
+        if (results.isEmpty) return null;
+        return results.first as Map<String, dynamic>;
+      } catch (_) {
+        return null;
+      }
+    }
+
     final uri = Uri.https(
       GoogleMapsConfig.directionsHost,
       GoogleMapsConfig.geocodePath,
       {
-        'latlng': '$latitude,$longitude',
+        ...query,
         'key': GoogleMapsConfig.apiKey,
-        'language': 'fr',
-        'region': 'ne',
       },
     );
     final response = await http.get(uri).timeout(_timeout);
@@ -277,11 +405,22 @@ class LocationService {
     );
   }
 
-  static Stream<Position> getPositionStream() {
+  /// Rayon du halo UI (mètres) lié à l'accuracy GPS.
+  static double accuracyHaloRadius(double? accuracyMeters) {
+    final a = accuracyMeters ?? 38;
+    return a.clamp(16.0, 90.0);
+  }
+
+  /// Stream position : tracking serré (course) ou idle (dashboard).
+  static Stream<Position> getPositionStream({
+    LocationPrecisionMode mode = LocationPrecisionMode.tracking,
+  }) {
+    final distanceFilter = mode == LocationPrecisionMode.tracking ? 4 : 10;
     return Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 10, // Update every 10 meters
+      locationSettings: precisionSettings(
+        mode: mode,
+        distanceFilter: distanceFilter,
+        indefinite: true,
       ),
     );
   }

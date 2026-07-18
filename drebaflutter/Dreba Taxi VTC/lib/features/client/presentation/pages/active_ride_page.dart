@@ -83,6 +83,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   double? _tipAmount;
   int? _rating;
   bool _ratingDialogShown = false;
+  /// True tant que la feuille de notation (ou le signalement) est ouverte.
+  bool _ratingFlowInProgress = false;
+  /// Empêche les sorties multiples (rebuilds stream → `context.go` en boucle).
+  bool _exitScheduled = false;
   _EndOfRideStage _endOfRideStage = _EndOfRideStage.summary;
   double? _completedFinalPrice;
   double _outstandingTotal = 0;
@@ -345,14 +349,29 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     final newStatus = booking.rideStatus ?? 'driver_approaching';
     setState(() {
       _booking = booking;
-      if (newStatus == 'arrived_destination') {
-        _endOfRideStage = _EndOfRideStage.summary;
-        _externalPaymentPendingConfirmation = false;
-      } else if (newStatus == 'en_route' ||
-          newStatus == 'departed' ||
-          newStatus == 'driver_approaching') {
-        _endOfRideStage = _EndOfRideStage.summary;
-        _externalPaymentPendingConfirmation = false;
+      // Ne jamais écraser payment/thanks : le service de completion écrit
+      // aussi `rideStatus: arrived_destination` avec `status: completed`,
+      // ce qui renvoyait à l'étape summary et déclenchait la modale + go().
+      final preserveEndOfRide =
+          _endOfRideStage == _EndOfRideStage.payment ||
+          _endOfRideStage == _EndOfRideStage.thanks ||
+          booking.status == 'completed' ||
+          booking.status == 'completing';
+      if (!preserveEndOfRide) {
+        if (newStatus == 'arrived_destination') {
+          _endOfRideStage = _EndOfRideStage.summary;
+          _externalPaymentPendingConfirmation = false;
+        } else if (newStatus == 'en_route' ||
+            newStatus == 'departed' ||
+            newStatus == 'driver_approaching') {
+          _endOfRideStage = _EndOfRideStage.summary;
+          _externalPaymentPendingConfirmation = false;
+        }
+      }
+      if (booking.status == 'completed' &&
+          _completedFinalPrice == null &&
+          booking.finalPrice != null) {
+        _completedFinalPrice = booking.finalPrice;
       }
     });
     unawaited(_ensureTripRoutePolyline());
@@ -1300,10 +1319,26 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   void _goBackToDashboard() {
+    if (_exitScheduled || _isDisposed) return;
+    _exitScheduled = true;
     FocusManager.instance.primaryFocus?.unfocus();
+    if (!mounted) return;
+    // Fermer d'éventuelles bottom sheets/dialogs avant le go() (évite crash web
+    // « Looking up a deactivated widget » / écran gris dashboard).
+    final navigator = Navigator.of(context, rootNavigator: true);
+    navigator.popUntil((route) => route is PageRoute);
     if (!mounted) return;
     final reset = DateTime.now().millisecondsSinceEpoch;
     context.go('/client-dashboard?tab=0&reset=$reset');
+  }
+
+  void _scheduleExitOnce() {
+    if (_exitScheduled || _ratingFlowInProgress || _isDisposed) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_isDisposed && mounted && !_ratingFlowInProgress) {
+        _goBackToDashboard();
+      }
+    });
   }
 
   void _blockRideExit() {
@@ -1369,48 +1404,50 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   Future<void> _showRatingIfNeeded() async {
-    final bookingId = widget.bookingId;
-    final alreadyRated = await _firestore.hasRideRating(bookingId);
-    if (!mounted || alreadyRated) {
-      if (mounted) _goBackToDashboard();
-      return;
-    }
-    final result = await showRateRideDialog(context);
-    if (!mounted) return;
-    if (result != null && _booking != null) {
-      final driverId = _booking!.driverId ?? '';
-      final clientId = _booking!.clientId ?? '';
-      final clientPhone = _booking!.clientPhone ?? '';
-      await _firestore.saveRideRating(
-        bookingId: bookingId,
-        driverId: driverId,
-        clientId: clientId,
-        clientPhone: clientPhone,
-        stars: result.stars,
-        comment: result.comment,
-      );
-      if (result.stars <= 2 && driverId.isNotEmpty && clientId.isNotEmpty) {
-        final report = await showReportDriverDialog(context);
-        if (report != null && mounted) {
-          await _firestore.reportDriver(
-            driverId: driverId,
-            clientId: clientId,
-            bookingId: bookingId,
-            reason: report.reason,
-            comment: report.comment,
-          );
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Signalement envoyé. Merci pour votre retour.'),
-                backgroundColor: AppTheme.primaryGreen,
-              ),
+    _ratingFlowInProgress = true;
+    try {
+      final bookingId = widget.bookingId;
+      final alreadyRated = await _firestore.hasRideRating(bookingId);
+      if (!mounted || alreadyRated) return;
+      final result = await showRateRideDialog(context);
+      if (!mounted) return;
+      if (result != null && _booking != null) {
+        final driverId = _booking!.driverId ?? '';
+        final clientId = _booking!.clientId ?? '';
+        final clientPhone = _booking!.clientPhone ?? '';
+        await _firestore.saveRideRating(
+          bookingId: bookingId,
+          driverId: driverId,
+          clientId: clientId,
+          clientPhone: clientPhone,
+          stars: result.stars,
+          comment: result.comment,
+        );
+        if (result.stars <= 2 && driverId.isNotEmpty && clientId.isNotEmpty) {
+          final report = await showReportDriverDialog(context);
+          if (report != null && mounted) {
+            await _firestore.reportDriver(
+              driverId: driverId,
+              clientId: clientId,
+              bookingId: bookingId,
+              reason: report.reason,
+              comment: report.comment,
             );
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Signalement envoyé. Merci pour votre retour.'),
+                  backgroundColor: AppTheme.primaryGreen,
+                ),
+              );
+            }
           }
         }
       }
+    } finally {
+      _ratingFlowInProgress = false;
+      if (!_isDisposed && mounted) _goBackToDashboard();
     }
-    if (mounted) _goBackToDashboard();
   }
 
   Future<void> _completeRide() async {
@@ -1444,10 +1481,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         qrCodeToUse = savedQrCode;
       } else {
         final scannedQrCode = await _scanQrCode(paymentMethod);
-        if (!mounted) {
-          setState(() => _isCompleting = false);
-          return;
-        }
+        if (!mounted) return;
         if (scannedQrCode == null) {
           setState(() => _isCompleting = false);
           return;
@@ -1620,27 +1654,41 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             }
             if (booking.status == 'completed' ||
                 booking.status == 'cancelled') {
+              // Fin de course réussie côté client : rester sur l'écran thanks
+              // (notation inline) — ne pas ouvrir la modale ni forcer un go().
               if (booking.status == 'completed' &&
-                  _endOfRideStage == _EndOfRideStage.thanks) {
+                  (_endOfRideStage == _EndOfRideStage.thanks ||
+                      _completedFinalPrice != null)) {
+                if (_endOfRideStage != _EndOfRideStage.thanks) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!_isDisposed &&
+                        mounted &&
+                        _endOfRideStage != _EndOfRideStage.thanks) {
+                      setState(() => _endOfRideStage = _EndOfRideStage.thanks);
+                    }
+                  });
+                }
                 return _buildCompletionSuccessStage();
               }
-              if (!_ratingDialogShown && booking.status == 'completed') {
+              if (booking.status == 'cancelled') {
+                _scheduleExitOnce();
+                return const Center(child: CircularProgressIndicator());
+              }
+              // Course terminée ailleurs (ex. chauffeur) sans écran thanks local.
+              if (!_ratingDialogShown) {
                 _ratingDialogShown = true;
-                _showRatingIfNeeded();
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Course terminée. Merci !'),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  }
+                  if (_isDisposed || !mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Course terminée. Merci !'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                  unawaited(_showRatingIfNeeded());
                 });
-              } else {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!_isDisposed && mounted) _goBackToDashboard();
-                });
+              } else if (!_ratingFlowInProgress) {
+                _scheduleExitOnce();
               }
               return const Center(child: CircularProgressIndicator());
             }

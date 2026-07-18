@@ -28,6 +28,7 @@ import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
+import '../../../../core/widgets/dreba_confirm_dialog.dart';
 import '../widgets/booking_search_experience.dart';
 
 double? _locationCoord(dynamic value) {
@@ -740,25 +741,16 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     if (!mounted) return;
 
     if (_bookingId == null) {
-      final quit = await showDialog<bool>(
+      final quit = await showDrebaConfirmDialog(
         context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Annuler la préparation ?'),
-          content: const Text(
+        style: DrebaConfirmStyle.search,
+        icon: Icons.exit_to_app_rounded,
+        title: 'Annuler la préparation ?',
+        message:
             'Votre demande n\'a pas encore été publiée. Voulez-vous quitter ?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Non'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Oui, quitter'),
-            ),
-          ],
-        ),
+        cancelLabel: 'Non',
+        confirmLabel: 'Oui, quitter',
+        isDestructive: true,
       );
       if (quit == true && mounted) {
         AppNavigationHelper.exitToClientDashboard(context);
@@ -766,29 +758,16 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       return;
     }
 
-    final cancel = await showDialog<bool>(
+    final cancel = await showDrebaConfirmDialog(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Course en cours'),
-        content: const Text(
+      style: DrebaConfirmStyle.search,
+      icon: Icons.search_off_rounded,
+      title: 'Course en cours',
+      message:
           'La recherche de chauffeur est en cours. Pour quitter, vous devez annuler la demande.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Continuer l\'attente'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.errorRed,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Annuler la demande'),
-          ),
-        ],
-      ),
+      cancelLabel: 'Continuer',
+      confirmLabel: 'Annuler',
+      isDestructive: true,
     );
 
     if (cancel == true && mounted) {

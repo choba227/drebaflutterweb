@@ -134,60 +134,78 @@ class _RideChatSheetState extends State<_RideChatSheet> {
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheetBg = isDark ? AppTheme.darkSurface : Colors.white;
+    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
+    final secondaryColor =
+        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
+
     return SafeArea(
       top: false,
-      child: Container(
-        height: MediaQuery.of(context).size.height * 0.76,
-        margin: EdgeInsets.only(bottom: bottomInset),
-        decoration: BoxDecoration(
-          color: isDark ? AppTheme.darkSurface : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 42,
-              height: 4,
-              decoration: BoxDecoration(
-                color: isDark ? AppTheme.grey700 : AppTheme.grey300,
-                borderRadius: BorderRadius.circular(2),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Container(
+            height: MediaQuery.of(context).size.height * 0.76,
+            margin: EdgeInsets.only(bottom: bottomInset),
+            decoration: BoxDecoration(
+              color: sheetBg,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(30),
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.14),
+                  blurRadius: 24,
+                  offset: const Offset(0, -6),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Messagerie course',
-                          style: GoogleFonts.poppins(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          widget.counterpartName,
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            color: isDark
-                                ? AppTheme.darkTextSecondary
-                                : AppTheme.grey600,
-                          ),
-                        ),
-                      ],
-                    ),
+            child: Column(
+              children: [
+                const SizedBox(height: 12),
+                Container(
+                  width: 46,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: borderColor,
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 10, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Messagerie course',
+                              style: GoogleFonts.poppins(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              widget.counterpartName,
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: secondaryColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
+                Divider(height: 1, color: borderColor),
             Expanded(
               child: StreamBuilder<List<Map<String, dynamic>>>(
                 stream: _firestore.watchRideChatMessages(widget.bookingId),
@@ -295,86 +313,106 @@ class _RideChatSheetState extends State<_RideChatSheet> {
                 },
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-              child: SizedBox(
-                height: 38,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _quickMessages.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final label = _quickMessages[index];
-                    return ActionChip(
-                      label: Text(
-                        label,
-                        style: GoogleFonts.poppins(fontSize: 12),
-                      ),
-                      onPressed:
-                          _isSending ? null : () => _sendQuickMessage(label),
-                      backgroundColor:
-                          isDark ? AppTheme.grey800 : AppTheme.grey100,
-                      side: BorderSide.none,
-                    );
-                  },
-                ),
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                12,
-                8,
-                12,
-                12 + MediaQuery.of(context).padding.bottom,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _textController,
-                      minLines: 1,
-                      maxLines: 4,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: 'Écrire un message...',
-                        filled: true,
-                        fillColor: isDark ? AppTheme.grey800 : AppTheme.grey100,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                      ),
-                      onSubmitted: (_) => _sendMessage(),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _isSending ? null : _sendMessage,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.primaryOrange,
-                      foregroundColor: Colors.white,
-                      shape: const CircleBorder(),
-                      padding: const EdgeInsets.all(12),
-                    ),
-                    child: _isSending
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
+                  child: SizedBox(
+                    height: 38,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _quickMessages.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, index) {
+                        final label = _quickMessages[index];
+                        return ActionChip(
+                          label: Text(
+                            label,
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                             ),
-                          )
-                        : const Icon(Icons.send_rounded, size: 20),
+                          ),
+                          onPressed: _isSending
+                              ? null
+                              : () => _sendQuickMessage(label),
+                          backgroundColor: isDark
+                              ? AppTheme.darkSurfaceContainer
+                              : AppTheme.grey100,
+                          side: BorderSide(color: borderColor),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ],
-              ),
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    18,
+                    8,
+                    18,
+                    14 + MediaQuery.of(context).padding.bottom,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _textController,
+                          minLines: 1,
+                          maxLines: 4,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: InputDecoration(
+                            hintText: 'Écrire un message...',
+                            hintStyle: GoogleFonts.poppins(
+                              fontSize: 14,
+                              color: secondaryColor,
+                            ),
+                            filled: true,
+                            fillColor: isDark
+                                ? AppTheme.darkSurfaceContainer
+                                : AppTheme.grey100,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide.none,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                          ),
+                          style: GoogleFonts.poppins(fontSize: 14),
+                          onSubmitted: (_) => _sendMessage(),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton(
+                        onPressed: _isSending ? null : _sendMessage,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppTheme.primaryOrange,
+                          foregroundColor: AppTheme.primaryBlack,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          padding: const EdgeInsets.all(14),
+                          minimumSize: const Size(48, 48),
+                        ),
+                        child: _isSending
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppTheme.primaryBlack,
+                                ),
+                              )
+                            : const Icon(Icons.send_rounded, size: 20),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

@@ -100,34 +100,39 @@ class TripTimeline extends StatelessWidget {
           },
         ),
         const SizedBox(height: 4),
-        Row(
-          children: [
-            Expanded(
-              child: _EndpointLabel(
-                title: 'Prise en charge',
-                subtitle: pickupTimeLabel,
-                align: TextAlign.left,
-              ),
-            ),
-            Expanded(
-              child: Text(
-                'En cours',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: ActiveRideTokens.drebaYellow,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final compactLabels = constraints.maxWidth < 340;
+            return Row(
+              children: [
+                Expanded(
+                  child: _EndpointLabel(
+                    title: compactLabels ? 'Départ' : 'Prise en charge',
+                    subtitle: pickupTimeLabel,
+                    align: TextAlign.left,
+                  ),
                 ),
-              ),
-            ),
-            Expanded(
-              child: _EndpointLabel(
-                title: 'Arrivée prévue',
-                subtitle: arrivalTimeLabel,
-                align: TextAlign.right,
-              ),
-            ),
-          ],
+                Expanded(
+                  child: Text(
+                    'En cours',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                      fontSize: compactLabels ? 11 : 12,
+                      fontWeight: FontWeight.w600,
+                      color: ActiveRideTokens.drebaYellow,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: _EndpointLabel(
+                    title: compactLabels ? 'Arrivée' : 'Arrivée prévue',
+                    subtitle: arrivalTimeLabel,
+                    align: TextAlign.right,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ],
     );

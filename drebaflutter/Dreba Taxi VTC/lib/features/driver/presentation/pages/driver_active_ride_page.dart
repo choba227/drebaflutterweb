@@ -63,6 +63,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   final ValueNotifier<Position?> _driverPositionNotifier =
       ValueNotifier<Position?>(null);
   bool _isUpdating = false;
+  bool _exitScheduled = false;
   bool _isCancelling = false;
   Timer? _locationTimer;
   Timer? _autoCollapsePanelsTimer;
@@ -758,7 +759,10 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
           backgroundColor: AppTheme.accentGold,
         ),
       );
-      context.go('/driver-dashboard?tab=0');
+      if (!_exitScheduled) {
+        _exitScheduled = true;
+        context.go('/driver-dashboard?tab=0');
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -799,9 +803,14 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     }
 
     if (_booking!.status == 'completed' || _booking!.status == 'cancelled') {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_isDisposed) context.go('/driver-dashboard?tab=0');
-      });
+      if (!_exitScheduled) {
+        _exitScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_isDisposed) {
+            context.go('/driver-dashboard?tab=0');
+          }
+        });
+      }
       return const Scaffold(
         backgroundColor: Colors.white,
         body: Center(

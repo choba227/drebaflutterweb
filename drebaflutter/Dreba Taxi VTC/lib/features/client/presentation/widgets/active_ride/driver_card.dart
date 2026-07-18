@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../../core/utils/responsive_helper.dart';
 import 'active_ride_tokens.dart';
 
 /// Carte chauffeur : photo, nom, note, véhicule, plaque, message.
@@ -29,13 +30,17 @@ class DriverCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ratingText =
         (rating != null && rating! > 0) ? rating!.toStringAsFixed(1) : null;
+    final compact = ResponsiveHelper.isVerySmallScreen(context) ||
+        ActiveRideTokens.isCompactHeight(context);
+    final avatarSize = compact ? 56.0 : 72.0;
+    final nameSize = compact ? 16.0 : 18.0;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
-          width: 72,
-          height: 72,
+          width: avatarSize,
+          height: avatarSize,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(color: ActiveRideTokens.drebaYellow, width: 3),
@@ -45,15 +50,15 @@ class DriverCard extends StatelessWidget {
                 ? CachedNetworkImage(
                     imageUrl: avatarUrl!,
                     fit: BoxFit.cover,
-                    width: 72,
-                    height: 72,
-                    placeholder: (_, __) => _avatarPlaceholder(),
-                    errorWidget: (_, __, ___) => _avatarPlaceholder(),
+                    width: avatarSize,
+                    height: avatarSize,
+                    placeholder: (_, __) => _avatarPlaceholder(compact),
+                    errorWidget: (_, __, ___) => _avatarPlaceholder(compact),
                   )
-                : _avatarPlaceholder(),
+                : _avatarPlaceholder(compact),
           ),
         ),
-        const SizedBox(width: 14),
+        SizedBox(width: compact ? 10 : 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -64,7 +69,7 @@ class DriverCard extends StatelessWidget {
                     child: Text(
                       name,
                       style: GoogleFonts.poppins(
-                        fontSize: 18,
+                        fontSize: nameSize,
                         fontWeight: FontWeight.w600,
                         color: ActiveRideTokens.textPrimary,
                         height: 1.2,
@@ -134,12 +139,12 @@ class DriverCard extends StatelessWidget {
     );
   }
 
-  Widget _avatarPlaceholder() {
+  Widget _avatarPlaceholder([bool compact = false]) {
     return ColoredBox(
       color: ActiveRideTokens.chipBg,
       child: Icon(
         Icons.person_rounded,
-        size: 36,
+        size: compact ? 28 : 36,
         color: ActiveRideTokens.drebaYellow,
       ),
     );

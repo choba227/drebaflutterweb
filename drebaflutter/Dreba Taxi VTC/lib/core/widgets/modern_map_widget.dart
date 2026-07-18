@@ -263,7 +263,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       mapType: MapType.normal,
       style: isDark
           ? GoogleMapsConfig.mapStyleDark
-          : GoogleMapsConfig.mapStyleLightGray,
+          : GoogleMapsConfig.mapStyleDrebaLight,
       onMapCreated: (controller) {
         _controller = controller;
         if (!_mapController.isCompleted) {

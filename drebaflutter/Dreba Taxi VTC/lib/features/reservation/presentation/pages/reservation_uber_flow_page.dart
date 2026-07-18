@@ -137,9 +137,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _destinationCoordsLocked = false;
   double? _lastPickupAccuracy;
   Timer? _pickupRefinementTimer;
-  static const int _maxPickupRefinements = 4;
+  /// Raffinement GPS : un peu plus agressif native, plus léger sur web.
+  static int get _maxPickupRefinements => kIsWeb ? 3 : 5;
   int _pickupRefinementCount = 0;
-  static const double _goodAccuracyMeters = 10.0;
+  static const double _goodAccuracyMeters =
+      LocationService.goodAccuracyMeters;
   String _rideFor = 'me';
   final _passengerNameController = TextEditingController();
   final _passengerPhoneController = TextEditingController();
@@ -447,7 +449,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           }
         }
       });
-      if (wasPickupNull && !kIsWeb) _startPickupRefinement(pos.accuracy);
+      if (wasPickupNull) {
+        _lastPickupAccuracy = pos.accuracy;
+        _startPickupRefinement(pos.accuracy);
+        // Upgrade silencieux vers un fix frais haute précision (last-known peut être médiocre).
+        if (pos.accuracy > LocationService.retryAccuracyMeters) {
+          unawaited(_upgradePickupPrecision());
+        }
+      }
     } else {
       if (mounted) {
         setState(() {
@@ -1583,14 +1592,19 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   Set<Circle> _buildStep1LocationCircles() {
     final pickup = _pickupLocation;
     if (pickup == null) return const {};
-    const blue = Color(0xFF2196F3);
+    final accuracy = _lastPickupAccuracy;
+    final radius = LocationService.accuracyHaloRadius(accuracy);
+    final isGood =
+        accuracy != null && accuracy <= _goodAccuracyMeters;
+    final color =
+        isGood ? const Color(0xFF1E88E5) : const Color(0xFFFFA000);
     return {
       Circle(
         circleId: const CircleId('client_location_halo'),
         center: pickup,
-        radius: 38,
-        fillColor: blue.withValues(alpha: 0.12),
-        strokeColor: blue.withValues(alpha: 0.35),
+        radius: radius,
+        fillColor: color.withValues(alpha: 0.14),
+        strokeColor: color.withValues(alpha: 0.42),
         strokeWidth: 2,
       ),
     };
@@ -1738,12 +1752,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   /// Rafraîchit la position de départ en arrière-plan tant que le client choisit la destination.
+  /// Actif aussi sur web (intervalle un peu plus long).
   void _startPickupRefinement(double initialAccuracy) {
-    if (kIsWeb) return;
     _stopPickupRefinement();
     _lastPickupAccuracy = initialAccuracy;
     _pickupRefinementCount = 0;
     if (initialAccuracy <= _goodAccuracyMeters) return;
+    final interval = kIsWeb
+        ? const Duration(seconds: 6)
+        : const Duration(seconds: 4);
     void scheduleNext() {
       if (!mounted ||
           !_pickupFromMyPosition ||
@@ -1753,7 +1770,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _stopPickupRefinement();
         return;
       }
-      _pickupRefinementTimer = Timer(const Duration(seconds: 5), () async {
+      _pickupRefinementTimer = Timer(interval, () async {
         if (!mounted) return;
         final shouldContinue = await _refinePickupLocation();
         if (mounted && shouldContinue) scheduleNext();
@@ -1761,6 +1778,27 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
 
     scheduleNext();
+  }
+
+  /// Remplace un last-known médiocre par un fix booking haute précision.
+  Future<void> _upgradePickupPrecision() async {
+    if (!_pickupFromMyPosition || _step != 1) return;
+    try {
+      final pos = await LocationService.getCurrentPosition(
+        mode: LocationPrecisionMode.booking,
+      );
+      if (pos == null || !mounted || !_pickupFromMyPosition) return;
+      if ((_lastPickupAccuracy ?? double.infinity) <= pos.accuracy) return;
+      setState(() {
+        _pickupLocation = LatLng(pos.latitude, pos.longitude);
+        _lastPickupAccuracy = pos.accuracy;
+      });
+      if (_destinationCoordsLocked ||
+          _destinationController.text.trim().isNotEmpty) {
+        _scheduleRoutePolyline();
+      }
+      _startPickupRefinement(pos.accuracy);
+    } catch (_) {}
   }
 
   /// Retourne true si on doit continuer le raffinement.
@@ -1772,7 +1810,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
     _pickupRefinementCount++;
     try {
-      final pos = await LocationService.getCurrentPosition();
+      final pos = await LocationService.getCurrentPosition(lightweight: true);
       if (pos == null || !mounted)
         return _pickupRefinementCount < _maxPickupRefinements;
       final acc = pos.accuracy;
@@ -1782,9 +1820,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _lastPickupAccuracy = acc;
       final latLng = LatLng(pos.latitude, pos.longitude);
       if (!mounted || !_pickupFromMyPosition) return false;
-      // Raffinement silencieux : met à jour le point bleu sans bouger la carte ni la recherche.
+      // Raffinement silencieux : met à jour le point bleu + halo sans bouger la carte ni la recherche.
       setState(() {
         _pickupLocation = latLng;
+        _lastPickupAccuracy = acc;
       });
       if (_destinationCoordsLocked ||
           _destinationController.text.trim().isNotEmpty) {
@@ -1830,6 +1869,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _pickupFromMyPosition = true;
         _pickupCoordsLocked = false;
         _pickupLocation = latLng;
+        _lastPickupAccuracy = pos.accuracy;
         _pickupAddress = addr;
         _pickupController.text = addr;
         _showPickupSuggestions = false;
@@ -2460,7 +2500,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     ? GoogleMapsConfig.mapStyleDark
                     : (_isWeakConnection
                           ? GoogleMapsConfig.mapStyleEconomy
-                          : null),
+                          : GoogleMapsConfig.mapStyleDrebaLight),
                 onMapCreated: (ctrl) {
                   if (!_mapCompleter.isCompleted) {
                     _mapCompleter.complete(ctrl);
@@ -2478,42 +2518,73 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   right: 0,
                   child: FrequentPlaceSuggestionBanner(),
                 ),
+              // Feedback précision GPS (halo ambre → bleu) — n'altère pas le flux.
+              if (_pickupFromMyPosition &&
+                  _lastPickupAccuracy != null &&
+                  _lastPickupAccuracy! > _goodAccuracyMeters)
+                Positioned(
+                  top: widget.embeddedInDashboard ? 52 : 12,
+                  left: 12,
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      opacity: 1,
+                      duration: const Duration(milliseconds: 220),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cardBg.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFFFFA000).withValues(alpha: 0.45),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.06),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.gps_fixed,
+                              size: 14,
+                              color: Color(0xFFFFA000),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Précision ±${_lastPickupAccuracy!.round()} m',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Align(
                 alignment: Alignment.center,
                 child: IgnorePointer(
                   child: TweenAnimationBuilder<double>(
                     key: ValueKey<int>(_centerPinDropNonce),
-                    tween: Tween<double>(begin: -44, end: -29),
-                    duration: const Duration(milliseconds: 360),
+                    tween: Tween<double>(begin: -48, end: -32),
+                    duration: const Duration(milliseconds: 380),
                     curve: Curves.easeOutBack,
                     builder: (context, y, child) =>
                         Transform.translate(offset: Offset(0, y), child: child),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.onSurface,
-                            border: Border.all(color: sheetBg, width: 2),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        Container(
-                          width: 3,
-                          height: 20,
-                          color: AppTheme.primaryOrange,
-                        ),
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: const BoxDecoration(
-                            color: AppTheme.accentGold,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
+                    child: MapUberStyleHelper.centerMapPin(
+                      headColor: theme.colorScheme.onSurface,
+                      stemColor: AppTheme.primaryOrange,
+                      tipColor: AppTheme.accentGold,
                     ),
                   ),
                 ),
@@ -2525,8 +2596,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Material(
-                      elevation: 2,
-                      borderRadius: BorderRadius.circular(8),
+                      elevation: 3,
+                      shadowColor: Colors.black26,
+                      borderRadius: BorderRadius.circular(12),
                       color: cardBg,
                       child: InkWell(
                         onTap: () async {
@@ -2542,10 +2614,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                             ),
                           );
                         },
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(12),
                         child: SizedBox(
-                          width: 36,
-                          height: 36,
+                          width: 40,
+                          height: 40,
                           child: Icon(
                             Icons.add,
                             color: theme.colorScheme.onSurface,
@@ -2554,10 +2626,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         ),
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Material(
-                      elevation: 2,
-                      borderRadius: BorderRadius.circular(8),
+                      elevation: 3,
+                      shadowColor: Colors.black26,
+                      borderRadius: BorderRadius.circular(12),
                       color: cardBg,
                       child: InkWell(
                         onTap: () async {
@@ -2573,10 +2646,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                             ),
                           );
                         },
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(12),
                         child: SizedBox(
-                          width: 36,
-                          height: 36,
+                          width: 40,
+                          height: 40,
                           child: Icon(
                             Icons.remove,
                             color: theme.colorScheme.onSurface,

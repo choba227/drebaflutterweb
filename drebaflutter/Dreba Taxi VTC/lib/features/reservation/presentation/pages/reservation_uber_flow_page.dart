@@ -4125,51 +4125,47 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   SizedBox(height: sp * 0.7),
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      Expanded(
-                        child: _step4DetailCard(
-                          iconWidget: SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: Transform.scale(
-                              scale: _taxiCategory == 'simple' ? 1.16 : 1.10,
-                              child: DrebaVehicleImage(
-                                serviceType:
-                                    _categoryServiceTypes[_taxiCategory] ??
-                                    _taxiCategory.toUpperCase(),
-                                width: 28,
-                                height: 28,
-                                fallbackIconSize: 22,
-                                fallbackColor: AppTheme.primaryOrange,
-                              ),
+                      _step4DetailCard(
+                        iconWidget: SizedBox(
+                          width: 30,
+                          height: 30,
+                          child: Transform.scale(
+                            scale: _taxiCategory == 'simple' ? 1.16 : 1.10,
+                            child: DrebaVehicleImage(
+                              serviceType:
+                                  _categoryServiceTypes[_taxiCategory] ??
+                                  _taxiCategory.toUpperCase(),
+                              width: 30,
+                              height: 30,
+                              fallbackIconSize: 22,
+                              fallbackColor: AppTheme.primaryOrange,
                             ),
                           ),
-                          label: 'Catégorie',
-                          value: _taxiCategory == 'simple'
-                              ? 'Simple'
-                              : _taxiCategory == 'standard'
-                              ? 'Standard'
-                              : _taxiCategory == 'vip'
-                              ? 'VIP'
-                              : _taxiCategory.toUpperCase(),
-                          cardBg: cardBg,
-                          borderColor: borderColor,
                         ),
+                        label: 'Catégorie',
+                        value: _taxiCategory == 'simple'
+                            ? 'Simple'
+                            : _taxiCategory == 'standard'
+                            ? 'Standard'
+                            : _taxiCategory == 'vip'
+                            ? 'VIP'
+                            : _taxiCategory.toUpperCase(),
+                        cardBg: cardBg,
+                        borderColor: borderColor,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _step4DetailCard(
-                          iconWidget: Icon(
-                            _paymentMethodIcon(),
-                            color: AppTheme.primaryOrange,
-                            size: 20,
-                          ),
-                          label: 'Paiement',
-                          value: _paymentMethodLabel(),
-                          cardBg: cardBg,
-                          borderColor: borderColor,
-                          onTap: _editConfirmationPaymentMethod,
+                      _step4DetailCard(
+                        iconWidget: Icon(
+                          _paymentMethodIcon(),
+                          color: AppTheme.primaryOrange,
+                          size: 22,
                         ),
+                        label: 'Paiement',
+                        value: _paymentMethodLabel(),
+                        cardBg: cardBg,
+                        borderColor: borderColor,
+                        onTap: _editConfirmationPaymentMethod,
                       ),
                     ],
                   ),
@@ -4432,26 +4428,75 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     required Color borderColor,
     VoidCallback? onTap,
   }) {
-    final content = Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+    const double circleSize = 68;
+    final circle = Container(
+      width: circleSize,
+      height: circleSize,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
+        shape: BoxShape.circle,
         color: cardBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: borderColor),
+        border: Border.all(color: borderColor, width: 1.2),
       ),
+      child: iconWidget,
+    );
+
+    final tappableCircle = onTap == null
+        ? circle
+        : Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: const CircleBorder(),
+              child: circle,
+            ),
+          );
+
+    return SizedBox(
+      width: 96,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(height: 28, child: Center(child: iconWidget)),
-          const SizedBox(height: 4),
+          Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              tappableCircle,
+              if (onTap != null)
+                Positioned(
+                  right: -2,
+                  bottom: -2,
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppTheme.primaryOrange,
+                      border: Border.all(color: cardBg, width: 1.5),
+                    ),
+                    child: const Icon(
+                      Icons.edit_rounded,
+                      size: 12,
+                      color: AppTheme.primaryBlack,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
           Text(
             label,
+            textAlign: TextAlign.center,
             style: GoogleFonts.poppins(
               fontSize: 10,
               color: AppTheme.grey500,
               fontWeight: FontWeight.w600,
+              height: 1.1,
             ),
           ),
+          const SizedBox(height: 2),
           Text(
             value,
             textAlign: TextAlign.center,
@@ -4460,26 +4505,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             style: GoogleFonts.poppins(
               fontSize: 12,
               fontWeight: FontWeight.w700,
+              height: 1.15,
             ),
           ),
-          if (onTap != null) ...[
-            const SizedBox(height: 2),
-            Icon(
-              Icons.edit_outlined,
-              size: 12,
-              color: AppTheme.grey400,
-            ),
-          ],
         ],
-      ),
-    );
-    if (onTap == null) return content;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: content,
       ),
     );
   }

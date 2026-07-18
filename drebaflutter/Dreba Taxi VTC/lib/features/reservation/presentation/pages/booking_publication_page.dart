@@ -23,6 +23,7 @@ import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/booking_publication_draft_store.dart';
 import '../../../../core/utils/firestore_error_helper.dart';
 import '../../../../core/utils/firestore_payload_helper.dart';
+import '../../../../core/utils/locked_price_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/widgets/common/score_badge.dart';
@@ -295,13 +296,28 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       if (draft.paymentTiming == 'now' && draft.clientId != null) {
         final clientId = draft.clientId!;
         final rideEst = draft.estimatedPrice ?? 0.0;
-        final outstanding = await ClientOutstandingService.getOutstandingAmount(
-          clientId,
+        await WalletService.prepareClientWalletSession(
+          clientId: clientId,
+          phoneE164: draft.clientPhone,
         );
-        final totalDue = rideEst + outstanding;
+        final outstanding =
+            await ClientOutstandingService.getOutstandingForSession(
+              clientId: clientId,
+              phoneE164: draft.clientPhone,
+            );
+        final totalDue = LockedPriceHelper.clientPayableTotal(
+          lockedRideFare: rideEst,
+          outstandingAmount: outstanding,
+        );
         if (draft.paymentMethod == 'wallet') {
+          final canonicalId =
+              WalletService.canonicalClientWalletId(
+                clientId: clientId,
+                phoneE164: draft.clientPhone,
+              ) ??
+              clientId;
           final ok = await WalletService.debitClientWallet(
-            clientId: clientId,
+            clientId: canonicalId,
             amount: totalDue,
             bookingId: _bookingId!,
             description: outstanding > 0
@@ -324,8 +340,9 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             if (outstanding > 0) 'walletPrepaidOutstandingAmount': outstanding,
           });
           if (outstanding > 0) {
-            await ClientOutstandingService.settleAllPendingForClient(
+            await ClientOutstandingService.settleAllPendingForSession(
               clientId: clientId,
+              phoneE164: draft.clientPhone,
               settlementBookingId: _bookingId!,
             );
           }

@@ -349,6 +349,7 @@ class FirestoreService {
         bookingId: bookingId,
         acceptedAt: acceptedAt,
         rideStatus: booking?.rideStatus,
+        phoneE164: booking?.clientPhone,
       );
 
       if (wasAcceptedByDriver) {

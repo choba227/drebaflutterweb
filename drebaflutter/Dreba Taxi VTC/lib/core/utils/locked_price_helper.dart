@@ -2,10 +2,26 @@ import '../models/booking_model.dart';
 import '../services/pricing_service.dart';
 
 /// Résolution du prix contractuel (devis verrouillé) vs recalcul live.
+///
+/// Le prix verrouillé concerne **uniquement la course**. Les montants à
+/// régulariser (pénalités d'annulation) et le pourboire s'ajoutent à part
+/// via [clientPayableTotal] — jamais fusionnés dans [contractPrice].
 class LockedPriceHelper {
   LockedPriceHelper._();
 
-  /// Prix à facturer au client : lockedPrice > quotedPrice > estimatedPrice.
+  /// Total client = prix course verrouillé + régularisation + pourboire.
+  static double clientPayableTotal({
+    required double lockedRideFare,
+    double outstandingAmount = 0,
+    double tipAmount = 0,
+  }) {
+    final ride = lockedRideFare > 0 ? lockedRideFare : 0.0;
+    final outstanding = outstandingAmount > 0 ? outstandingAmount : 0.0;
+    final tip = tipAmount > 0 ? tipAmount : 0.0;
+    return ride + outstanding + tip;
+  }
+
+  /// Prix à facturer au client pour la course : lockedPrice > quotedPrice > estimatedPrice.
   static double? contractPrice(Booking booking) {
     final locked = _readNum(booking.lockedPrice);
     if (locked != null && locked > 0) return locked;

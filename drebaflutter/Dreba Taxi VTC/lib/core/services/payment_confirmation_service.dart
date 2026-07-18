@@ -222,13 +222,16 @@ class PaymentConfirmationService {
       if (invoice.clientId != null &&
           invoice.clientId!.isNotEmpty &&
           outstanding > 0) {
-        await ClientOutstandingService.settleAllPendingForClient(
-          clientId: invoice.clientId!,
+        await ClientOutstandingService.settleAllPendingForSession(
+          clientId: invoice.clientId,
+          phoneE164: invoice.clientPhone,
           settlementBookingId: bookingId,
           invoiceId: invoiceDoc.id,
         );
         await _firestore.collection('bookings').doc(bookingId).set({
           'outstandingSettledAmount': outstanding,
+          'clientTotalCharged':
+              invoice.clientTotalCharged ?? invoice.finalPrice,
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       }

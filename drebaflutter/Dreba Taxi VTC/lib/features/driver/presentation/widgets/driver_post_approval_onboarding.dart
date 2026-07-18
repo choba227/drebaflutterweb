@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/services/firestore_service.dart';
@@ -58,7 +59,7 @@ class _DriverPostApprovalOnboardingState
     ),
   ];
 
-  Future<void> _finish() async {
+  Future<void> _finish({bool openTraining = false}) async {
     if (_isSaving) return;
     setState(() => _isSaving = true);
     try {
@@ -66,7 +67,14 @@ class _DriverPostApprovalOnboardingState
         'postApprovalOnboardingCompleted': true,
         'postApprovalOnboardingCompletedAt': DateTime.now().toIso8601String(),
       });
-      if (mounted) widget.onCompleted();
+      if (!mounted) return;
+      widget.onCompleted();
+      if (openTraining) {
+        // Laisse l’overlay se retirer avant d’ouvrir la formation.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) context.push('/driver-training');
+        });
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -169,12 +177,23 @@ class _DriverPostApprovalOnboardingState
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: Text(
-                    _step < _steps.length - 1 ? 'Suivant' : 'Commencer à conduire',
+                    _step < _steps.length - 1
+                        ? 'Suivant'
+                        : 'Commencer à conduire',
                     style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
-              if (_step > 0)
+              if (_step == _steps.length - 1)
+                TextButton(
+                  onPressed:
+                      _isSaving ? null : () => _finish(openTraining: true),
+                  child: Text(
+                    'Voir la formation',
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                  ),
+                )
+              else if (_step > 0)
                 TextButton(
                   onPressed: _isSaving ? null : _finish,
                   child: const Text('Passer'),

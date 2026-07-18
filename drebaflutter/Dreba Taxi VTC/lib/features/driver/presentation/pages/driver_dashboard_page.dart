@@ -9,6 +9,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/models/booking_model.dart';
 import '../../../../core/models/driver_model.dart';
@@ -41,6 +42,7 @@ import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/widgets/transaction_receipt_widget.dart';
 import '../../../../core/utils/booking_route_guard.dart';
+import '../training/driver_training_content.dart';
 import '../widgets/driver_ride_invoices_section.dart';
 import '../widgets/driver_pending_request_map_sheet.dart';
 import '../widgets/driver_withdraw_request_dialog.dart';
@@ -162,6 +164,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   int _nearbyPendingCount = 0;
   double _commissionPercentOnAccept = PricingService.commissionPercentCached;
   bool _isWithdrawing = false;
+  /// Bannière formation Accueil (dismissible, non bloquante).
+  bool _trainingBannerDismissed = true;
 
   @override
   void initState() {
@@ -291,6 +295,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           _vehicleColorController.text = driver.vehicleColor ?? '';
         }
       });
+      unawaited(_loadTrainingBannerState(driverId));
 
       // Si le chauffeur est en ligne mais qu'il n'y a pas de listener actif, le démarrer
       if (_isOnline && _locationSub == null && _driverId != null) {
@@ -1355,10 +1360,125 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     );
   }
 
+  Future<void> _loadTrainingBannerState(String driverId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final dismissed =
+          prefs.getBool('training_banner_dismissed_$driverId') == true;
+      final trainingDone =
+          (_driverData?.trainingVersion ?? 0) >= kDriverTrainingVersion;
+      if (!mounted) return;
+      setState(() => _trainingBannerDismissed = dismissed || trainingDone);
+    } catch (_) {
+      if (mounted) setState(() => _trainingBannerDismissed = false);
+    }
+  }
+
+  Future<void> _dismissTrainingBanner() async {
+    final driverId = _driverId;
+    setState(() => _trainingBannerDismissed = true);
+    if (driverId == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('training_banner_dismissed_$driverId', true);
+    } catch (_) {}
+  }
+
+  Future<void> _openDriverTraining() async {
+    HapticFeedbackHelper.selection();
+    await context.push('/driver-training');
+    if (!mounted) return;
+    await _loadDriverData();
+  }
+
+  bool get _showTrainingBanner {
+    if (_trainingBannerDismissed) return false;
+    if (_driverData?.status != 'approved') return false;
+    if (_driverData?.postApprovalOnboardingCompleted != true) return false;
+    return (_driverData?.trainingVersion ?? 0) < kDriverTrainingVersion;
+  }
+
+  Widget _buildTrainingHomeBanner() {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return Material(
+      color: isDark ? AppTheme.darkCard : Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: _openDriverTraining,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppTheme.accentGold.withValues(alpha: 0.4),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppTheme.accentGold.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.school_rounded,
+                  color: AppTheme.accentGold,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Formation chauffeur',
+                      style: GoogleFonts.poppins(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    Text(
+                      'Modules courts pour bien démarrer',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: isDark
+                            ? AppTheme.darkTextSecondary
+                            : AppTheme.grey600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Masquer',
+                onPressed: _dismissTrainingBanner,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 20,
+                  color: isDark ? AppTheme.darkTextTertiary : AppTheme.grey500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHomeTab() {
     return ListView(
       padding: ResponsiveHelper.containerPadding(context),
       children: [
+        if (_showTrainingBanner) ...[
+          _buildTrainingHomeBanner(),
+          const SizedBox(height: 16),
+        ],
         _buildNetRevenueCard(),
         const SizedBox(height: 16),
         StreamBuilder<double>(

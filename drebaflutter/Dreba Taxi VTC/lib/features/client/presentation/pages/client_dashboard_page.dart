@@ -33,6 +33,7 @@ import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/dreba_vehicle_image.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
+import '../../../../core/widgets/outstanding_regularization_banner.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/ride_receipt_export.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
@@ -2912,33 +2913,18 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   ),
                 ),
                 SizedBox(height: ResponsiveHelper.sectionSpacing(context)),
-                if (outstanding > 0)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryOrange.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppTheme.primaryOrange.withOpacity(0.5),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.receipt_long, color: AppTheme.primaryOrange),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            '${outstanding.toStringAsFixed(0)} FCFA à régulariser : solde insuffisant lors d\'une annulation — ce montant sera ajouté automatiquement sur la facture de votre prochaine course.',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              color: Theme.of(context).colorScheme.onSurface,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                if (outstanding > 0) ...[
+                  OutstandingRegularizationBanner(
+                    amountFcfa: outstanding,
+                    clientId: _clientId,
+                    phoneE164: _clientPhoneE164,
+                    onPaid: () {
+                      // Rafraîchit le stream portefeuille après paiement.
+                      setState(() {});
+                    },
                   ),
+                  const SizedBox(height: 16),
+                ],
                 Container(
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(

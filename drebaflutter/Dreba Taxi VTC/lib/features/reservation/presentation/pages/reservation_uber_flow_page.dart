@@ -26,6 +26,7 @@ import '../../../../core/services/client_outstanding_service.dart';
 import '../../../../core/services/wallet_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/dreba_vehicle_image.dart';
+import '../../../../core/widgets/outstanding_regularization_banner.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/booking_publication_draft_store.dart';
 import '../../../../core/utils/firestore_error_helper.dart';
@@ -3494,37 +3495,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   if (_outstandingAmount > 0) ...[
                     SizedBox(height: sp * 0.8),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryOrange.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppTheme.primaryOrange.withOpacity(0.35),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Montants à régulariser',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.primaryOrange,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${_outstandingAmount.toStringAsFixed(0)} FCFA seront ajoutés à la facture de cette course (annulation précédente).',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              color: sectionTitleColor,
-                            ),
-                          ),
-                        ],
-                      ),
+                    OutstandingRegularizationBanner(
+                      amountFcfa: _outstandingAmount,
+                      clientId: _clientId,
+                      phoneE164: _clientPhoneE164,
+                      compact: true,
+                      onPaid: () async {
+                        final id = _clientId ?? _clientPhone;
+                        if (id != null) await _refreshWalletBalance(id);
+                      },
                     ),
                   ],
                   SizedBox(height: sp * 1.2),

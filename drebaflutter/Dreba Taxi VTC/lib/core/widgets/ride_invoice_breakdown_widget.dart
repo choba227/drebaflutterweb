@@ -29,8 +29,16 @@ class RideInvoiceBreakdownWidget extends StatelessWidget {
     final muted = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
 
     final rideFare = invoice.rideFareAmount ?? invoice.finalPrice;
+    final effectiveOutstandingLines = outstandingLines.isNotEmpty
+        ? outstandingLines
+        : (invoice.outstandingBreakdown ?? const <Map<String, dynamic>>[]);
+    final effectiveOutstandingTotal = outstandingTotal > 0
+        ? outstandingTotal
+        : (invoice.outstandingSettledAmount ?? 0);
+    final invoiceTip = invoice.tipAmount ?? 0;
+    final effectiveTip = tipAmount > 0 ? tipAmount : invoiceTip;
     final total = invoice.clientTotalCharged ??
-        (rideFare + outstandingTotal + tipAmount);
+        (rideFare + effectiveOutstandingTotal + effectiveTip);
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -59,17 +67,20 @@ class RideInvoiceBreakdownWidget extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
-          _line('Prise en charge (base)', rideFare > 0 ? invoice.baseFare : 0),
-          _line(
-            'Distance (${invoice.distanceKm.toStringAsFixed(1)} km)',
-            invoice.distanceAmount,
-          ),
+          _line('Prix course (verrouillé)', rideFare),
+          if (invoice.baseFare > 0 && invoice.distanceAmount > 0) ...[
+            _line('  · Prise en charge', invoice.baseFare),
+            _line(
+              '  · Distance (${invoice.distanceKm.toStringAsFixed(1)} km)',
+              invoice.distanceAmount,
+            ),
+          ],
           if (invoice.promoDiscount > 0)
             _line('Réduction promo', -invoice.promoDiscount, isDiscount: true),
-          if (outstandingLines.isNotEmpty) ...[
+          if (effectiveOutstandingLines.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
-              'À régulariser (annulation précédente)',
+              'Régularisation (hors prix course)',
               style: GoogleFonts.poppins(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -77,14 +88,17 @@ class RideInvoiceBreakdownWidget extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            ...outstandingLines.map((line) {
+            ...effectiveOutstandingLines.map((line) {
               final amt = (line['amount'] as num?)?.toDouble() ?? 0.0;
               final label = line['label']?.toString() ?? 'Frais';
               return _line(label, amt);
             }),
-          ] else if (outstandingTotal > 0)
-            _line('Montants à régulariser', outstandingTotal),
-          if (tipAmount > 0) _line('Pourboire', tipAmount),
+          ] else if (effectiveOutstandingTotal > 0)
+            _line(
+              'Régularisation (hors prix course)',
+              effectiveOutstandingTotal,
+            ),
+          if (effectiveTip > 0) _line('Pourboire', effectiveTip),
           const Divider(height: 20),
           _line(
             'Total à payer',
@@ -93,8 +107,8 @@ class RideInvoiceBreakdownWidget extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Course : ${rideFare.toStringAsFixed(0)} FCFA'
-            '${outstandingTotal > 0 ? ' + régularisation ${outstandingTotal.toStringAsFixed(0)} FCFA' : ''}',
+            'Course verrouillée : ${rideFare.toStringAsFixed(0)} FCFA'
+            '${effectiveOutstandingTotal > 0 ? ' + régularisation ${effectiveOutstandingTotal.toStringAsFixed(0)} FCFA' : ''}',
             style: GoogleFonts.poppins(fontSize: 11, color: muted),
           ),
         ],

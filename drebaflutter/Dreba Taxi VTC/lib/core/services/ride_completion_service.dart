@@ -92,12 +92,53 @@ class RideCompletionService {
     final clientId = booking.clientId;
     List<Map<String, dynamic>> outstandingLines = [];
     var outstandingTotal = 0.0;
+    var outstandingAlreadyPrepaid = false;
     if (clientId != null && clientId.isNotEmpty) {
+      await WalletService.prepareClientWalletSession(
+        clientId: clientId,
+        phoneE164: booking.clientPhone,
+      );
       outstandingLines =
-          await ClientOutstandingService.getPendingCharges(clientId);
+          await ClientOutstandingService.getPendingChargesForSession(
+            clientId: clientId,
+            phoneE164: booking.clientPhone,
+          );
       outstandingTotal =
-          await ClientOutstandingService.getOutstandingAmount(clientId);
+          await ClientOutstandingService.getOutstandingForSession(
+            clientId: clientId,
+            phoneE164: booking.clientPhone,
+          );
+
+      // Prépaiement wallet : régularisation déjà encaissée à la publication —
+      // la faire figurer quand même sur la facture (ligne séparée du prix verrouillé).
+      if (outstandingTotal <= 0) {
+        final bookingSnapPre = await bookingRef.get();
+        final prepaidOutstanding =
+            (bookingSnapPre.data()?['walletPrepaidOutstandingAmount'] as num?)
+                ?.toDouble() ??
+            0.0;
+        if (prepaidOutstanding > 0) {
+          outstandingAlreadyPrepaid = true;
+          outstandingTotal = prepaidOutstanding;
+          outstandingLines =
+              await ClientOutstandingService.getChargesSettledByBooking(
+                settlementBookingId: bookingId,
+                clientId: clientId,
+                phoneE164: booking.clientPhone,
+              );
+          if (outstandingLines.isEmpty) {
+            outstandingLines = [
+              {
+                'label': 'Régularisation (payée à la réservation)',
+                'amount': prepaidOutstanding,
+              },
+            ];
+          }
+        }
+      }
     }
+    // Prix course verrouillé (rideFare) + régularisation + tip — jamais fusionnés
+    // dans lockedPrice : le contrat course reste inchangé.
     final clientTotalCharged = rideFare + outstandingTotal + tip;
 
     if (effectivePaymentMethod == 'wallet' && clientId != null) {
@@ -194,9 +235,10 @@ class RideCompletionService {
           'status': 'completed',
           'completedAt': FieldValue.serverTimestamp(),
           'rideStatus': 'arrived_destination',
+          // finalPrice = prix course verrouillé uniquement (hors régularisation).
           'finalPrice': rideFare,
           'clientTotalCharged': clientTotalCharged,
-          if (outstandingTotal > 0 && effectivePaymentMethod == 'wallet')
+          if (outstandingTotal > 0)
             'outstandingSettledAmount': outstandingTotal,
           'actualDistanceKm': actualDistanceKm,
           'actualDurationMinutes': actualDurationMinutes,
@@ -246,11 +288,17 @@ class RideCompletionService {
               : clientTotalCharged;
 
           if (amountToDebit > 0) {
-            final debitDesc = outstandingTotal > 0
+            final debitDesc = outstandingTotal > 0 && !outstandingAlreadyPrepaid
                 ? 'Course + régularisation (${outstandingTotal.toStringAsFixed(0)} F)'
                 : 'Paiement ${RideLabelHelper.rideNameFromId(bookingId)}';
+            final canonicalWalletId =
+                WalletService.canonicalClientWalletId(
+                  clientId: clientId,
+                  phoneE164: booking.clientPhone,
+                ) ??
+                clientId;
             final debited = await WalletService.debitClientWallet(
-              clientId: clientId,
+              clientId: canonicalWalletId,
               amount: amountToDebit,
               bookingId: bookingId,
               description: prepaid > 0
@@ -269,13 +317,16 @@ class RideCompletionService {
               return RideCompletionResult(
                 success: false,
                 error:
-                    'Solde portefeuille insuffisant pour le total (${clientTotalCharged.toStringAsFixed(0)} FCFA). Rechargez puis réessayez.',
+                    'Solde portefeuille insuffisant pour le total (${clientTotalCharged.toStringAsFixed(0)} FCFA'
+                    '${outstandingTotal > 0 ? ' dont ${outstandingTotal.toStringAsFixed(0)} F de régularisation' : ''}'
+                    '). Rechargez puis réessayez.',
               );
             }
           }
-          if (outstandingTotal > 0) {
-            await ClientOutstandingService.settleAllPendingForClient(
+          if (outstandingTotal > 0 && !outstandingAlreadyPrepaid) {
+            await ClientOutstandingService.settleAllPendingForSession(
               clientId: clientId,
+              phoneE164: booking.clientPhone,
               settlementBookingId: bookingId,
               invoiceId: invoiceRef.id,
             );

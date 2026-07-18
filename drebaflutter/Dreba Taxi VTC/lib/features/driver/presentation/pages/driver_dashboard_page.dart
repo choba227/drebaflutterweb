@@ -155,7 +155,10 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
   int _financesSegment = 0;
+  /// Filtre carte Revenu net (Accueil) — indépendant de l’Activité.
   DriverEarningsPeriod _earningsPeriod = DriverEarningsPeriod.today;
+  /// Filtre onglet Activité — indépendant du Revenu net Accueil.
+  DriverEarningsPeriod _activityPeriod = DriverEarningsPeriod.today;
   final Set<String> _collapsedActivityDateKeys = <String>{};
   final Set<String> _collapsedFluxDateKeys = <String>{};
   String? _fluxTypeFilter;
@@ -2760,7 +2763,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     }
     final periodBookings = _historyBookings
         .where(
-          (b) => DriverBookingEarningsHelper.isInPeriod(b, _earningsPeriod),
+          (b) => DriverBookingEarningsHelper.isInPeriod(b, _activityPeriod),
         )
         .toList();
     if (_historyBookings.isEmpty) {
@@ -2822,9 +2825,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
               ),
               const SizedBox(height: 16),
               DriverPeriodDropdown(
-                value: _earningsPeriod,
+                value: _activityPeriod,
                 onChanged: (period) {
-                  setState(() => _earningsPeriod = period);
+                  setState(() => _activityPeriod = period);
                 },
               ),
             ],
@@ -2894,9 +2897,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                           ),
                         ),
                         DriverPeriodDropdown(
-                          value: _earningsPeriod,
+                          value: _activityPeriod,
                           onChanged: (period) {
-                            setState(() => _earningsPeriod = period);
+                            setState(() => _activityPeriod = period);
                           },
                         ),
                       ],

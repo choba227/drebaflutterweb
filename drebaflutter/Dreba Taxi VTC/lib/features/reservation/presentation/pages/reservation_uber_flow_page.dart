@@ -140,8 +140,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// Raffinement GPS : un peu plus agressif native, plus léger sur web.
   static int get _maxPickupRefinements => kIsWeb ? 3 : 5;
   int _pickupRefinementCount = 0;
+  /// Cible idéale : ≤ 8 m ; bande acceptable 5–20 m (skill précision).
   static const double _goodAccuracyMeters =
       LocationService.goodAccuracyMeters;
+  static const double _acceptableAccuracyMeters =
+      LocationService.acceptableAccuracyMeters;
   String _rideFor = 'me';
   final _passengerNameController = TextEditingController();
   final _passengerPhoneController = TextEditingController();
@@ -1127,15 +1130,32 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     super.dispose();
   }
 
-  Future<void> _loadAddressForCenter() async {
+  /// Dernier point reverse-geocodé (évite appels redondants).
+  LatLng? _lastGeocodedCenter;
+
+  Future<void> _loadAddressForCenter({bool force = false}) async {
     if (_isLoadingAddress) return;
     if (!mounted) return;
+    final center = _centerDestination;
+    if (!force &&
+        _lastGeocodedCenter != null &&
+        LocationService.calculateDistance(
+              _lastGeocodedCenter!.latitude,
+              _lastGeocodedCenter!.longitude,
+              center.latitude,
+              center.longitude,
+            ) <
+            8) {
+      return;
+    }
     setState(() => _isLoadingAddress = true);
     try {
-      final address = await LocationService.getAddressFromCoordinates(
-        _centerDestination.latitude,
-        _centerDestination.longitude,
+      // Coords pin = vérité ; geocode améliore uniquement le libellé (précision adresse).
+      final precise = await LocationService.getPreciseAddressFromCoordinates(
+        center.latitude,
+        center.longitude,
       );
+      final address = precise.address;
       if (mounted) {
         final isEditingDestination = _destinationFocusNode.hasFocus;
         setState(() {
@@ -1143,9 +1163,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             _destinationAddress = address;
             _destinationController.text = address;
           }
-          if (!_destinationCoordsLocked) {
-            _destinationLocation = _centerDestination;
-          }
+          // Pin / tap / pan : coords choisies par le client = vérité.
+          _destinationLocation = center;
+          _lastGeocodedCenter = center;
           _isLoadingAddress = false;
         });
         _scheduleRoutePolyline();
@@ -1166,8 +1186,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             '${_centerDestination.longitude.toStringAsFixed(5)})';
         setState(() {
           if (!isEditingDestination) {
-            // Fallback robuste : on conserve un libellé exploitable basé sur les
-            // coordonnées, ce qui permet d'avancer sans bloquer le flux.
             _destinationAddress = fallbackAddress;
             _destinationController.text = fallbackAddress;
           }
@@ -1183,8 +1201,27 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _scheduleRoutePolyline() {
     if (_pickupLocation == null || _destinationLocation == null) return;
+    // Skip si le trajet n'a presque pas bougé (évite Directions spam).
+    if (_cachedRoutePickup != null &&
+        _cachedRouteDest != null &&
+        LocationService.calculateDistance(
+              _cachedRoutePickup!.latitude,
+              _cachedRoutePickup!.longitude,
+              _pickupLocation!.latitude,
+              _pickupLocation!.longitude,
+            ) <
+            12 &&
+        LocationService.calculateDistance(
+              _cachedRouteDest!.latitude,
+              _cachedRouteDest!.longitude,
+              _destinationLocation!.latitude,
+              _destinationLocation!.longitude,
+            ) <
+            12) {
+      return;
+    }
     _routeDebounce?.cancel();
-    _routeDebounce = Timer(const Duration(milliseconds: 400), () {
+    _routeDebounce = Timer(const Duration(milliseconds: 500), () {
       _loadRoutePolyline();
     });
   }
@@ -1245,7 +1282,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _cachedRoutePickup = _pickupLocation;
         _cachedRouteDest = _destinationLocation;
       });
-      await _fitMapToRouteIfNeeded();
+      // Étape 1 : ne jamais voler la caméra (pin central libre sous le doigt / tap).
+      if (_step != 1) {
+        await _fitMapToRouteIfNeeded();
+      }
       if (mounted && _canProceedToStep2) {
         setState(() => _formCollapsed = false);
       }
@@ -1260,24 +1300,27 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
-  /// Tap sur la carte : déplace le centre (pin orange) sur le point tapé, puis géocode.
-  /// Améliore la précision sans toucher au pin ni aux marqueurs existants.
+  /// Tap sur la carte : place le pin central exactement sur le point tapé, puis géocode.
+  /// Caméra programmatique (ne pollue pas le flag « pan utilisateur » / ne se bat pas avec le lock).
   void _onMapTap(LatLng position) {
     if (!MapBounds.containsPosition(position)) return;
     HapticFeedbackHelper.light();
     FocusScope.of(context).unfocus();
     _geocodeDebounce?.cancel();
+    final target = _sanitizeCenter(position);
     setState(() {
-      _centerDestination = _sanitizeCenter(position);
+      _centerDestination = target;
       _destinationCoordsLocked = true;
-      _destinationLocation = _centerDestination;
+      _destinationLocation = target;
       _destinationSuggestions = [];
       _showDestinationSuggestions = false;
+      _hasUserManuallyMovedMap = true;
       _invalidatePriceQuote();
     });
     _triggerCenterPinDropFeedback();
-    _moveMapTo(_centerDestination);
-    _loadAddressForCenter();
+    // programmatic: true → idle suppress, pin reste sur le tap, pas de conflit lock.
+    _moveMapTo(target, programmatic: true);
+    _loadAddressForCenter(force: true);
   }
 
   LatLng? _lastCameraTarget;
@@ -1329,26 +1372,47 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
     if (_lastCameraTarget == null) return;
     if (!MapBounds.containsPosition(_lastCameraTarget!)) return;
-    if (_destinationCoordsLocked || _pickupFocusNode.hasFocus) return;
-    _geocodeDebounce?.cancel();
-    _geocodeDebounce = Timer(const Duration(milliseconds: 120), () async {
-      if (!mounted || _lastCameraTarget == null) return;
+
+    // Pan utilisateur : le pin central suit toujours la caméra (indépendant du lock).
+    // Sans pan : ne pas écraser une destination verrouillée (suggestion / tap).
+    final userPanning = _userIsPanningMap;
+    if (!userPanning) {
       if (_destinationCoordsLocked || _pickupFocusNode.hasFocus) return;
+    }
+
+    _geocodeDebounce?.cancel();
+    _geocodeDebounce = Timer(const Duration(milliseconds: 280), () async {
+      if (!mounted || _lastCameraTarget == null) return;
       final target = _lastCameraTarget!;
+      final prev = _destinationLocation;
+      final movedMeters = prev == null
+          ? 999.0
+          : LocationService.calculateDistance(
+              prev.latitude,
+              prev.longitude,
+              target.latitude,
+              target.longitude,
+            );
+      // Ignore micro-mouvements (évite geocode/route spam).
+      if (!userPanning && movedMeters < 8) return;
+
       var shouldAnimatePinDrop = false;
       setState(() {
         _centerDestination = target;
         _destinationLocation = target;
-        if (_userIsPanningMap) {
+        if (userPanning) {
           _destinationCoordsLocked = true;
           _userIsPanningMap = false;
+          _hasUserManuallyMovedMap = true;
           _invalidatePriceQuote();
           shouldAnimatePinDrop = true;
         }
       });
       if (shouldAnimatePinDrop) _triggerCenterPinDropFeedback();
-      _loadAddressForCenter();
-      _scheduleRoutePolyline();
+      if (movedMeters >= 8) {
+        await _loadAddressForCenter();
+        _scheduleRoutePolyline();
+      }
     });
   }
 
@@ -1494,7 +1558,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _formReappearTimer?.cancel();
     FocusScope.of(context).unfocus();
     _triggerCenterPinDropFeedback();
-    _moveMapTo(_centerDestination);
+    _moveMapTo(_centerDestination, programmatic: true);
     _scheduleRoutePolyline();
   }
 
@@ -1539,7 +1603,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _invalidatePriceQuote();
         });
         _triggerCenterPinDropFeedback();
-        _moveMapTo(_centerDestination);
+        _moveMapTo(_centerDestination, programmatic: true);
         _scheduleRoutePolyline();
       } else if (mounted) {
         setState(() => _isLoadingAddress = false);
@@ -1611,7 +1675,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Future<void> _fitMapToRouteIfNeeded() async {
-    if (_hasUserManuallyMovedMap && kIsWeb) return;
+    // Jamais voler le contrôle après pan/tap utilisateur (toutes plateformes).
+    if (_hasUserManuallyMovedMap) return;
+    if (_step == 1) return;
     final pickup = _pickupLocation;
     final dest = _destinationLocation;
     if (pickup == null || dest == null || _samePoint(pickup, dest)) return;
@@ -1752,15 +1818,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   /// Rafraîchit la position de départ en arrière-plan tant que le client choisit la destination.
-  /// Actif aussi sur web (intervalle un peu plus long).
+  /// Cible 5–20 m : s'arrête à ≤ 8 m ; accepte ≤ 20 m après les essais max.
   void _startPickupRefinement(double initialAccuracy) {
     _stopPickupRefinement();
     _lastPickupAccuracy = initialAccuracy;
     _pickupRefinementCount = 0;
     if (initialAccuracy <= _goodAccuracyMeters) return;
-    final interval = kIsWeb
-        ? const Duration(seconds: 6)
-        : const Duration(seconds: 4);
+    final interval =
+        kIsWeb ? const Duration(seconds: 6) : const Duration(seconds: 5);
     void scheduleNext() {
       if (!mounted ||
           !_pickupFromMyPosition ||
@@ -1789,12 +1854,22 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       );
       if (pos == null || !mounted || !_pickupFromMyPosition) return;
       if ((_lastPickupAccuracy ?? double.infinity) <= pos.accuracy) return;
+      final prev = _pickupLocation;
       setState(() {
         _pickupLocation = LatLng(pos.latitude, pos.longitude);
         _lastPickupAccuracy = pos.accuracy;
       });
-      if (_destinationCoordsLocked ||
-          _destinationController.text.trim().isNotEmpty) {
+      final moved = prev == null
+          ? 999.0
+          : LocationService.calculateDistance(
+              prev.latitude,
+              prev.longitude,
+              pos.latitude,
+              pos.longitude,
+            );
+      if (moved >= 15 &&
+          (_destinationCoordsLocked ||
+              _destinationController.text.trim().isNotEmpty)) {
         _scheduleRoutePolyline();
       }
       _startPickupRefinement(pos.accuracy);
@@ -1811,22 +1886,43 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _pickupRefinementCount++;
     try {
       final pos = await LocationService.getCurrentPosition(lightweight: true);
-      if (pos == null || !mounted)
-        return _pickupRefinementCount < _maxPickupRefinements;
-      final acc = pos.accuracy;
-      if (acc > (_lastPickupAccuracy ?? double.infinity)) {
+      if (pos == null || !mounted) {
         return _pickupRefinementCount < _maxPickupRefinements;
       }
-      _lastPickupAccuracy = acc;
+      final acc = pos.accuracy;
+      final prevAcc = _lastPickupAccuracy ?? double.infinity;
+      // Ignore si pas d'amélioration significative (≥ 3 m) — évite rebuilds inutiles.
+      if (acc > prevAcc - 3) {
+        final stillNeed =
+            prevAcc > _goodAccuracyMeters &&
+            _pickupRefinementCount < _maxPickupRefinements;
+        // Si déjà dans la bande acceptable (≤ 20 m) et plus d'essais utiles → stop.
+        if (prevAcc <= _acceptableAccuracyMeters &&
+            _pickupRefinementCount >= _maxPickupRefinements) {
+          return false;
+        }
+        return stillNeed;
+      }
       final latLng = LatLng(pos.latitude, pos.longitude);
       if (!mounted || !_pickupFromMyPosition) return false;
-      // Raffinement silencieux : met à jour le point bleu + halo sans bouger la carte ni la recherche.
+      final prev = _pickupLocation;
+      // Raffinement silencieux : point bleu + halo, sans bouger la carte.
       setState(() {
         _pickupLocation = latLng;
         _lastPickupAccuracy = acc;
       });
-      if (_destinationCoordsLocked ||
-          _destinationController.text.trim().isNotEmpty) {
+      final moved = prev == null
+          ? 999.0
+          : LocationService.calculateDistance(
+              prev.latitude,
+              prev.longitude,
+              latLng.latitude,
+              latLng.longitude,
+            );
+      // Recalcule route seulement si déplacement réel (pas à chaque tick GPS).
+      if (moved >= 15 &&
+          (_destinationCoordsLocked ||
+              _destinationController.text.trim().isNotEmpty)) {
         _scheduleRoutePolyline();
       }
       return acc > _goodAccuracyMeters &&

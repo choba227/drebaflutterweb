@@ -29,9 +29,10 @@ void main() {
       expect(settings.distanceFilter, 0);
     });
 
-    test('seuils accuracy documentés', () {
-      expect(LocationService.goodAccuracyMeters, 10.0);
-      expect(LocationService.retryAccuracyMeters, 15.0);
+    test('seuils accuracy documentés (bande 5–20 m)', () {
+      expect(LocationService.goodAccuracyMeters, 8.0);
+      expect(LocationService.acceptableAccuracyMeters, 20.0);
+      expect(LocationService.retryAccuracyMeters, 20.0);
     });
   });
 }

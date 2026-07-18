@@ -395,6 +395,8 @@ class AddressSearchService {
         'components': 'country:ne',
         'location': '13.5137,2.1098',
         'radius': '35000',
+        // Biais fort Niamey sans couper les lieux utiles en bordure.
+        'strictbounds': 'false',
       });
     } else {
       final uri = Uri.https(
@@ -407,6 +409,7 @@ class AddressSearchService {
           'components': 'country:ne',
           'location': '13.5137,2.1098',
           'radius': '35000',
+          'strictbounds': 'false',
         },
       );
       final response = await http.get(uri).timeout(const Duration(seconds: 5));
@@ -421,17 +424,16 @@ class AddressSearchService {
     }
 
     final predictions = (data['predictions'] as List?) ?? [];
-    final suggestions = <AddressSuggestion>[];
-
-    for (final prediction in predictions.take(6)) {
+    // Max 3 résolutions geocode (coût / perf) — precision via resolve place_id.
+    final top = predictions.take(3).toList();
+    final resolved = await Future.wait(top.map((prediction) async {
       final placeId = prediction['place_id']?.toString() ?? '';
-      if (placeId.isEmpty) continue;
-
+      if (placeId.isEmpty) return null;
       final coords = await _resolveGooglePlaceCoordinates(placeId);
-      if (coords == null) continue;
+      if (coords == null) return null;
       final lat = coords.$1;
       final lng = coords.$2;
-      if (!MapBounds.contains(lat, lng)) continue;
+      if (!MapBounds.contains(lat, lng)) return null;
 
       final description = prediction['description']?.toString().trim() ?? '';
       final structured =
@@ -443,17 +445,17 @@ class AddressSearchService {
           ? description
           : [mainText, secondaryText].where((s) => s.isNotEmpty).join(', ');
 
-      suggestions.add(AddressSuggestion(
+      return AddressSuggestion(
         address: composedAddress.isNotEmpty ? composedAddress : query,
         latitude: lat,
         longitude: lng,
         street: mainText.isNotEmpty ? mainText : composedAddress,
         locality: _extractLocalityFromPrediction(secondaryText),
         subLocality: _extractSubLocalityFromPrediction(secondaryText),
-      ));
-    }
+      );
+    }));
 
-    return suggestions;
+    return resolved.whereType<AddressSuggestion>().toList();
   }
 
   static Future<(double, double)?> _resolveGooglePlaceCoordinates(
@@ -657,12 +659,16 @@ class AddressSearchService {
   static Future<List<AddressSuggestion>> _searchGoogleGeocode(
       String query) async {
     Map<String, dynamic>? data;
+    // Bounds Niamey pour biaiser le geocode (meilleure précision locale).
+    final bounds =
+        '${MapBounds.minLat},${MapBounds.minLng}|${MapBounds.maxLat},${MapBounds.maxLng}';
     if (kIsWeb) {
       data = await _getJsonFromProxy('/api/geocode', {
         'address': query,
         'language': 'fr',
         'region': 'ne',
         'components': 'country:ne',
+        'bounds': bounds,
       });
     } else {
       final uri = Uri.https(
@@ -674,6 +680,7 @@ class AddressSearchService {
           'language': 'fr',
           'region': 'ne',
           'components': 'country:ne',
+          'bounds': bounds,
         },
       );
       final response = await http.get(uri).timeout(const Duration(seconds: 5));
@@ -685,19 +692,20 @@ class AddressSearchService {
 
     final results = (data['results'] as List?) ?? [];
     final suggestions = <AddressSuggestion>[];
-    for (final result in results) {
-      final geometry = result['geometry'] as Map<String, dynamic>?;
+    final seenKeys = <String>{};
+
+    void tryAdd(Map<String, dynamic> resultMap) {
+      final geometry = resultMap['geometry'] as Map<String, dynamic>?;
       final location = geometry?['location'] as Map<String, dynamic>?;
-      if (location == null) continue;
+      if (location == null) return;
       final lat = (location['lat'] as num?)?.toDouble();
       final lng = (location['lng'] as num?)?.toDouble();
-      if (lat == null || lng == null) continue;
-      if (!MapBounds.contains(lat, lng)) {
-        continue;
-      }
-
-      final resultMap = result as Map<String, dynamic>;
-      final address = LocationService.buildReadableAddressFromGoogleResult(resultMap);
+      if (lat == null || lng == null) return;
+      if (!MapBounds.contains(lat, lng)) return;
+      final key = '${lat.toStringAsFixed(5)},${lng.toStringAsFixed(5)}';
+      if (!seenKeys.add(key)) return;
+      final address =
+          LocationService.buildReadableAddressFromGoogleResult(resultMap);
       suggestions.add(AddressSuggestion(
         address: address.isNotEmpty ? address : query,
         latitude: lat,
@@ -706,6 +714,14 @@ class AddressSearchService {
         locality: 'Niamey',
         subLocality: '',
       ));
+    }
+
+    // ROOFTOP / RANGE d'abord, puis le reste (précision adresse).
+    final best = LocationService.pickBestGeocodeResult(results);
+    if (best != null) tryAdd(best);
+    for (final result in results) {
+      if (result is Map) tryAdd(Map<String, dynamic>.from(result));
+      if (suggestions.length >= 5) break;
     }
 
     return suggestions;

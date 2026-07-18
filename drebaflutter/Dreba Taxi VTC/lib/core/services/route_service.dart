@@ -27,6 +27,10 @@ class RouteService {
         'mode': 'driving',
         'departure_time': 'now',
         'traffic_model': 'best_guess',
+        // Polyline plus fidèle au réseau + unités métriques (Niamey).
+        'overview': 'full',
+        'units': 'metric',
+        'alternatives': 'false',
       });
       if (viaProxy != null) return viaProxy;
       return _haversineFallback(
@@ -47,6 +51,9 @@ class RouteService {
           'mode': 'driving',
           'departure_time': 'now',
           'traffic_model': 'best_guess',
+          'overview': 'full',
+          'units': 'metric',
+          'alternatives': 'false',
           'key': GoogleMapsConfig.apiKey,
           'language': 'fr',
           'region': 'ne',

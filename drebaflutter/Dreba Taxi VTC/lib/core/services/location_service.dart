@@ -20,12 +20,32 @@ enum LocationPrecisionMode {
   tracking,
 }
 
+/// Résultat reverse-geocode précis (libellé + qualité geometry Google).
+class PreciseGeocodeResult {
+  final String address;
+  final String locationType;
+  final double? resultLatitude;
+  final double? resultLongitude;
+
+  const PreciseGeocodeResult({
+    required this.address,
+    this.locationType = 'UNKNOWN',
+    this.resultLatitude,
+    this.resultLongitude,
+  });
+}
+
 class LocationService {
   static const Duration _timeout = Duration(seconds: 5);
 
-  /// Seuils alignés skill navigation-inapp-precision-maps-vtc.
-  static const double goodAccuracyMeters = 10.0;
-  static const double retryAccuracyMeters = 15.0;
+  /// Cible idéale GPS (bande Dreba 5–20 m) — arrêter raffinement à ≤ 8 m.
+  static const double goodAccuracyMeters = 8.0;
+
+  /// Bande acceptable haute (ne pas surcharger au-delà).
+  static const double acceptableAccuracyMeters = 20.0;
+
+  /// Relancer un fix si pire que ce seuil.
+  static const double retryAccuracyMeters = 20.0;
 
   /// Centre Niamey — repli web si la géolocalisation est refusée ou indisponible.
   static const double fallbackLatitude = 13.5127;
@@ -151,20 +171,24 @@ class LocationService {
         } catch (_) {}
       }
 
-      // Multi-échantillon booking : 2e fix si toujours > 10 m (sauf raffinement léger).
+      // Multi-échantillon booking : viser ≤ 8 m (max 2 samples extras).
       if (!lightweight &&
           mode == LocationPrecisionMode.booking &&
           pos.accuracy > goodAccuracyMeters) {
-        await Future<void>.delayed(const Duration(milliseconds: 800));
-        try {
-          final sample = await Geolocator.getCurrentPosition(
-            locationSettings: precisionSettings(
-              mode: mode,
-              timeLimit: const Duration(seconds: 6),
-            ),
-          );
-          if (sample.accuracy < pos.accuracy) pos = sample;
-        } catch (_) {}
+        for (var i = 0; i < 2 && pos.accuracy > goodAccuracyMeters; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          try {
+            final sample = await Geolocator.getCurrentPosition(
+              locationSettings: precisionSettings(
+                mode: mode,
+                timeLimit: const Duration(seconds: 6),
+              ),
+            );
+            if (sample.accuracy < pos.accuracy) pos = sample;
+          } catch (_) {
+            break;
+          }
+        }
       }
 
       _cachedPosition = pos;
@@ -191,28 +215,47 @@ class LocationService {
   }
 
   /// Adresse lisible (quartier, lieu, ville) sans code Plus — pour résa, historique, chauffeur.
-  /// Ex. "Yantala, Niamey" ou "Samira Boutique, Bobiel ou "Rond Point Village de la Francophonie".
-  /// Ne modifie que le libellé affiché : la navigation et le matching utilisent toujours
-  /// les coordonnées (lat/lng) stockées dans pickupLocation/destinationLocation.
+  /// Ne modifie que le libellé affiché : matching / navigation = lat/lng stockés.
   static Future<String> getAddressFromCoordinates(
     double latitude,
     double longitude,
   ) async {
+    final precise =
+        await getPreciseAddressFromCoordinates(latitude, longitude);
+    return precise.address;
+  }
+
+  /// Reverse geocode haute précision : choisit le meilleur `location_type`
+  /// (ROOFTOP > RANGE_INTERPOLATED > …) et évite les Plus Codes.
+  static Future<PreciseGeocodeResult> getPreciseAddressFromCoordinates(
+    double latitude,
+    double longitude,
+  ) async {
     try {
-      final result = await _getGoogleGeocodeFirstResult(latitude, longitude);
+      final result = await _getGoogleGeocodeBestResult(latitude, longitude);
       if (result != null) {
         final readable = _buildReadableAddressFromResult(result);
-        if (readable.isNotEmpty) return readable;
+        final geometry = result['geometry'] as Map<String, dynamic>?;
+        final locationType =
+            geometry?['location_type']?.toString() ?? 'UNKNOWN';
+        final location = geometry?['location'] as Map<String, dynamic>?;
+        final rLat = (location?['lat'] as num?)?.toDouble();
+        final rLng = (location?['lng'] as num?)?.toDouble();
+        if (readable.isNotEmpty) {
+          return PreciseGeocodeResult(
+            address: readable,
+            locationType: locationType,
+            resultLatitude: rLat,
+            resultLongitude: rLng,
+          );
+        }
       }
     } catch (_) {}
 
     try {
-      List<Placemark> placemarks = await placemarkFromCoordinates(
-        latitude,
-        longitude,
-      );
+      final placemarks = await placemarkFromCoordinates(latitude, longitude);
       if (placemarks.isNotEmpty) {
-        Placemark place = placemarks[0];
+        final place = placemarks[0];
         final parts = <String>[];
         if (place.subLocality != null && place.subLocality!.isNotEmpty) {
           parts.add(place.subLocality!);
@@ -220,24 +263,28 @@ class LocationService {
         if (place.locality != null && place.locality!.isNotEmpty) {
           parts.add(place.locality!);
         }
-        if (place.street != null && place.street!.isNotEmpty && parts.length < 2) {
+        if (place.street != null &&
+            place.street!.isNotEmpty &&
+            parts.length < 2) {
           parts.add(place.street!);
         }
         if (parts.isEmpty && place.locality != null) {
           parts.add(place.locality!);
         }
         if (parts.isNotEmpty) {
-          return parts.join(', ');
+          return PreciseGeocodeResult(address: parts.join(', '));
         }
-        return '${place.street}, ${place.locality}, ${place.country}';
+        return PreciseGeocodeResult(
+          address: '${place.street}, ${place.locality}, ${place.country}',
+        );
       }
-      return 'Adresse non trouvée';
+      return const PreciseGeocodeResult(address: 'Adresse non trouvée');
     } catch (_) {
-      return 'Erreur de géocodage';
+      return const PreciseGeocodeResult(address: 'Erreur de géocodage');
     }
   }
 
-  static Future<Map<String, dynamic>?> _getGoogleGeocodeFirstResult(
+  static Future<Map<String, dynamic>?> _getGoogleGeocodeBestResult(
     double latitude,
     double longitude,
   ) async {
@@ -247,7 +294,7 @@ class LocationService {
       'region': 'ne',
     };
 
-    // Web : proxy CORS `/api/geocode` (même pattern qu'AddressSearchService).
+    late final Map<String, dynamic> data;
     if (kIsWeb) {
       try {
         final uri = Uri.base.replace(
@@ -256,32 +303,81 @@ class LocationService {
         );
         final response = await http.get(uri).timeout(_timeout);
         if (response.statusCode != 200) return null;
-        final data = json.decode(response.body) as Map<String, dynamic>;
-        if (data['status'] != 'OK') return null;
-        final results = (data['results'] as List?) ?? [];
-        if (results.isEmpty) return null;
-        return results.first as Map<String, dynamic>;
+        data = json.decode(response.body) as Map<String, dynamic>;
       } catch (_) {
         return null;
       }
+    } else {
+      final uri = Uri.https(
+        GoogleMapsConfig.directionsHost,
+        GoogleMapsConfig.geocodePath,
+        {
+          ...query,
+          'key': GoogleMapsConfig.apiKey,
+        },
+      );
+      final response = await http.get(uri).timeout(_timeout);
+      if (response.statusCode != 200) return null;
+      data = json.decode(response.body) as Map<String, dynamic>;
     }
 
-    final uri = Uri.https(
-      GoogleMapsConfig.directionsHost,
-      GoogleMapsConfig.geocodePath,
-      {
-        ...query,
-        'key': GoogleMapsConfig.apiKey,
-      },
-    );
-    final response = await http.get(uri).timeout(_timeout);
-    if (response.statusCode != 200) return null;
-    final data = json.decode(response.body) as Map<String, dynamic>;
     if (data['status'] != 'OK') return null;
     final results = (data['results'] as List?) ?? [];
     if (results.isEmpty) return null;
-    return results.first as Map<String, dynamic>;
+    return pickBestGeocodeResult(results);
   }
+
+  /// Priorise ROOFTOP / RANGE_INTERPOLATED et évite les résultats Plus Code seuls.
+  static Map<String, dynamic>? pickBestGeocodeResult(List results) {
+    const typeScore = <String, int>{
+      'ROOFTOP': 0,
+      'RANGE_INTERPOLATED': 1,
+      'GEOMETRIC_CENTER': 2,
+      'APPROXIMATE': 3,
+    };
+    Map<String, dynamic>? best;
+    var bestScore = 999;
+    for (final raw in results) {
+      if (raw is! Map) continue;
+      final map = Map<String, dynamic>.from(raw);
+      final formatted = map['formatted_address']?.toString() ?? '';
+      final types = (map['types'] as List?)?.map((e) => e.toString()).toList() ??
+          const <String>[];
+      // Déprioriser les Plus Codes purs.
+      final isPlusCodeOnly = types.contains('plus_code') &&
+          !types.any((t) =>
+              t == 'street_address' ||
+              t == 'route' ||
+              t == 'premise' ||
+              t == 'establishment' ||
+              t == 'point_of_interest');
+      final firstPart =
+          formatted.split(',').isNotEmpty ? formatted.split(',').first : '';
+      if (isPlusCodeOnly || _plusCodePattern.hasMatch(firstPart)) {
+        continue;
+      }
+      final geometry = map['geometry'] as Map<String, dynamic>?;
+      final locationType = geometry?['location_type']?.toString() ?? 'APPROXIMATE';
+      final score = typeScore[locationType] ?? 4;
+      if (score < bestScore) {
+        bestScore = score;
+        best = map;
+      }
+    }
+    if (best != null) return best;
+    // Fallback : premier résultat non vide.
+    for (final raw in results) {
+      if (raw is Map) return Map<String, dynamic>.from(raw);
+    }
+    return null;
+  }
+
+  /// Compat : ancien nom interne.
+  static Future<Map<String, dynamic>?> _getGoogleGeocodeFirstResult(
+    double latitude,
+    double longitude,
+  ) =>
+      _getGoogleGeocodeBestResult(latitude, longitude);
 
   static String? _getComponent(
     Map<String, dynamic> result,

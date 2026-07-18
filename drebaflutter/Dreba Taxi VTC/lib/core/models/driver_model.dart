@@ -35,6 +35,10 @@ class Driver {
   final String? currentBookingId;
   final String? currentBookingStatus;
   final bool postApprovalOnboardingCompleted;
+  /// ISO / Timestamp Firestore — formation hub terminée.
+  final DateTime? trainingCompletedAt;
+  /// Version de formation validée (ex. 2 = hub Uber).
+  final int? trainingVersion;
 
   Driver({
     required this.driverId,
@@ -68,6 +72,8 @@ class Driver {
     this.currentBookingId,
     this.currentBookingStatus,
     this.postApprovalOnboardingCompleted = false,
+    this.trainingCompletedAt,
+    this.trainingVersion,
   });
 
   factory Driver.fromFirestore(DocumentSnapshot doc) {
@@ -108,7 +114,17 @@ class Driver {
       currentBookingStatus: data['currentBookingStatus']?.toString(),
       postApprovalOnboardingCompleted:
           data['postApprovalOnboardingCompleted'] == true,
+      trainingCompletedAt: _parseDateTime(data['trainingCompletedAt']),
+      trainingVersion: (data['trainingVersion'] as num?)?.toInt(),
     );
+  }
+
+  static DateTime? _parseDateTime(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is String && value.isNotEmpty) {
+      return DateTime.tryParse(value);
+    }
+    return null;
   }
 
   Map<String, dynamic> toFirestore() {

@@ -1737,9 +1737,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
   /// Layout premium « En course » (carte + floating + bottom sheet).
   Widget _buildInProgressRideLayout(Booking booking, String rideStatus) {
-    final sheetReserve = _bottomPanelCollapsed
-        ? 100.0
-        : MediaQuery.sizeOf(context).height * 0.38;
+    final sheetReserve = ActiveRideTokens.sheetReserveHeight(
+      context: context,
+      collapsed: _bottomPanelCollapsed,
+    );
 
     final driver = _driverDetails;
     final driverName =

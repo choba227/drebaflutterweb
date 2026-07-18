@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../../../../../core/utils/responsive_helper.dart';
 
 /// Tokens UI dédiés à l'écran « Course en cours » (client).
 /// Alignés sur la maquette premium, avec repli sur [AppTheme] quand pertinent.
@@ -63,5 +64,72 @@ class ActiveRideTokens {
   static Color brandYellow(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return isDark ? AppTheme.darkAccentYellow : drebaYellow;
+  }
+
+  /// Hauteur compacte (paysage / petit téléphone).
+  static bool isCompactHeight(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return size.height < 560 ||
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+  }
+
+  /// Largeur max de la feuille bas (évite l'étirement tablette/desktop).
+  static double sheetMaxWidth(BuildContext context) {
+    if (ResponsiveHelper.isLargeScreen(context)) return 560;
+    if (ResponsiveHelper.isMediumScreen(context)) return 520;
+    return double.infinity;
+  }
+
+  /// Hauteur max relative de la feuille bas.
+  static double sheetMaxHeightFactor(BuildContext context) {
+    if (isCompactHeight(context)) return 0.78;
+    if (ResponsiveHelper.isVerySmallScreen(context)) return 0.68;
+    return 0.62;
+  }
+
+  /// Titre « En course » adaptatif.
+  static double heroTitleSize(BuildContext context) {
+    if (isCompactHeight(context)) return 22;
+    if (ResponsiveHelper.isVerySmallScreen(context)) return 24;
+    if (ResponsiveHelper.isSmallScreen(context)) return 28;
+    return 32;
+  }
+
+  /// Padding horizontal de la feuille.
+  static double sheetHorizontalPadding(BuildContext context) {
+    if (ResponsiveHelper.isVerySmallScreen(context)) return 14;
+    if (ResponsiveHelper.isSmallScreen(context)) return 20;
+    return 24;
+  }
+
+  /// Espacement vertical entre sections de la feuille.
+  static double sheetSectionGap(BuildContext context) {
+    if (isCompactHeight(context) ||
+        ResponsiveHelper.isVerySmallScreen(context)) {
+      return 12;
+    }
+    return 16;
+  }
+
+  /// Taille FAB carte adaptative.
+  static double mapFabSize(BuildContext context) {
+    if (ResponsiveHelper.isVerySmallScreen(context) ||
+        isCompactHeight(context)) {
+      return 44;
+    }
+    return fabSize;
+  }
+
+  /// Réserve bas pour positionner le compteur hors de la feuille.
+  static double sheetReserveHeight({
+    required BuildContext context,
+    required bool collapsed,
+  }) {
+    if (collapsed) {
+      return ResponsiveHelper.isVerySmallScreen(context) ? 88.0 : 100.0;
+    }
+    final h = MediaQuery.sizeOf(context).height;
+    final factor = isCompactHeight(context) ? 0.50 : 0.38;
+    return (h * factor).clamp(150.0, 420.0);
   }
 }

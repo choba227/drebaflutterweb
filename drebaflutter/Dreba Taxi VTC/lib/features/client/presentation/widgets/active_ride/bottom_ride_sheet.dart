@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../../core/utils/responsive_helper.dart';
 import 'active_ride_tokens.dart';
 import 'action_buttons.dart';
 import 'driver_card.dart';
@@ -61,112 +62,129 @@ class BottomRideSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final hp = ActiveRideTokens.sheetHorizontalPadding(context);
+    final gap = ActiveRideTokens.sheetSectionGap(context);
+    final titleSize = ActiveRideTokens.heroTitleSize(context);
+    final subtitleSize = ResponsiveHelper.isVerySmallScreen(context) ? 12.0 : 13.0;
+    final maxWidth = ActiveRideTokens.sheetMaxWidth(context);
+    final maxHeight =
+        MediaQuery.sizeOf(context).height *
+        ActiveRideTokens.sheetMaxHeightFactor(context);
 
-    return Material(
-      color: Colors.transparent,
-      child: AnimatedContainer(
-        duration: ActiveRideTokens.animDuration,
-        curve: ActiveRideTokens.animCurve,
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(ActiveRideTokens.sheetRadius),
-          ),
-          boxShadow: ActiveRideTokens.softShadow(upward: true),
-        ),
-        child: SafeArea(
-          top: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Material(
+          color: Colors.transparent,
+          child: AnimatedContainer(
+            duration: ActiveRideTokens.animDuration,
+            curve: ActiveRideTokens.animCurve,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(ActiveRideTokens.sheetRadius),
+              ),
+              boxShadow: ActiveRideTokens.softShadow(upward: true),
             ),
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(20, 10, 20, 12 + bottomPad * 0.15),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: ActiveRideTokens.dragWidth,
-                      height: ActiveRideTokens.dragHeight,
-                      decoration: BoxDecoration(
-                        color: ActiveRideTokens.timelineTrack,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
+            child: SafeArea(
+              top: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxHeight),
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(
+                    hp,
+                    10,
+                    hp,
+                    12 + bottomPad * 0.15,
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'En course',
-                              style: GoogleFonts.poppins(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w700,
-                                color: ActiveRideTokens.textPrimary,
-                                height: 1.1,
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Vous êtes en route vers votre destination.',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w400,
-                                color: ActiveRideTokens.textSecondary,
-                              ),
-                            ),
-                          ],
+                      Center(
+                        child: Container(
+                          width: ActiveRideTokens.dragWidth,
+                          height: ActiveRideTokens.dragHeight,
+                          decoration: BoxDecoration(
+                            color: ActiveRideTokens.timelineTrack,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      _MasquerButton(onTap: onMasquer),
+                      SizedBox(height: gap),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'En course',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: titleSize,
+                                    fontWeight: FontWeight.w700,
+                                    color: ActiveRideTokens.textPrimary,
+                                    height: 1.1,
+                                    letterSpacing: -0.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Vous êtes en route vers votre destination.',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: subtitleSize,
+                                    fontWeight: FontWeight.w400,
+                                    color: ActiveRideTokens.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _MasquerButton(onTap: onMasquer),
+                        ],
+                      ),
+                      SizedBox(height: gap),
+                      const Divider(height: 1, color: ActiveRideTokens.line),
+                      SizedBox(height: gap),
+                      DriverCard(
+                        name: driverName,
+                        avatarUrl: driverAvatarUrl,
+                        rating: driverRating,
+                        vehicleLabel: vehicleLabel,
+                        plate: plate,
+                        unreadCount: unreadCount,
+                        onMessage: onMessage,
+                      ),
+                      SizedBox(height: gap),
+                      SafetyCard(onTap: onSafetyTap),
+                      SizedBox(height: gap),
+                      TripInfoCard(
+                        amountFcfa: amountFcfa,
+                        paymentLabel: paymentLabel,
+                        paymentIcon: paymentIcon,
+                        distanceKm: distanceKm,
+                        durationMin: durationMin,
+                      ),
+                      SizedBox(height: gap),
+                      TripTimeline(
+                        progress: progress,
+                        pickupTimeLabel: pickupTimeLabel,
+                        arrivalTimeLabel: arrivalTimeLabel,
+                      ),
+                      SizedBox(height: gap + 4),
+                      ActionButtons(
+                        onAddStop: onAddStop,
+                        onCancel: onCancel,
+                        isCancelling: isCancelling,
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  const Divider(height: 1, color: ActiveRideTokens.line),
-                  const SizedBox(height: 16),
-                  DriverCard(
-                    name: driverName,
-                    avatarUrl: driverAvatarUrl,
-                    rating: driverRating,
-                    vehicleLabel: vehicleLabel,
-                    plate: plate,
-                    unreadCount: unreadCount,
-                    onMessage: onMessage,
-                  ),
-                  const SizedBox(height: 16),
-                  SafetyCard(onTap: onSafetyTap),
-                  const SizedBox(height: 16),
-                  TripInfoCard(
-                    amountFcfa: amountFcfa,
-                    paymentLabel: paymentLabel,
-                    paymentIcon: paymentIcon,
-                    distanceKm: distanceKm,
-                    durationMin: durationMin,
-                  ),
-                  const SizedBox(height: 16),
-                  TripTimeline(
-                    progress: progress,
-                    pickupTimeLabel: pickupTimeLabel,
-                    arrivalTimeLabel: arrivalTimeLabel,
-                  ),
-                  const SizedBox(height: 20),
-                  ActionButtons(
-                    onAddStop: onAddStop,
-                    onCancel: onCancel,
-                    isCancelling: isCancelling,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -227,57 +245,73 @@ class CollapsedRideBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final maxWidth = ActiveRideTokens.sheetMaxWidth(context);
+    final sidePad = ActiveRideTokens.sheetHorizontalPadding(context);
 
-    return Material(
-      color: Colors.transparent,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, 12 + bottomPad * 0.2),
-        child: InkWell(
-          onTap: () {
-            HapticFeedbackHelper.light();
-            onExpand();
-          },
-          borderRadius: BorderRadius.circular(24),
-          child: Ink(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: ActiveRideTokens.softShadow(upward: true),
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Material(
+          color: Colors.transparent,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              sidePad,
+              0,
+              sidePad,
+              12 + bottomPad * 0.2,
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: ActiveRideTokens.timelineTrack,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+            child: InkWell(
+              onTap: () {
+                HapticFeedbackHelper.light();
+                onExpand();
+              },
+              borderRadius: BorderRadius.circular(24),
+              child: Ink(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: ActiveRideTokens.softShadow(upward: true),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
                   ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        Icons.expand_less_rounded,
-                        color: ActiveRideTokens.drebaYellow,
-                        size: 24,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'En course',
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: ActiveRideTokens.textPrimary,
+                      Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: ActiveRideTokens.timelineTrack,
+                          borderRadius: BorderRadius.circular(2),
                         ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.expand_less_rounded,
+                            color: ActiveRideTokens.drebaYellow,
+                            size: 24,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'En course',
+                            style: GoogleFonts.poppins(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: ActiveRideTokens.textPrimary,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../../core/utils/responsive_helper.dart';
 import 'active_ride_tokens.dart';
 
 /// Montant / distance / durée de la course.
@@ -31,9 +32,15 @@ class TripInfoCard extends StatelessWidget {
         ? '${distanceKm!.toStringAsFixed(distanceKm! >= 10 ? 0 : 1)} km'
         : '—';
     final durationText = durationMin != null ? '$durationMin min' : '—';
+    final compact = ResponsiveHelper.isVerySmallScreen(context);
+    final valueSize = compact ? 13.0 : 15.0;
+    final labelSize = compact ? 10.0 : 11.0;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 4 : 8,
+        vertical: compact ? 12 : 16,
+      ),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(ActiveRideTokens.cardRadius),
@@ -43,8 +50,10 @@ class TripInfoCard extends StatelessWidget {
         children: [
           Expanded(
             child: _ColumnStat(
-              label: 'Montant estimé',
+              label: compact ? 'Montant' : 'Montant estimé',
               value: amountText,
+              labelSize: labelSize,
+              valueSize: valueSize,
               valueColor: ActiveRideTokens.safetyGreen,
               footer: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -59,7 +68,7 @@ class TripInfoCard extends StatelessWidget {
                     child: Text(
                       paymentLabel,
                       style: GoogleFonts.poppins(
-                        fontSize: 11,
+                        fontSize: labelSize,
                         fontWeight: FontWeight.w500,
                         color: ActiveRideTokens.textSecondary,
                       ),
@@ -77,13 +86,17 @@ class TripInfoCard extends StatelessWidget {
             child: _ColumnStat(
               label: 'Distance',
               value: distanceText,
+              labelSize: labelSize,
+              valueSize: valueSize,
             ),
           ),
           Container(width: 1, height: 48, color: ActiveRideTokens.line),
           Expanded(
             child: _ColumnStat(
-              label: 'Durée estimée',
+              label: compact ? 'Durée' : 'Durée estimée',
               value: durationText,
+              labelSize: labelSize,
+              valueSize: valueSize,
             ),
           ),
         ],
@@ -96,25 +109,29 @@ class _ColumnStat extends StatelessWidget {
   const _ColumnStat({
     required this.label,
     required this.value,
+    required this.labelSize,
+    required this.valueSize,
     this.valueColor,
     this.footer,
   });
 
   final String label;
   final String value;
+  final double labelSize;
+  final double valueSize;
   final Color? valueColor;
   final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Column(
         children: [
           Text(
             label,
             style: GoogleFonts.poppins(
-              fontSize: 11,
+              fontSize: labelSize,
               fontWeight: FontWeight.w500,
               color: ActiveRideTokens.textSecondary,
             ),
@@ -126,7 +143,7 @@ class _ColumnStat extends StatelessWidget {
           Text(
             value,
             style: GoogleFonts.poppins(
-              fontSize: 15,
+              fontSize: valueSize,
               fontWeight: FontWeight.w700,
               color: valueColor ?? ActiveRideTokens.textPrimary,
               height: 1.2,

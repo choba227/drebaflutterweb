@@ -700,6 +700,7 @@ class WalletService {
         await ClientOutstandingService.reopenChargesSettledByBooking(
           clientId: clientId,
           settlementBookingId: bookingId,
+          phoneE164: booking.clientPhone,
         );
       }
 
@@ -721,6 +722,7 @@ class WalletService {
     DateTime? acceptedAt,
     String? rideStatus,
     String? description,
+    String? phoneE164,
   }) async {
     const noPenalty = ClientCancellationPenaltyResult(
       amount: 0,
@@ -753,9 +755,17 @@ class WalletService {
           ? 'cancellation_after_arrival'
           : 'cancellation_after_acceptance';
 
+      await prepareClientWalletSession(
+        clientId: clientId,
+        phoneE164: phoneE164,
+      );
+      final canonicalId =
+          canonicalClientWalletId(clientId: clientId, phoneE164: phoneE164) ??
+          clientId;
+
       // 1) Tentative de débit portefeuille (atomique, refuse si solde < amount).
       final debited = await debitClientWallet(
-        clientId: clientId,
+        clientId: canonicalId,
         amount: amount,
         bookingId: bookingId,
         description: penaltyLabel,
@@ -763,7 +773,7 @@ class WalletService {
 
       if (debited) {
         await FirebaseFirestore.instance.collection('clientPenalties').add({
-          'clientId': clientId,
+          'clientId': canonicalId,
           'bookingId': bookingId,
           'amount': amount,
           'billingMode': 'wallet_debit',
@@ -784,6 +794,7 @@ class WalletService {
       // 2) Solde insuffisant → régularisation sur la prochaine facture.
       await ClientOutstandingService.addOutstandingCharge(
         clientId: clientId,
+        phoneE164: phoneE164,
         amount: amount,
         label: penaltyLabel,
         sourceBookingId: bookingId,
@@ -791,7 +802,7 @@ class WalletService {
       );
 
       await FirebaseFirestore.instance.collection('clientPenalties').add({
-        'clientId': clientId,
+        'clientId': canonicalId,
         'bookingId': bookingId,
         'amount': amount,
         'billingMode': 'outstanding_on_next_ride',

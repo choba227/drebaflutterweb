@@ -374,8 +374,19 @@ class _InvoiceTile extends StatelessWidget {
               _row(ctx, 'Paiement', _paymentLabel(inv.paymentMethod)),
               _row(
                 ctx,
-                'Prix client',
+                'Prix course (verrouillé)',
                 '${DriverRideInvoicesSection._numberFormat.format(inv.finalPrice.round())} FCFA',
+              ),
+              if ((inv.outstandingSettledAmount ?? 0) > 0)
+                _row(
+                  ctx,
+                  'Régularisation',
+                  '+${DriverRideInvoicesSection._numberFormat.format(inv.outstandingSettledAmount!.round())} FCFA',
+                ),
+              _row(
+                ctx,
+                'Total client',
+                '${DriverRideInvoicesSection._numberFormat.format((inv.clientTotalCharged ?? inv.finalPrice).round())} FCFA',
               ),
               _row(
                 ctx,

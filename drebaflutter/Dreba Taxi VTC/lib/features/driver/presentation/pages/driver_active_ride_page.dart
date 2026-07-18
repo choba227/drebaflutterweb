@@ -34,12 +34,12 @@ import '../widgets/driver_ride_dispute_sheet.dart';
 
 /// Seuils de distance pour les boutons (en mètres).
 const double _kNearPickupMeters =
-    50.0; // "Je suis arrivé" actif à 50 m du pickup
+    500.0; // "Je suis arrivé" actif à 500 m du pickup (tolérance GPS)
 const double _kNearDestinationMeters =
     50.0; // "Terminer" / "Arrivé à destination" à 50 m
 
 /// Page de course active côté chauffeur : itinéraire (médiane), guidage, boutons cohérents.
-/// - Phase driver_approaching : itinéraire chauffeur → pickup ; bouton "Je suis là" quand proche du pickup.
+/// - Phase driver_approaching : itinéraire chauffeur → pickup ; bouton "Je suis là" quand ≤500 m du pickup.
 /// - Phase en_route : itinéraire vers destination ; bouton "Terminer" quand à ≤50 m de la destination.
 class DriverActiveRidePage extends StatefulWidget {
   final String bookingId;

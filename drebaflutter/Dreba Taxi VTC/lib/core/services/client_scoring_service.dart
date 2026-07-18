@@ -5,40 +5,70 @@ import 'package:flutter/foundation.dart' show debugPrint;
 class ClientScoringService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
+  /// Cache session : le score client ne change pas pendant une course active.
+  static final Map<String, double> _scoreCache = {};
+  static final Map<String, Future<double>> _inflight = {};
+
+  /// Score déjà calculé pour [clientId], ou null si pas encore en cache.
+  static double? cachedScore(String clientId) {
+    final id = clientId.trim();
+    if (id.isEmpty) return null;
+    return _scoreCache[id];
+  }
+
   /// Calcule le score global d'un client (0.0 - 1.0)
   /// Basé sur : taux d'annulation, ponctualité, historique de paiement, nombre de courses
   Future<double> calculateClientScore(String clientId) async {
     try {
-      if (clientId.isEmpty) return 0.5; // Score neutre pour nouveaux clients
+      final id = clientId.trim();
+      if (id.isEmpty) return 0.5; // Score neutre pour nouveaux clients
 
-      // Récupérer les statistiques
-      final stats = await getClientStats(clientId);
+      final cached = _scoreCache[id];
+      if (cached != null) return cached;
 
-      // Taux de complétion (1 - taux d'annulation) (30% du score)
-      final completionRate = stats['completionRate'] as double? ?? 1.0;
-      final normalizedCompletion = completionRate.clamp(0.0, 1.0);
+      final existing = _inflight[id];
+      if (existing != null) return existing;
 
-      // Ponctualité client (25% du score)
-      final punctualityRate = stats['punctualityRate'] as double? ?? 0.9;
-
-      // Historique de paiement (25% du score)
-      final paymentSuccessRate = stats['paymentSuccessRate'] as double? ?? 1.0;
-
-      // Nombre de courses complétées → normalisé (20% du score, max à 50 courses)
-      final completedRides = stats['completedRides'] as int? ?? 0;
-      final normalizedRides = (completedRides / 50.0).clamp(0.0, 1.0);
-
-      // Calcul du score pondéré
-      final score = (normalizedCompletion * 0.3) +
-                    (punctualityRate * 0.25) +
-                    (paymentSuccessRate * 0.25) +
-                    (normalizedRides * 0.2);
-
-      return score.clamp(0.0, 1.0);
+      final future = _computeClientScore(id);
+      _inflight[id] = future;
+      try {
+        final score = await future;
+        _scoreCache[id] = score;
+        return score;
+      } finally {
+        _inflight.remove(id);
+      }
     } catch (e) {
       debugPrint('Erreur calcul score client: $e');
       return 0.5; // Score neutre en cas d'erreur
     }
+  }
+
+  Future<double> _computeClientScore(String clientId) async {
+    // Récupérer les statistiques
+    final stats = await getClientStats(clientId);
+
+    // Taux de complétion (1 - taux d'annulation) (30% du score)
+    final completionRate = stats['completionRate'] as double? ?? 1.0;
+    final normalizedCompletion = completionRate.clamp(0.0, 1.0);
+
+    // Ponctualité client (25% du score)
+    final punctualityRate = stats['punctualityRate'] as double? ?? 0.9;
+
+    // Historique de paiement (25% du score)
+    final paymentSuccessRate = stats['paymentSuccessRate'] as double? ?? 1.0;
+
+    // Nombre de courses complétées → normalisé (20% du score, max à 50 courses)
+    final completedRides = stats['completedRides'] as int? ?? 0;
+    final normalizedRides = (completedRides / 50.0).clamp(0.0, 1.0);
+
+    // Calcul du score pondéré
+    final score = (normalizedCompletion * 0.3) +
+        (punctualityRate * 0.25) +
+        (paymentSuccessRate * 0.25) +
+        (normalizedRides * 0.2);
+
+    return score.clamp(0.0, 1.0);
   }
 
   /// Récupère les statistiques d'un client

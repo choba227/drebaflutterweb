@@ -65,7 +65,7 @@ class ClientOutstandingService {
     }
   }
 
-  /// Ajoute un montant à régulariser (pas de débit immédiat du portefeuille).
+  /// Ajoute un montant à régulariser (utilisé quand le solde wallet est insuffisant).
   static Future<void> addOutstandingCharge({
     required String clientId,
     required double amount,

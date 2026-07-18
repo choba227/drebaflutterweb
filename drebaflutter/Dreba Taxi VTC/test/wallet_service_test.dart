@@ -2,6 +2,63 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dreba_taxi_vtc/core/services/wallet_service.dart';
 
 void main() {
+  group('resolveClientPenaltyBillingMode', () {
+    test('aucun frais si montant nul', () {
+      expect(
+        resolveClientPenaltyBillingMode(balance: 500, penaltyAmount: 0),
+        ClientPenaltyBillingMode.none,
+      );
+    });
+
+    test('débité du wallet si solde suffisant', () {
+      expect(
+        resolveClientPenaltyBillingMode(balance: 100, penaltyAmount: 100),
+        ClientPenaltyBillingMode.walletDebit,
+      );
+      expect(
+        resolveClientPenaltyBillingMode(balance: 500, penaltyAmount: 100),
+        ClientPenaltyBillingMode.walletDebit,
+      );
+    });
+
+    test('report outstanding si solde insuffisant', () {
+      expect(
+        resolveClientPenaltyBillingMode(balance: 99, penaltyAmount: 100),
+        ClientPenaltyBillingMode.outstandingOnNextRide,
+      );
+      expect(
+        resolveClientPenaltyBillingMode(balance: 0, penaltyAmount: 300),
+        ClientPenaltyBillingMode.outstandingOnNextRide,
+      );
+    });
+  });
+
+  group('ClientCancellationPenaltyResult.userMessage', () {
+    test('messages cohérents selon le mode', () {
+      expect(
+        const ClientCancellationPenaltyResult(
+          amount: 0,
+          billingMode: ClientPenaltyBillingMode.none,
+        ).userMessage,
+        'Aucune pénalité appliquée.',
+      );
+      expect(
+        const ClientCancellationPenaltyResult(
+          amount: 100,
+          billingMode: ClientPenaltyBillingMode.walletDebit,
+        ).userMessage,
+        contains('portefeuille'),
+      );
+      expect(
+        const ClientCancellationPenaltyResult(
+          amount: 300,
+          billingMode: ClientPenaltyBillingMode.outstandingOnNextRide,
+        ).userMessage,
+        contains('prochaine facture'),
+      );
+    });
+  });
+
   group('WalletService', () {
     test('debtLimitFCFA vaut 2000', () {
       expect(WalletService.debtLimitFCFA, 2000.0);

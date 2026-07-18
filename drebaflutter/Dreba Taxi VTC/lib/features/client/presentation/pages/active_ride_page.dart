@@ -1316,16 +1316,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     );
   }
 
-  double _estimateClientCancellationPenalty(Booking booking) {
-    final acceptedAt = booking.commissionDeductedAt;
-    if (acceptedAt == null) return 0.0;
-    final rideStatus = booking.rideStatus;
-    if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
-      return 300.0;
-    }
-    return 100.0;
-  }
-
   Future<void> _cancelCurrentRide() async {
     final booking = _booking;
     if (booking == null || _isCancelling) return;
@@ -1348,17 +1338,15 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       try {
-        final penalty = _estimateClientCancellationPenalty(booking);
-        await _firestore.cancelBooking(
+        final penaltyResult = await _firestore.cancelBooking(
           bookingId,
           cancelReason: result.reason,
           cancelReasonCustom: result.reasonCustom,
           cancelledBy: 'client',
         );
         if (!mounted) return;
-        final penaltyText = penalty <= 0
-            ? 'Aucune pénalité appliquée.'
-            : 'Pénalité appliquée: ${penalty.toStringAsFixed(0)} FCFA.';
+        final penaltyText =
+            penaltyResult?.userMessage ?? 'Aucune pénalité appliquée.';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Course annulée. $penaltyText'),

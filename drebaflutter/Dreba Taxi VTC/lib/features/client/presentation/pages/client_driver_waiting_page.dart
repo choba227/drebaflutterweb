@@ -30,6 +30,7 @@ import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/client_booking_fare_display.dart';
 import '../../../../core/widgets/pickup_wait_countdown_banner.dart';
 import '../../../../core/widgets/ride_timeline_stepper.dart';
+import '../../../../core/widgets/dreba_confirm_dialog.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 
 /// Nouvelle page d'attente chauffeur (pré-pickup) :
@@ -617,25 +618,16 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   Future<void> _onSOS() async {
     final booking = _booking;
     if (booking == null) return;
-    final ok = await showDialog<bool>(
+    final ok = await showDrebaConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('SOS — Urgence'),
-        content: const Text(
+      style: DrebaConfirmStyle.waiting,
+      icon: Icons.emergency_rounded,
+      title: 'SOS — Urgence',
+      message:
           'Envoyer une alerte SOS à l\'équipe Dréba avec votre position et les détails de la course ?\n\nEn cas de danger immédiat, appelez aussi le 17.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.errorRed),
-            child: const Text('Envoyer SOS'),
-          ),
-        ],
-      ),
+      cancelLabel: 'Annuler',
+      confirmLabel: 'Envoyer SOS',
+      isDestructive: true,
     );
     if (ok != true || !mounted) return;
 

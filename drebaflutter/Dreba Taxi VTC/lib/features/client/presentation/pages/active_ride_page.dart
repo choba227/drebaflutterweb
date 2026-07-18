@@ -3146,31 +3146,60 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   Future<void> _saveRatingAndExit() async {
+    if (_exitScheduled || _isDisposed) return;
     final booking = _booking;
-    if (booking != null && (_rating ?? 0) > 0) {
+    final stars = _rating ?? 0;
+    if (booking != null && stars > 0) {
       try {
         final alreadyRated = await _firestore.hasRideRating(widget.bookingId);
         if (!alreadyRated) {
+          final driverId = booking.driverId ?? '';
+          final clientId = booking.clientId ?? '';
           await _firestore.saveRideRating(
             bookingId: widget.bookingId,
-            driverId: booking.driverId ?? '',
-            clientId: booking.clientId ?? '',
+            driverId: driverId,
+            clientId: clientId,
             clientPhone: booking.clientPhone ?? '',
-            stars: _rating!,
+            stars: stars,
             comment: _successCommentController.text.trim().isEmpty
                 ? null
                 : _successCommentController.text.trim(),
           );
-          if (_rating! >= 4 &&
-              (booking.driverId ?? '').isNotEmpty &&
-              (booking.clientId ?? '').isNotEmpty) {
+          if (stars >= 4 && driverId.isNotEmpty && clientId.isNotEmpty) {
             await ClientFavoriteDriversService.addFavorite(
-              clientId: booking.clientId!,
-              driverId: booking.driverId!,
+              clientId: clientId,
+              driverId: driverId,
             );
           }
+          if (stars <= 2 &&
+              driverId.isNotEmpty &&
+              clientId.isNotEmpty &&
+              mounted) {
+            final report = await showReportDriverDialog(context);
+            if (report != null && mounted) {
+              await _firestore.reportDriver(
+                driverId: driverId,
+                clientId: clientId,
+                bookingId: widget.bookingId,
+                reason: report.reason,
+                comment: report.comment,
+              );
+            }
+          }
         }
-      } catch (_) {}
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Notation non enregistrée. Retour à l\'accueil…',
+                style: GoogleFonts.poppins(),
+              ),
+              backgroundColor: AppTheme.errorRed,
+            ),
+          );
+        }
+      }
     }
     if (!mounted) return;
     _goBackToDashboard();

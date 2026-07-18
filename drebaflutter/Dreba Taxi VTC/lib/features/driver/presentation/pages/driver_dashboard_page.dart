@@ -155,7 +155,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   /// Incrémenté au retry Flux pour resouscrire au stream (sans rebuild agressif).
   int _fluxRetryKey = 0;
   int _financesSegment = 0;
-  DriverEarningsPeriod _earningsPeriod = DriverEarningsPeriod.all;
+  DriverEarningsPeriod _earningsPeriod = DriverEarningsPeriod.today;
   final Set<String> _collapsedActivityDateKeys = <String>{};
   final Set<String> _collapsedFluxDateKeys = <String>{};
   String? _fluxTypeFilter;

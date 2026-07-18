@@ -92,6 +92,8 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
   bool _navigatedToActiveRide = false;
   bool _isRestartingSearchCycle = false;
   bool _showCallDrebaSuggestion = false;
+  /// Empêche toute relance matching après annulation / sortie page.
+  bool _searchCancelled = false;
   int _matchingFailureRetries = 0;
   static const int _maxMatchingFailureRetries = 5;
 
@@ -487,6 +489,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     Booking? existingBooking,
     bool restartCycle = false,
   }) {
+    if (_searchCancelled || !mounted) return;
     final draft = widget.draftBooking;
     final updatedBooking =
         existingBooking ??
@@ -524,6 +527,10 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       _startTimer();
     }
 
+    // Toujours couper l'ancien cycle avant d'en ouvrir un nouveau.
+    _matchingSubscription?.cancel();
+    _matchingSubscription = null;
+
     // Lancer le batch matching
     _matchingSubscription = _batchMatchingService
         .startBatchMatching(
@@ -536,7 +543,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
         )
         .listen(
           (state) {
-            if (!mounted) return;
+            if (!mounted || _searchCancelled) return;
             _animateProgressForStatus(state.status);
             setState(() {
               _currentState = state;
@@ -557,7 +564,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
             });
           },
           onError: (error) {
-            if (!mounted) return;
+            if (!mounted || _searchCancelled) return;
             setState(() {
               _error = FirestoreErrorHelper.userFriendlyMessage(error);
               _isSearching = false;
@@ -632,8 +639,10 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
     required double pickupLat,
     required double pickupLng,
   }) {
+    if (_searchCancelled) return;
     _animateProgressForStatus(BatchMatchingStatus.failed);
     _matchingSubscription?.cancel();
+    _matchingSubscription = null;
     if (_isRestartingSearchCycle) return;
 
     _matchingFailureRetries++;
@@ -663,7 +672,7 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
       });
     }
     Future.delayed(const Duration(seconds: 2), () {
-      if (!mounted || _bookingId == null) {
+      if (!mounted || _bookingId == null || _searchCancelled) {
         _isRestartingSearchCycle = false;
         return;
       }
@@ -688,11 +697,16 @@ class _BookingPublicationPageState extends State<BookingPublicationPage>
 
   Future<void> _performCancel() async {
     if (_isCancelling) return;
+    _searchCancelled = true;
+    _isRestartingSearchCycle = false;
     setState(() => _isCancelling = true);
     try {
-      _matchingSubscription?.cancel();
-      _bookingStatusSubscription?.cancel();
+      await _matchingSubscription?.cancel();
+      _matchingSubscription = null;
+      await _bookingStatusSubscription?.cancel();
+      _bookingStatusSubscription = null;
       _timer?.cancel();
+      _timer = null;
       if (_bookingId != null) {
         await _firestoreService.cancelBooking(
           _bookingId!,

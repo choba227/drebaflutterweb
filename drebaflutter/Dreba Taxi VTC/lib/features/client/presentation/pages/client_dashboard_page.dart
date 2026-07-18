@@ -242,6 +242,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
       _streamsWalletKey = null;
       _bookingsStream = null;
       _walletSnapshotStream = null;
+      FirestoreStreamCache.invalidatePrefix('client_bookings');
+      FirestoreStreamCache.invalidatePrefix('client_wallet');
     }
     setState(() {
       _clientPhoneE164 = phone;
@@ -467,6 +469,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     _streamsWalletKey = null;
     _bookingsStream = null;
     _walletSnapshotStream = null;
+    FirestoreStreamCache.clear();
     if (!mounted) return;
     AppNavigationHelper.logout(context);
   }

@@ -31,12 +31,12 @@ class RideInvoiceBreakdownWidget extends StatelessWidget {
     final rideFare = invoice.rideFareAmount ?? invoice.finalPrice;
     final effectiveOutstandingLines = outstandingLines.isNotEmpty
         ? outstandingLines
-        : (invoice.outstandingBreakdown ?? const <Map<String, dynamic>>[]);
+        : invoice.outstandingBreakdown;
     final effectiveOutstandingTotal = outstandingTotal > 0
         ? outstandingTotal
-        : (invoice.outstandingSettledAmount ?? 0);
-    final invoiceTip = invoice.tipAmount ?? 0;
-    final effectiveTip = tipAmount > 0 ? tipAmount : invoiceTip;
+        : (invoice.outstandingSettledAmount ?? 0.0);
+    final effectiveTip =
+        tipAmount > 0 ? tipAmount : (invoice.tipAmount ?? 0.0);
     final total = invoice.clientTotalCharged ??
         (rideFare + effectiveOutstandingTotal + effectiveTip);
 

@@ -28,38 +28,91 @@ class ClientReliabilityBadge extends StatefulWidget {
 class _ClientReliabilityBadgeState extends State<ClientReliabilityBadge> {
   double? _score;
   bool _loading = true;
+  String? _loadedForId;
+  bool _ready = false;
 
   @override
   void initState() {
     super.initState();
-    _loadScore();
+    _hydrateFromCacheOrLoad();
+    _ready = true;
   }
 
   @override
   void didUpdateWidget(ClientReliabilityBadge oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.clientId != widget.clientId) {
-      _loadScore();
+    final oldId = oldWidget.clientId?.trim() ?? '';
+    final newId = widget.clientId?.trim() ?? '';
+    if (oldId != newId) {
+      _hydrateFromCacheOrLoad();
     }
   }
 
-  Future<void> _loadScore() async {
+  void _hydrateFromCacheOrLoad() {
     final id = widget.clientId?.trim() ?? '';
+
+    void apply({
+      required String? loadedForId,
+      required double? score,
+      required bool loading,
+    }) {
+      if (_ready && mounted) {
+        setState(() {
+          _loadedForId = loadedForId;
+          _score = score;
+          _loading = loading;
+        });
+      } else {
+        _loadedForId = loadedForId;
+        _score = score;
+        _loading = loading;
+      }
+    }
+
     if (id.isEmpty) {
-      if (mounted) setState(() => _loading = false);
+      apply(loadedForId: null, score: null, loading: false);
       return;
     }
-    setState(() => _loading = true);
+
+    // Même client déjà chargé dans ce State : ne rien refaire.
+    if (_loadedForId == id && _score != null) {
+      apply(loadedForId: id, score: _score, loading: false);
+      return;
+    }
+
+    final cached = ClientScoringService.cachedScore(id);
+    if (cached != null) {
+      apply(loadedForId: id, score: cached, loading: false);
+      return;
+    }
+
+    apply(loadedForId: _loadedForId, score: _score, loading: _score == null);
+    _loadScore(id);
+  }
+
+  Future<void> _loadScore(String id) async {
+    // Évite le spinner si on a déjà une note (ex. remount après collapse panneau).
+    final showSpinner = _score == null || _loadedForId != id;
+    if (showSpinner && mounted) {
+      setState(() => _loading = true);
+    } else {
+      _loading = false;
+    }
+
     try {
       final score = await ClientScoringService().calculateClientScore(id);
-      if (mounted) {
-        setState(() {
-          _score = score;
-          _loading = false;
-        });
-      }
+      if (!mounted) return;
+      // Ignorer un résultat obsolète si le clientId a changé pendant l'await.
+      if ((widget.clientId?.trim() ?? '') != id) return;
+      setState(() {
+        _score = score;
+        _loadedForId = id;
+        _loading = false;
+      });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && (widget.clientId?.trim() ?? '') == id) {
+        setState(() => _loading = false);
+      }
     }
   }
 

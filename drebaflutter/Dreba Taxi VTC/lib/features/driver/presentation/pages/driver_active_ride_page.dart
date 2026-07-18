@@ -8,6 +8,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../core/models/booking_model.dart';
 import '../../../../core/models/client_model.dart';
+import '../../../../core/services/client_scoring_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/ride_completion_service.dart';
@@ -57,6 +58,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   Booking? _booking;
   Client? _clientDetails;
   String? _clientDetailsId;
+  /// Évite de relancer getClient à chaque snapshot booking (pickup / destination).
+  String? _clientDetailsRequestedId;
   final ValueNotifier<Position?> _driverPositionNotifier =
       ValueNotifier<Position?>(null);
   bool _isUpdating = false;
@@ -133,7 +136,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         _updateRoute();
       }
       final clientId = _clientIdFromBooking(b);
-      if (clientId != null && clientId != _clientDetailsId) {
+      if (clientId != null &&
+          clientId != _clientDetailsId &&
+          clientId != _clientDetailsRequestedId) {
         Future.microtask(() => _loadClientDetails(clientId));
       }
     });
@@ -234,15 +239,24 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   }
 
   Future<void> _loadClientDetails(String clientId) async {
-    if (clientId == _clientDetailsId) return;
+    if (clientId == _clientDetailsId || clientId == _clientDetailsRequestedId) {
+      return;
+    }
+    _clientDetailsRequestedId = clientId;
+    // Précharge le score une seule fois (cache session) pour le badge panneau Infos.
+    unawaited(ClientScoringService().calculateClientScore(clientId));
     try {
       final client = await _firestore.getClient(clientId);
       if (_isDisposed || !mounted) return;
+      if (_clientDetailsId == clientId) return;
       setState(() {
         _clientDetails = client;
         _clientDetailsId = clientId;
       });
-    } catch (_) {}
+    } catch (_) {
+      // Marquer comme tenté pour ne pas spammer Firestore à chaque update GPS.
+      _clientDetailsId ??= clientId;
+    }
   }
 
   Future<void> _updateDriverLocation() async {
@@ -962,10 +976,13 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    if ((_booking?.clientId ?? '').isNotEmpty)
+                                    if ((_clientIdFromBooking(_booking) ?? '')
+                                        .isNotEmpty)
                                       ClientReliabilityBadge(
-                                        clientId: _booking?.clientId,
-                                        clientName: _booking?.clientName,
+                                        clientId:
+                                            _clientIdFromBooking(_booking),
+                                        clientName: _clientDetails?.fullName ??
+                                            _booking?.clientName,
                                         compact: true,
                                         // Nom déjà affiché juste au-dessus.
                                         showName: false,

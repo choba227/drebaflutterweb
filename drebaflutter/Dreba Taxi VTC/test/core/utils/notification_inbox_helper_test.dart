@@ -1,0 +1,61 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:dreba_taxi_vtc/core/utils/notification_inbox_helper.dart';
+
+void main() {
+  group('NotificationInboxHelper', () {
+    test('TTL new_booking is short', () {
+      expect(
+        NotificationInboxHelper.ttlForType('new_booking'),
+        const Duration(hours: 6),
+      );
+    });
+
+    test('expired by createdAt + TTL', () {
+      final n = <String, dynamic>{
+        'type': 'new_booking',
+        'createdAt': DateTime.now().subtract(const Duration(hours: 7)),
+      };
+      expect(NotificationInboxHelper.isExpired(n), isTrue);
+    });
+
+    test('not expired within TTL', () {
+      final n = <String, dynamic>{
+        'type': 'promo',
+        'createdAt': DateTime.now().subtract(const Duration(days: 1)),
+      };
+      expect(NotificationInboxHelper.isExpired(n), isFalse);
+    });
+
+    test('visibleInboxItems filters expired', () {
+      final now = DateTime(2026, 7, 19, 12);
+      final items = [
+        {
+          'id': '1',
+          'type': 'new_booking',
+          'createdAt': now.subtract(const Duration(hours: 1)),
+          'urgency': 'critical',
+        },
+        {
+          'id': '2',
+          'type': 'new_booking',
+          'createdAt': now.subtract(const Duration(hours: 8)),
+          'urgency': 'critical',
+        },
+      ];
+      final visible = NotificationInboxHelper.visibleInboxItems(
+        items,
+        now: now,
+      );
+      expect(visible.length, 1);
+      expect(visible.first['id'], '1');
+    });
+
+    test('category and icon for ride_chat', () {
+      expect(NotificationInboxHelper.categoryLabel('ride_chat'), 'Message');
+      expect(
+        NotificationInboxHelper.iconForType('ride_chat'),
+        isNotNull,
+      );
+    });
+  });
+}

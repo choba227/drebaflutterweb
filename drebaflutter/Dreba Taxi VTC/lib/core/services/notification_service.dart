@@ -90,9 +90,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final urgency = message.data['urgency']?.toString();
     final urgent = _isUrgentNotificationType(type, urgency: urgency);
     final bookingId = message.data['bookingId']?.toString() ?? '';
+    final screen = message.data['screen']?.toString().trim() ?? '';
     final titleFromData = message.data['title']?.toString().trim();
     final bodyFromData = message.data['body']?.toString().trim();
-    final payload = bookingId.isNotEmpty ? '$type:$bookingId' : null;
+    final payload = '$type|$bookingId|$screen';
 
     await localNotifications.show(
       id:
@@ -365,10 +366,33 @@ class NotificationService {
 
   static void _onNotificationTapped(NotificationResponse response) {
     if (response.payload == null || response.payload!.isEmpty) return;
-    final parts = response.payload!.split(':');
-    final type = parts.length > 1 ? parts[0] : 'new_booking';
-    final bookingId = parts.length > 1 ? parts[1] : parts[0];
-    _navigateFromPayload(type, bookingId, source: 'local_notification_tap');
+    final raw = response.payload!.trim();
+    late final String type;
+    late final String bookingId;
+    String? screen;
+    if (raw.contains('|')) {
+      final parts = raw.split('|');
+      type = parts.isNotEmpty && parts[0].trim().isNotEmpty
+          ? parts[0].trim()
+          : 'new_booking';
+      bookingId = parts.length > 1 ? parts[1].trim() : '';
+      screen = parts.length > 2 && parts[2].trim().isNotEmpty
+          ? parts[2].trim()
+          : null;
+    } else {
+      // Compatibilité payloads historiques `type:bookingId`.
+      final parts = raw.split(':');
+      type = parts.isNotEmpty && parts[0].trim().isNotEmpty
+          ? parts[0].trim()
+          : 'new_booking';
+      bookingId = parts.length > 1 ? parts.sublist(1).join(':').trim() : '';
+    }
+    _navigateFromPayload(
+      type,
+      bookingId,
+      screen: screen,
+      source: 'local_notification_tap',
+    );
   }
 
   /// Point d'entrée commun pour clics in-app (cloche) et push.
@@ -432,25 +456,52 @@ class NotificationService {
   }) {
     final t = type.trim().toLowerCase();
     if (isClient) {
+      // Client normalizeTabIndex : tab=2 → portefeuille, tab=3 → historique.
       switch (t) {
         case 'recharge_status':
+        case 'recharge_approved':
+        case 'recharge_rejected':
         case 'wallet_update':
         case 'payment_update':
+        case 'payment_confirmed':
+        case 'payment_dispute':
+        case 'dispute_resolved':
+        case 'ride_dispute':
           return '/client-dashboard?tab=2';
         case 'bookings':
         case 'history':
           return '/client-dashboard?tab=3';
+        case 'promo':
+        case 'favorite_driver_online':
+        case 'account_blocked':
+          return '/client-dashboard?tab=0';
         default:
           return '/client-dashboard?tab=0';
       }
     }
     if (isDriver) {
+      // Driver normalizeTabIndex : tab=2 → Finances, tab=3 → Activité.
       switch (t) {
+        case 'new_booking':
+          return '/driver-dashboard?tab=1';
         case 'withdrawal_status':
+        case 'withdrawal_approved':
+        case 'withdrawal_rejected':
+        case 'withdrawal_update':
+        case 'recharge_approved':
+        case 'recharge_rejected':
+        case 'recharge_status':
         case 'finance_update':
-          return '/driver-dashboard?tab=3';
-        case 'history':
+        case 'wallet_update':
+        case 'payment_dispute':
+        case 'dispute_resolved':
+        case 'payment_confirmed':
           return '/driver-dashboard?tab=2';
+        case 'history':
+          return '/driver-dashboard?tab=3';
+        case 'account_blocked':
+        case 'cancellation_warning':
+          return '/driver-dashboard?tab=0';
         default:
           return '/driver-dashboard?tab=1';
       }
@@ -472,9 +523,16 @@ class NotificationService {
         case 'driver_rides':
         case 'requests':
           return '/driver-dashboard?tab=1';
+        case 'driver_wallet':
+        case 'driver_finances':
+        case 'wallet':
+          return '/driver-dashboard?tab=2';
         case 'driver_history':
         case 'history':
           return '/driver-dashboard?tab=3';
+        case 'driver_home':
+        case 'home':
+          return '/driver-dashboard?tab=0';
         case 'driver_active_ride':
         case 'driver_trip':
         case 'active_ride':
@@ -491,6 +549,9 @@ class NotificationService {
           return bookingId.isNotEmpty
               ? '${BookingNavigationHelper.waitingDriverPrefix}/$bookingId'
               : null;
+        case 'client_wallet':
+        case 'wallet':
+          return '/client-dashboard?tab=2';
         case 'client_bookings':
         case 'bookings':
         case 'history':
@@ -498,6 +559,12 @@ class NotificationService {
         case 'client_home':
         case 'home':
           return '/client-dashboard?tab=0';
+        case 'client_active_ride':
+        case 'client_trip':
+        case 'active_ride':
+          return bookingId.isNotEmpty
+              ? '${BookingNavigationHelper.activeRidePrefix}/$bookingId'
+              : '/client-dashboard?tab=0';
       }
     }
     return null;
@@ -638,10 +705,33 @@ class NotificationService {
                   screen: screen,
                 );
                 return;
+              case 'driver_wallet':
+              case 'driver_finances':
+              case 'wallet':
+                _goTracked(
+                  route: '/driver-dashboard?tab=2',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
+                return;
               case 'driver_history':
               case 'history':
                 _goTracked(
                   route: '/driver-dashboard?tab=3',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
+                return;
+              case 'driver_home':
+              case 'home':
+                _goTracked(
+                  route: '/driver-dashboard?tab=0',
                   type: type,
                   source: source,
                   isFallback: false,
@@ -692,11 +782,33 @@ class NotificationService {
                   screen: screen,
                 );
                 return;
+              case 'client_wallet':
+              case 'wallet':
+                _goTracked(
+                  route: '/client-dashboard?tab=2',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
+                return;
               case 'client_bookings':
               case 'bookings':
               case 'history':
                 _goTracked(
                   route: '/client-dashboard?tab=3',
+                  type: type,
+                  source: source,
+                  isFallback: false,
+                  bookingId: bookingId,
+                  screen: screen,
+                );
+                return;
+              case 'client_home':
+              case 'home':
+                _goTracked(
+                  route: '/client-dashboard?tab=0',
                   type: type,
                   source: source,
                   isFallback: false,
@@ -903,7 +1015,8 @@ class NotificationService {
     final urgency = message.data['urgency'] as String?;
     final urgent = _isUrgentNotificationType(type, urgency: urgency);
     final bookingId = message.data['bookingId'] as String? ?? '';
-    final payload = bookingId.isNotEmpty ? '$type:$bookingId' : null;
+    final screen = (message.data['screen'] as String?)?.trim() ?? '';
+    final payload = '$type|$bookingId|$screen';
     final title =
         message.notification?.title?.trim() ??
         (message.data['title'] as String?)?.trim() ??

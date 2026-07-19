@@ -358,7 +358,9 @@ class _AddFavoritePlaceSheetState extends State<_AddFavoritePlaceSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Nouveau lieu favori',
+                              widget.initialParams != null
+                                  ? 'Enregistrer ce lieu'
+                                  : 'Nouveau lieu favori',
                               style: GoogleFonts.poppins(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,
@@ -367,7 +369,9 @@ class _AddFavoritePlaceSheetState extends State<_AddFavoritePlaceSheet> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Recherchez ou utilisez votre position',
+                              widget.initialParams != null
+                                  ? 'Choisissez un type et un nom'
+                                  : 'Recherchez ou utilisez votre position',
                               style: GoogleFonts.poppins(
                                 fontSize: 13,
                                 color: AppTheme.grey600,

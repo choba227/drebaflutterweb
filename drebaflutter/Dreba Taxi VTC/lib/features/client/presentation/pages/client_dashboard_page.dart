@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -801,6 +802,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   notificationUnreadCount: _unreadNotificationCount,
                   onNotificationsPressed: () => _showNotifications(context),
                   onFavoritesPressed: () => context.push('/favorites'),
+                  profilePhotoUrl: _clientData?.profilePhotoUrl,
+                  onProfilePressed: _openClientProfile,
                 ),
               ),
               _buildWalletTab(),
@@ -810,6 +813,31 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _openClientProfile() async {
+    HapticFeedbackHelper.light();
+    await context.push('/client-profile-edit');
+    if (!mounted) return;
+    await _initialLoad();
+  }
+
+  Widget _buildHeaderProfileButton({required Color iconColor}) {
+    final photoUrl = _clientData?.profilePhotoUrl?.trim();
+    final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
+    return IconButton(
+      tooltip: 'Mon profil',
+      onPressed: _openClientProfile,
+      icon: CircleAvatar(
+        radius: 18,
+        backgroundColor: AppTheme.accentGold.withValues(alpha: 0.25),
+        backgroundImage:
+            hasPhoto ? CachedNetworkImageProvider(photoUrl) : null,
+        child: hasPhoto
+            ? null
+            : Icon(Icons.person, color: iconColor, size: 22),
+      ),
     );
   }
 
@@ -894,6 +922,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   minHeight: iconSize + horizontalPadding * 0.6,
                 ),
               ),
+              _buildHeaderProfileButton(iconColor: headerFg),
             ],
           ),
         );
@@ -1901,8 +1930,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   onTap: () async {
                     HapticFeedbackHelper.selection();
                     Navigator.pop(ctx);
-                    await context.push('/client-profile-edit');
-                    if (mounted) _initialLoad();
+                    await _openClientProfile();
                   },
                 ),
                 ListTile(

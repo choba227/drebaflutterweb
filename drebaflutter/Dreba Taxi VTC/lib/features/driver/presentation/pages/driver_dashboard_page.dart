@@ -160,7 +160,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   /// Filtre carte Revenu net (Accueil) — indépendant de l’Activité.
   DriverEarningsPeriod _earningsPeriod = DriverEarningsPeriod.today;
   /// Filtre onglet Activité — indépendant du Revenu net Accueil.
-  DriverEarningsPeriod _activityPeriod = DriverEarningsPeriod.today;
+  DriverEarningsPeriod _activityPeriod = DriverEarningsPeriod.all;
   final Set<String> _collapsedActivityDateKeys = <String>{};
   final Set<String> _collapsedFluxDateKeys = <String>{};
   String? _fluxTypeFilter;

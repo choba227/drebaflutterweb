@@ -130,7 +130,7 @@ class DrebaVTCApp extends ConsumerWidget {
       valueListenable: themeModeNotifier,
       builder: (_, themeMode, __) {
         return MaterialApp.router(
-          title: 'Taxi DREBA',
+          title: 'Taxi Dreba',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,

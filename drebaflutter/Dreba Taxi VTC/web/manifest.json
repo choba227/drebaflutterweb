@@ -1,11 +1,11 @@
 {
-  "name": "Dréba VTC",
-  "short_name": "Dréba VTC",
+  "name": "Taxi Dreba",
+  "short_name": "Taxi Dreba",
   "start_url": "/app/",
   "display": "standalone",
   "background_color": "#EFB556",
   "theme_color": "#EFB556",
-  "description": "Dréba VTC - Application de réservation de taxis et VTC au Niger.",
+  "description": "Votre chauffeur en quelques minutes.",
   "orientation": "portrait-primary",
   "prefer_related_applications": false,
   "icons": [

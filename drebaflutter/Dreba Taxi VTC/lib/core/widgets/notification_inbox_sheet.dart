@@ -6,12 +6,11 @@ import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/haptic_feedback_helper.dart';
 import '../utils/notification_inbox_helper.dart';
-import '../utils/responsive_helper.dart';
 
 enum NotificationInboxRole { client, driver }
 
-/// Bottom sheet inbox unifié (client / chauffeur) — UX type Uber/Bolt :
-/// liste triée, badge non-lu, icône par nature, « Tout marquer comme lu »,
+/// Bottom sheet inbox unifié (client / chauffeur) — design type Uber/Bolt :
+/// liste propre, icône par nature, non-lus mis en avant, « Tout marquer comme lu »,
 /// tap → mark read + redirection via [NotificationService.handleInAppNotificationTap].
 Future<void> showNotificationInboxSheet({
   required BuildContext context,
@@ -26,6 +25,7 @@ Future<void> showNotificationInboxSheet({
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
+    barrierColor: Colors.black.withValues(alpha: 0.45),
     builder: (sheetContext) {
       return _NotificationInboxSheet(
         role: role,
@@ -176,132 +176,229 @@ class _NotificationInboxSheetState extends State<_NotificationInboxSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final sheetBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
     final emptyHint = widget.role == NotificationInboxRole.client
-        ? 'Vous serez notifié ici de vos courses, paiements et offres.'
-        : 'Vous serez notifié ici des demandes, messages et paiements.';
+        ? 'Courses, paiements et offres apparaîtront ici.'
+        : 'Demandes, messages et paiements apparaîtront ici.';
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
 
     return Container(
-      height: MediaQuery.sizeOf(context).height * 0.68,
+      height: MediaQuery.sizeOf(context).height * 0.72,
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        color: sheetBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
+            blurRadius: 28,
+            offset: const Offset(0, -6),
+          ),
+        ],
       ),
       child: Column(
         children: [
+          const SizedBox(height: 10),
           Container(
-            margin: const EdgeInsets.only(top: 12, bottom: 8),
-            width: 40,
-            height: 4,
+            width: 44,
+            height: 5,
             decoration: BoxDecoration(
-              color: theme.dividerColor,
-              borderRadius: BorderRadius.circular(2),
+              color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
+              borderRadius: BorderRadius.circular(999),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Notifications',
-                    style: GoogleFonts.poppins(
-                      fontSize: ResponsiveHelper.titleFontSize(context),
-                      fontWeight: FontWeight.w700,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: _markingAll ? null : _markAllRead,
-                  child: _markingAll
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(
-                          'Tout lire',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.accentGold,
-                          ),
-                        ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
               stream: _stream,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting &&
-                    !snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(
-                      color: AppTheme.accentGold,
-                    ),
-                  );
-                }
                 final notifications = NotificationInboxHelper.visibleInboxItems(
                   snapshot.data ?? const [],
                 );
-                if (notifications.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                final unread = notifications
+                    .where((n) => n['isRead'] != true)
+                    .length;
+                final loading = snapshot.connectionState ==
+                        ConnectionState.waiting &&
+                    !snapshot.hasData;
+
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 18, 16, 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            Icons.notifications_none_rounded,
-                            size: 64,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Aucune notification',
-                            style: GoogleFonts.poppins(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: theme.colorScheme.onSurfaceVariant,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Notifications',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.4,
+                                    height: 1.15,
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  loading
+                                      ? 'Chargement…'
+                                      : unread > 0
+                                          ? '$unread non lue${unread > 1 ? 's' : ''}'
+                                          : notifications.isEmpty
+                                              ? 'Boîte vide'
+                                              : 'Tout est à jour',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: unread > 0
+                                        ? AppTheme.accentGold
+                                        : (isDark
+                                            ? AppTheme.darkTextSecondary
+                                            : AppTheme.grey600),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            emptyHint,
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.poppins(
-                              fontSize: 14,
-                              color: isDark
-                                  ? AppTheme.darkTextSecondary
-                                  : AppTheme.grey500,
+                          if (!loading && unread > 0)
+                            TextButton(
+                              onPressed: _markingAll ? null : _markAllRead,
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppTheme.accentGold,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              child: _markingAll
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppTheme.accentGold,
+                                      ),
+                                    )
+                                  : Text(
+                                      'Tout lire',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                             ),
-                          ),
                         ],
                       ),
                     ),
-                  );
-                }
-                return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                  itemCount: notifications.length,
-                  itemBuilder: (context, index) {
-                    final n = notifications[index];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _InboxTile(
-                        notification: n,
-                        onTap: () => _onTapItem(n),
-                      ),
-                    );
-                  },
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: isDark ? AppTheme.darkBorder : AppTheme.grey100,
+                    ),
+                    Expanded(
+                      child: loading
+                          ? const Center(
+                              child: CircularProgressIndicator(
+                                color: AppTheme.accentGold,
+                              ),
+                            )
+                          : notifications.isEmpty
+                              ? _EmptyInbox(
+                                  isDark: isDark,
+                                  hint: emptyHint,
+                                )
+                              : ListView.separated(
+                                  padding: EdgeInsets.fromLTRB(
+                                    0,
+                                    4,
+                                    0,
+                                    20 + bottomSafe,
+                                  ),
+                                  itemCount: notifications.length,
+                                  separatorBuilder: (_, __) => Divider(
+                                    height: 1,
+                                    indent: 76,
+                                    endIndent: 20,
+                                    color: isDark
+                                        ? AppTheme.darkBorder
+                                        : AppTheme.grey100,
+                                  ),
+                                  itemBuilder: (context, index) {
+                                    final n = notifications[index];
+                                    return _InboxTile(
+                                      notification: n,
+                                      onTap: () => _onTapItem(n),
+                                    );
+                                  },
+                                ),
+                    ),
+                  ],
                 );
               },
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _EmptyInbox extends StatelessWidget {
+  const _EmptyInbox({required this.isDark, required this.hint});
+
+  final bool isDark;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 36),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppTheme.accentGold.withValues(alpha: 0.1)
+                    : AppTheme.accentGold.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.notifications_none_rounded,
+                size: 40,
+                color: isDark
+                    ? AppTheme.darkAccentYellow
+                    : AppTheme.accentGold.withValues(alpha: 0.9),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Aucune notification',
+              style: GoogleFonts.poppins(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              hint,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 14,
+                height: 1.4,
+                color: isDark ? AppTheme.darkTextSecondary : AppTheme.grey600,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -333,109 +430,129 @@ class _InboxTile extends StatelessWidget {
     final accent = NotificationInboxHelper.accentForType(type, isDark: isDark);
     final icon = NotificationInboxHelper.iconForType(type);
     final category = NotificationInboxHelper.categoryLabel(type);
-    final borderColor = isRead
-        ? (isDark ? AppTheme.darkBorder : AppTheme.grey200)
-        : accent.withValues(alpha: isDark ? 0.45 : 0.35);
 
     return Material(
       color: isRead
-          ? theme.colorScheme.surface
-          : accent.withValues(alpha: isDark ? 0.08 : 0.06),
-      borderRadius: BorderRadius.circular(14),
+          ? Colors.transparent
+          : (isDark
+              ? AppTheme.accentGold.withValues(alpha: 0.06)
+              : const Color(0xFFFFF8E7)),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 16, 14),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: accent, size: 20),
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icon, color: accent, size: 22),
+                  ),
+                  if (!isRead)
+                    Positioned(
+                      right: -1,
+                      top: -1,
+                      child: Container(
+                        width: 11,
+                        height: 11,
+                        decoration: BoxDecoration(
+                          color: accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isDark
+                                ? AppTheme.darkSurfaceContainer
+                                : Colors.white,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
+                        Expanded(
                           child: Text(
-                            category,
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: accent,
+                              fontSize: 15,
+                              fontWeight:
+                                  isRead ? FontWeight.w600 : FontWeight.w700,
+                              height: 1.25,
+                              letterSpacing: -0.1,
+                              color: theme.colorScheme.onSurface,
                             ),
                           ),
                         ),
-                        const Spacer(),
-                        if (time.isNotEmpty)
+                        if (time.isNotEmpty) ...[
+                          const SizedBox(width: 10),
                           Text(
                             time,
                             style: GoogleFonts.poppins(
                               fontSize: 11,
-                              color: theme.colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w500,
+                              color: isDark
+                                  ? AppTheme.darkTextTertiary
+                                  : AppTheme.grey500,
                             ),
                           ),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 3),
                     Text(
-                      title,
+                      category.toUpperCase(),
                       style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: isRead ? FontWeight.w600 : FontWeight.w700,
-                        color: theme.colorScheme.onSurface,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: accent.withValues(alpha: 0.95),
                       ),
                     ),
                     if (message.isNotEmpty) ...[
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 5),
                       Text(
                         message,
-                        maxLines: 3,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.poppins(
                           fontSize: 13,
                           height: 1.35,
-                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w400,
+                          color: isDark
+                              ? AppTheme.darkTextSecondary
+                              : AppTheme.grey600,
                         ),
                       ),
                     ],
                   ],
                 ),
               ),
-              if (!isRead) ...[
-                const SizedBox(width: 8),
-                Container(
-                  width: 8,
-                  height: 8,
-                  margin: const EdgeInsets.only(top: 4),
-                  decoration: BoxDecoration(
-                    color: accent,
-                    shape: BoxShape.circle,
-                  ),
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: isDark ? AppTheme.darkTextTertiary : AppTheme.grey400,
                 ),
-              ],
+              ),
             ],
           ),
         ),

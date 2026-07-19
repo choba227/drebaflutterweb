@@ -803,6 +803,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       _chatSheetOpen = true;
       _chatUnreadCount = 0;
     });
+    ScaffoldMessenger.of(context).clearSnackBars();
     await showRideChatSheet(
       context: context,
       bookingId: widget.bookingId,

@@ -1,5 +1,3 @@
-import 'dart:ui' show FontFeature;
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -18,6 +16,9 @@ class PickupWaitCountdownBanner extends StatelessWidget {
   final Duration freeWaitDuration;
   final bool prominent;
 
+  /// Jaune Dreba — aligné sur le sheet « course en cours ».
+  static const Color _drebaYellow = Color(0xFFF4C400);
+
   static String formatDuration(Duration duration) {
     final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
     final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -32,26 +33,28 @@ class PickupWaitCountdownBanner extends StatelessWidget {
     final freeRemaining = freeWaitDuration - elapsed;
     final inFreeWindow = freeRemaining > Duration.zero;
     final display = inFreeWindow ? freeRemaining : elapsed;
-    final accent = inFreeWindow ? AppTheme.primaryOrange : AppTheme.errorRed;
+    final accent = inFreeWindow ? _drebaYellow : AppTheme.errorRed;
+    final textOnAccent =
+        inFreeWindow ? AppTheme.primaryBlack : AppTheme.errorRed;
 
     return Container(
       padding: EdgeInsets.all(prominent ? 16 : 12),
       decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(prominent ? 16 : 12),
-        border: Border.all(color: accent.withValues(alpha: 0.3)),
+        color: accent.withValues(alpha: inFreeWindow ? 0.14 : 0.1),
+        borderRadius: BorderRadius.circular(prominent ? 18 : 12),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.15),
+              color: accent.withValues(alpha: 0.2),
               shape: BoxShape.circle,
             ),
             child: Icon(
               inFreeWindow ? Icons.timer_outlined : Icons.hourglass_bottom,
-              color: accent,
+              color: textOnAccent,
               size: prominent ? 26 : 22,
             ),
           ),
@@ -67,7 +70,7 @@ class PickupWaitCountdownBanner extends StatelessWidget {
                   style: GoogleFonts.poppins(
                     fontSize: prominent ? 14 : 12,
                     fontWeight: FontWeight.w600,
-                    color: accent,
+                    color: textOnAccent,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -89,7 +92,7 @@ class PickupWaitCountdownBanner extends StatelessWidget {
             style: GoogleFonts.poppins(
               fontSize: prominent ? 28 : 22,
               fontWeight: FontWeight.w800,
-              color: accent,
+              color: textOnAccent,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),

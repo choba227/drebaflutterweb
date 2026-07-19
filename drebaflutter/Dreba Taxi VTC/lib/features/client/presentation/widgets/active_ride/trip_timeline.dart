@@ -10,12 +10,22 @@ class TripTimeline extends StatelessWidget {
     required this.progress,
     this.pickupTimeLabel,
     this.arrivalTimeLabel,
+    this.centerLabel = 'En cours',
+    this.pickupTitle,
+    this.arrivalTitle,
   });
 
   /// Progression réelle du trajet (0 = départ, 1 = arrivée).
   final double progress;
   final String? pickupTimeLabel;
   final String? arrivalTimeLabel;
+
+  /// Libellé central (ex. « En cours », « En approche »).
+  final String centerLabel;
+
+  /// Titres des extrémités (sinon « Prise en charge » / « Arrivée prévue »).
+  final String? pickupTitle;
+  final String? arrivalTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -103,18 +113,22 @@ class TripTimeline extends StatelessWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             final compactLabels = constraints.maxWidth < 340;
+            final leftTitle = pickupTitle ??
+                (compactLabels ? 'Départ' : 'Prise en charge');
+            final rightTitle = arrivalTitle ??
+                (compactLabels ? 'Arrivée' : 'Arrivée prévue');
             return Row(
               children: [
                 Expanded(
                   child: _EndpointLabel(
-                    title: compactLabels ? 'Départ' : 'Prise en charge',
+                    title: leftTitle,
                     subtitle: pickupTimeLabel,
                     align: TextAlign.left,
                   ),
                 ),
                 Expanded(
                   child: Text(
-                    'En cours',
+                    centerLabel,
                     textAlign: TextAlign.center,
                     style: GoogleFonts.poppins(
                       fontSize: compactLabels ? 11 : 12,
@@ -125,7 +139,7 @@ class TripTimeline extends StatelessWidget {
                 ),
                 Expanded(
                   child: _EndpointLabel(
-                    title: compactLabels ? 'Arrivée' : 'Arrivée prévue',
+                    title: rightTitle,
                     subtitle: arrivalTimeLabel,
                     align: TextAlign.right,
                   ),

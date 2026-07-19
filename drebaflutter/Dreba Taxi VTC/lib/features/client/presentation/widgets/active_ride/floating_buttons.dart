@@ -18,6 +18,7 @@ class FloatingButtons {
     required VoidCallback onSos,
     double? speedKmh,
     double bottomInset = 0,
+    bool showSpeedometer = true,
   }) {
     final top = MediaQuery.paddingOf(context).top;
     final side = ActiveRideTokens.sheetHorizontalPadding(context);
@@ -61,14 +62,15 @@ class FloatingButtons {
           onTap: onSos,
         ),
       ),
-      Positioned(
-        left: side,
-        bottom: bottomInset + (compact ? 10 : 16),
-        child: _Speedometer(
-          speedKmh: speed,
-          compact: compact,
+      if (showSpeedometer)
+        Positioned(
+          left: side,
+          bottom: bottomInset + (compact ? 10 : 16),
+          child: _Speedometer(
+            speedKmh: speed,
+            compact: compact,
+          ),
         ),
-      ),
     ];
   }
 }

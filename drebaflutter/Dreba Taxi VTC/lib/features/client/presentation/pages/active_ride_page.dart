@@ -43,6 +43,7 @@ import '../../../../core/services/driver_scoring_service.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
+import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../reservation/presentation/widgets/rate_ride_dialog.dart';
@@ -107,6 +108,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
   /// Pour afficher une notification in-app au changement de statut (chauffeur arrive, arrivé à destination).
   String? _previousRideStatus;
+  /// Évite de rejouer le même toast de phase en boucle (stream / reconnect).
+  String? _lastStatusToastRideStatus;
 
   /// Connexion réseau : désactive « Terminer la course » si offline.
   bool _isOffline = false;
@@ -212,24 +215,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   void _showNewMessageToast(int delta) {
-    if (!mounted || delta <= 0) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          delta == 1
-              ? 'Nouveau message du chauffeur'
-              : '$delta nouveaux messages du chauffeur',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
-        ),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 3),
-        action: SnackBarAction(
-          label: 'Ouvrir',
-          onPressed: _openRideChat,
-        ),
-      ),
+    if (!mounted || delta <= 0 || _chatSheetOpen) return;
+    RideInAppToast.showChatMessage(
+      context,
+      message: delta == 1
+          ? 'Nouveau message du chauffeur'
+          : '$delta nouveaux messages du chauffeur',
+      onOpen: _openRideChat,
     );
   }
 
@@ -395,30 +387,32 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_isDisposed || !mounted) return;
-        if (newStatus == 'arrived' || newStatus == 'driver_arrived') {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Votre chauffeur est arrivé !'),
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppTheme.primaryGreen,
-            ),
-          );
-        } else if (newStatus == 'en_route' || newStatus == 'departed') {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Le chauffeur est en route vers la destination.'),
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppTheme.primaryOrange,
-            ),
-          );
-        } else if (newStatus == 'arrived_destination') {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Vous êtes arrivé à destination.'),
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppTheme.primaryOrange,
-            ),
-          );
+        if (_lastStatusToastRideStatus != newStatus) {
+          if (newStatus == 'arrived' || newStatus == 'driver_arrived') {
+            _lastStatusToastRideStatus = newStatus;
+            RideInAppToast.showStatus(
+              context,
+              message: 'Votre chauffeur est arrivé',
+              icon: Icons.person_pin_circle_rounded,
+              accent: AppTheme.primaryGreen,
+            );
+          } else if (newStatus == 'en_route' || newStatus == 'departed') {
+            _lastStatusToastRideStatus = newStatus;
+            RideInAppToast.showStatus(
+              context,
+              message: 'Direction votre destination',
+              icon: Icons.route_rounded,
+              accent: AppTheme.primaryOrange,
+            );
+          } else if (newStatus == 'arrived_destination') {
+            _lastStatusToastRideStatus = newStatus;
+            RideInAppToast.showStatus(
+              context,
+              message: 'Vous êtes arrivé à destination',
+              icon: Icons.flag_rounded,
+              accent: AppTheme.primaryOrange,
+            );
+          }
         }
         if (mounted)
           setState(() {
@@ -2114,6 +2108,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       _chatSheetOpen = true;
       _chatUnreadCount = 0;
     });
+    ScaffoldMessenger.of(context).clearSnackBars();
     await showRideChatSheet(
       context: context,
       bookingId: widget.bookingId,

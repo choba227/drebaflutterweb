@@ -21,10 +21,11 @@ const String _kNotificationChannelId =
 const String _kAndroidNotificationSound = 'dreba_notification';
 
 bool _isUrgentNotificationType(String? type, {String? urgency}) {
+  // Les messages de chat ne sont jamais « urgent » (évite heads-up agressifs).
+  if (type == 'ride_chat') return false;
   if (urgency == 'critical' || urgency == 'high') return true;
   const urgent = {
     'new_booking',
-    'ride_chat',
     'driver_arrived',
     'driver_en_route',
     'ride_started',
@@ -149,8 +150,8 @@ NotificationDetails _drebaNotificationDetails({
       'Taxi DREBA',
       channelDescription:
           'Notifications Taxi DREBA – courses, réservations, portefeuille',
-      importance: Importance.max,
-      priority: Priority.max,
+      importance: urgent ? Importance.max : Importance.defaultImportance,
+      priority: urgent ? Priority.max : Priority.defaultPriority,
       category: urgent
           ? AndroidNotificationCategory.transport
           : AndroidNotificationCategory.message,
@@ -158,21 +159,29 @@ NotificationDetails _drebaNotificationDetails({
       icon: '@drawable/ic_notification',
       color: Color(AppTheme.accentGold.toARGB32()),
       playSound: true,
-      enableVibration: true,
+      enableVibration: urgent,
       vibrationPattern: _vibrationPattern(urgent: urgent),
-      sound: RawResourceAndroidNotificationSound(_kAndroidNotificationSound),
+      sound: urgent
+          ? const RawResourceAndroidNotificationSound(_kAndroidNotificationSound)
+          : null,
       ticker: title,
+      // Ne pas épingler : les toasts/notifs course doivent disparaître.
+      ongoing: false,
+      autoCancel: true,
       styleInformation: BigTextStyleInformation(
         body,
         contentTitle: title,
         summaryText: 'Dréba Taxi VTC',
       ),
     ),
-    iOS: const DarwinNotificationDetails(
+    iOS: DarwinNotificationDetails(
       presentAlert: true,
       presentBadge: true,
-      presentSound: true,
+      presentSound: urgent,
       subtitle: 'Dréba Taxi VTC',
+      interruptionLevel: urgent
+          ? InterruptionLevel.timeSensitive
+          : InterruptionLevel.active,
     ),
   );
 }

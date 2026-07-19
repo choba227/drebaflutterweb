@@ -111,7 +111,13 @@ class RechargeMethodSection extends StatelessWidget {
   }
 }
 
-/// Sélecteur NITA / AMANA sous forme de puces.
+/// Orange foncé type branding NITA (sélection).
+const Color kNitaBrandOrange = Color(0xFFE65100);
+
+/// Vert branding Amana (sélection).
+const Color kAmanaBrandGreen = Color(0xFF2E7D32);
+
+/// Sélecteur NITA / AMANA sous forme de pastilles.
 class RechargeProviderChips extends StatelessWidget {
   const RechargeProviderChips({
     super.key,
@@ -128,29 +134,41 @@ class RechargeProviderChips extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
-    final cardBg = isDark ? AppTheme.darkCard : Colors.white;
+    final unselectedBg = isDark ? AppTheme.darkCard : Colors.white;
 
-    Widget chip(String id, String label) {
+    Widget chip({
+      required String id,
+      required String label,
+      required Color selectedColor,
+    }) {
       final selected = value == id;
       return Expanded(
-        child: GestureDetector(
-          onTap: () => onChanged(id),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              color: selected ? AppTheme.accentGold : cardBg,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: selected ? AppTheme.accentGold : borderColor,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => onChanged(id),
+            borderRadius: BorderRadius.circular(999),
+            child: Ink(
+              decoration: BoxDecoration(
+                color: selected ? selectedColor : unselectedBg,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: selected ? selectedColor : borderColor,
+                  width: 1.5,
+                ),
               ),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: selected ? theme.colorScheme.onPrimary : onSurface,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                child: Center(
+                  child: Text(
+                    label,
+                    style: GoogleFonts.poppins(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? Colors.white : onSurface,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -160,10 +178,85 @@ class RechargeProviderChips extends StatelessWidget {
 
     return Row(
       children: [
-        chip('nita', 'NITA'),
+        chip(id: 'nita', label: 'NITA', selectedColor: kNitaBrandOrange),
         const SizedBox(width: 10),
-        chip('amana', 'AMANA'),
+        chip(id: 'amana', label: 'AMANA', selectedColor: kAmanaBrandGreen),
       ],
+    );
+  }
+}
+
+/// Bouton d’action recharge : fond noir, texte orange Dreba.
+class RechargeActionButton extends StatelessWidget {
+  const RechargeActionButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.isLoading = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final bool isLoading;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = isLoading
+        ? const SizedBox(
+            height: 18,
+            width: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: AppTheme.accentGold,
+            ),
+          )
+        : (icon != null
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 18, color: AppTheme.accentGold),
+                  const SizedBox(width: 8),
+                  Text(
+                    label,
+                    style: GoogleFonts.poppins(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.accentGold,
+                    ),
+                  ),
+                ],
+              )
+            : Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.accentGold,
+                ),
+              ));
+
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: isLoading ? null : onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppTheme.primaryBlack,
+          foregroundColor: AppTheme.accentGold,
+          disabledBackgroundColor:
+              AppTheme.primaryBlack.withValues(alpha: 0.55),
+          disabledForegroundColor:
+              AppTheme.accentGold.withValues(alpha: 0.7),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+        child: child,
+      ),
     );
   }
 }

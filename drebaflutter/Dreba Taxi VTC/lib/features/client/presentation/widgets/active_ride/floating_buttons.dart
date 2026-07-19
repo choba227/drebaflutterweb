@@ -20,15 +20,24 @@ class FloatingButtons {
     double bottomInset = 0,
     bool showSpeedometer = true,
   }) {
-    final top = MediaQuery.paddingOf(context).top;
+    final media = MediaQuery.of(context);
+    final top = media.padding.top;
     final side = ActiveRideTokens.sheetHorizontalPadding(context);
     final fab = ActiveRideTokens.mapFabSize(context);
     final compact = ActiveRideTokens.isCompactHeight(context) ||
         ResponsiveHelper.isVerySmallScreen(context);
-    final sosTop = top + (compact ? 72.0 : 120.0);
+    final stackGap = compact ? 10.0 : 12.0;
     final speed = speedKmh != null && speedKmh >= 0
         ? speedKmh.round().clamp(0, 999)
         : null;
+
+    // Colonne Assistance/SOS centrée dans la bande carte libre (au-dessus du sheet).
+    final columnHeight = fab * 2 + stackGap;
+    final freeTop = top + 8;
+    final freeBottom = media.size.height - bottomInset;
+    final freeHeight = (freeBottom - freeTop).clamp(columnHeight, media.size.height);
+    final actionsTop =
+        freeTop + ((freeHeight - columnHeight) / 2).clamp(0.0, freeHeight);
 
     return [
       Positioned(
@@ -42,24 +51,27 @@ class FloatingButtons {
         ),
       ),
       Positioned(
-        top: top + 8,
+        top: actionsTop,
         right: side,
-        child: _RoundMapButton(
-          icon: Icons.support_agent_rounded,
-          tooltip: 'Assistance',
-          size: fab,
-          onTap: onAssistance,
-        ),
-      ),
-      Positioned(
-        top: sosTop,
-        right: side,
-        child: _RoundMapButton(
-          icon: Icons.sos_rounded,
-          tooltip: 'SOS',
-          size: fab,
-          iconColor: ActiveRideTokens.dangerRed,
-          onTap: onSos,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _RoundMapButton(
+              icon: Icons.support_agent_rounded,
+              tooltip: 'Assistance',
+              size: fab,
+              onTap: onAssistance,
+            ),
+            SizedBox(height: stackGap),
+            _RoundMapButton(
+              icon: Icons.sos_rounded,
+              tooltip: 'SOS',
+              size: fab,
+              backgroundColor: const Color(0xFFFFEBEE),
+              iconColor: ActiveRideTokens.dangerRed,
+              onTap: onSos,
+            ),
+          ],
         ),
       ),
       if (showSpeedometer)
@@ -82,6 +94,7 @@ class _RoundMapButton extends StatelessWidget {
     required this.size,
     this.tooltip,
     this.iconColor,
+    this.backgroundColor,
   });
 
   final IconData icon;
@@ -89,12 +102,14 @@ class _RoundMapButton extends StatelessWidget {
   final double size;
   final String? tooltip;
   final Color? iconColor;
+  final Color? backgroundColor;
 
   @override
   Widget build(BuildContext context) {
     final radius = size / 2;
+    final bg = backgroundColor ?? Colors.white;
     final child = Material(
-      color: Colors.white,
+      color: bg,
       borderRadius: BorderRadius.circular(radius),
       elevation: 0,
       child: InkWell(
@@ -104,9 +119,14 @@ class _RoundMapButton extends StatelessWidget {
           width: size,
           height: size,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: bg,
             borderRadius: BorderRadius.circular(radius),
             boxShadow: ActiveRideTokens.softShadow(),
+            border: backgroundColor != null
+                ? Border.all(
+                    color: ActiveRideTokens.dangerRed.withValues(alpha: 0.28),
+                  )
+                : null,
           ),
           child: Icon(
             icon,

@@ -1764,7 +1764,16 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       children: [
         // Carte seule en plein écran — aucun calque opaque plein écran par-dessus
         // (sinon Google Maps web peut rester blank).
-        Positioned.fill(child: RepaintBoundary(child: _buildMap())),
+        Positioned.fill(
+          child: AbsorbPointer(
+            absorbing: !_bottomPanelCollapsed,
+            child: RepaintBoundary(
+              child: _buildMap(
+                gesturesEnabled: _bottomPanelCollapsed,
+              ),
+            ),
+          ),
+        ),
         const Positioned(
           top: 0,
           left: 0,
@@ -1949,7 +1958,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     );
   }
 
-  Widget _buildMap() {
+  Widget _buildMap({bool gesturesEnabled = true}) {
     final pickup = _getPickupLatLng();
     final dest = _getDestLatLng();
     final driver = _getDriverLatLng();
@@ -2036,6 +2045,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       polylines: polylines,
       routePointsForAnimation: null,
       customMarkers: markers.isNotEmpty ? markers : null,
+      gesturesEnabled: gesturesEnabled,
     );
   }
 

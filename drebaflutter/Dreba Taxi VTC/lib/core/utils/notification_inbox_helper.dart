@@ -91,7 +91,18 @@ class NotificationInboxHelper {
       if (bDt == null) return -1;
       return bDt.compareTo(aDt);
     });
-    return filtered;
+    // Une seule entrée « nouvelle demande » par course (relances matching).
+    final seenBookingOffers = <String>{};
+    final deduped = <Map<String, dynamic>>[];
+    for (final n in filtered) {
+      final type = (n['type'] as String?)?.trim().toLowerCase() ?? '';
+      final bookingId = (n['bookingId'] as String?)?.trim() ?? '';
+      if (type == 'new_booking' && bookingId.isNotEmpty) {
+        if (!seenBookingOffers.add(bookingId)) continue;
+      }
+      deduped.add(n);
+    }
+    return deduped;
   }
 
   static int urgencyRank(String? urgency) {

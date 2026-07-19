@@ -216,6 +216,7 @@ class BatchMatchingService {
       final notifiedCount = await _matchingService.sendBatchMatching(
         bookingId: bookingId,
         topDrivers: filteredDrivers,
+        attempt: attempt,
       );
       final top5 = filteredDrivers.isEmpty
           ? (topDrivers.take(5).toList())

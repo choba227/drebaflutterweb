@@ -472,16 +472,76 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         if (!mounted || count == _unreadNotificationCount) return;
         setState(() => _unreadNotificationCount = count);
       },
-      onNewNotification: ({required title, required body}) {
+      onNewNotification: ({
+        required title,
+        required body,
+        type,
+        bookingId,
+        screen,
+      }) {
         if (!mounted) return;
+        final isNewBooking = (type ?? '').trim().toLowerCase() == 'new_booking';
         RideInAppToast.showNotification(
           context,
           title: title,
           body: body,
-          onOpen: () => _showNotifications(context),
+          onOpen: () {
+            if (isNewBooking) {
+              _onTabTap(1); // Onglet Courses (demandes)
+            } else {
+              _showNotifications(context);
+            }
+          },
         );
       },
     )..start();
+  }
+
+  /// Son + vibration + toast quand une nouvelle demande apparaît dans le flux.
+  void _alertOnNewPendingBookings(List<Booking> items) {
+    if (!_isOnline) {
+      _knownPendingBookingIds.removeWhere(
+        (id) => !items.any((b) => b.bookingId == id),
+      );
+      return;
+    }
+    final newBookings = items
+        .where(
+          (b) =>
+              b.bookingId != null &&
+              !_knownPendingBookingIds.contains(b.bookingId),
+        )
+        .toList();
+    // Marquer tout de suite pour éviter double alerte (Accueil + onglet Courses).
+    if (newBookings.isNotEmpty) {
+      _knownPendingBookingIds.addAll(
+        newBookings.map((b) => b.bookingId!).whereType<String>(),
+      );
+    }
+    _knownPendingBookingIds.removeWhere(
+      (id) => !items.any((b) => b.bookingId == id),
+    );
+    if (newBookings.isEmpty) return;
+
+    final first = newBookings.first;
+    final pickup = (first.pickupAddress ?? '').trim();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_isOnline) return;
+      if (_vibrationEnabled) {
+        HapticFeedbackHelper.medium();
+      }
+      if (_notificationSoundsEnabled) {
+        unawaited(SoundService().playNotificationBackground());
+      }
+      RideInAppToast.showNotification(
+        context,
+        title: 'Nouvelle demande',
+        body: pickup.isNotEmpty
+            ? pickup
+            : 'Une course est disponible près de vous.',
+        onOpen: () => _onTabTap(1),
+      );
+    });
   }
 
   void _bindActiveBookingGuard() {
@@ -2082,29 +2142,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final items = snapshot.data ?? [];
         _syncNearbyPendingCount(items.length);
 
-        // Vibration pour nouvelles demandes (si activée)
-        if (_vibrationEnabled && items.isNotEmpty && _isOnline) {
-          final newBookings = items
-              .where(
-                (b) =>
-                    b.bookingId != null &&
-                    !_knownPendingBookingIds.contains(b.bookingId),
-              )
-              .toList();
-          if (newBookings.isNotEmpty) {
-            // Vibration légère pour nouvelle demande
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              HapticFeedbackHelper.light();
-            });
-            _knownPendingBookingIds.addAll(
-              newBookings.map((b) => b.bookingId!).whereType<String>(),
-            );
-          }
-          // Nettoyer les IDs qui ne sont plus dans la liste
-          _knownPendingBookingIds.removeWhere(
-            (id) => !items.any((b) => b.bookingId == id),
-          );
-        }
+        _alertOnNewPendingBookings(items);
 
         if (items.isEmpty) {
           final isDarkEmpty = Theme.of(context).brightness == Brightness.dark;
@@ -2545,29 +2583,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final items = snapshot.data ?? [];
         _syncNearbyPendingCount(items.length);
 
-        // Vibration pour nouvelles demandes (si activée)
-        if (_vibrationEnabled && items.isNotEmpty && _isOnline) {
-          final newBookings = items
-              .where(
-                (b) =>
-                    b.bookingId != null &&
-                    !_knownPendingBookingIds.contains(b.bookingId),
-              )
-              .toList();
-          if (newBookings.isNotEmpty) {
-            // Vibration légère pour nouvelle demande
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              HapticFeedbackHelper.light();
-            });
-            _knownPendingBookingIds.addAll(
-              newBookings.map((b) => b.bookingId!).whereType<String>(),
-            );
-          }
-          // Nettoyer les IDs qui ne sont plus dans la liste
-          _knownPendingBookingIds.removeWhere(
-            (id) => !items.any((b) => b.bookingId == id),
-          );
-        }
+        _alertOnNewPendingBookings(items);
 
         return RefreshIndicator(
           onRefresh: () async {

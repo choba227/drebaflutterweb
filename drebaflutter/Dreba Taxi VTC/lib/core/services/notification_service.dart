@@ -12,7 +12,6 @@ import '../theme/app_theme.dart';
 import 'firestore_service.dart';
 import 'app_analytics_service.dart';
 import 'session_service.dart';
-import 'sound_service.dart';
 import '../utils/booking_navigation_helper.dart';
 import '../routing/app_router.dart';
 
@@ -1027,12 +1026,8 @@ class NotificationService {
         'Nouvelle notification';
     final id = message.messageId?.hashCode ?? message.hashCode;
 
-    try {
-      await SoundService().playNotificationBackground();
-    } catch (e) {
-      debugPrint('NotificationService foreground sound error: $e');
-    }
-
+    // Le canal local joue déjà le son heads-up — pas de 2e lecture via SoundService
+    // (évite le double bip quand l’app chauffeur est au premier plan).
     await _localNotifications.show(
       id: id & 0x7FFFFFFF,
       title: title,

@@ -1266,6 +1266,8 @@ class FirestoreService {
     String? urgency,
     String? screen,
     String? notificationUid,
+    /// Si true, la Cloud Function onCreate n’envoie pas de FCM (déjà poussé ailleurs).
+    bool? pushDelivered,
   }) async {
     await _ensureAuth();
     final keys = notificationLookupKeysForDriver(
@@ -1299,6 +1301,9 @@ class FirestoreService {
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
       'expiresAt': Timestamp.fromDate(expiresAt),
+      if (pushDelivered != null) 'pushDelivered': pushDelivered,
+      if (pushDelivered == true)
+        'pushDeliveredAt': FieldValue.serverTimestamp(),
     };
     for (final key in keys) {
       final col = _firestore

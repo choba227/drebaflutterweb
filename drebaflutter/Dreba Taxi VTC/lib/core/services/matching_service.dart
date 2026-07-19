@@ -267,20 +267,30 @@ class MatchingService {
 
   /// Envoie la demande aux meilleurs chauffeurs (batch matching)
   /// Retourne le nombre de chauffeurs notifiés
+  ///
+  /// [attempt] : 1 = première vague (FCM déjà géré par CF onCreate booking →
+  /// `pushDelivered: true` pour éviter le double push). Relances = UID unique
+  /// pour re-déclencher le push via onCreate inbox.
   Future<int> sendBatchMatching({
     required String bookingId,
     required List<DriverMatch> topDrivers,
+    int attempt = 1,
   }) async {
     try {
       // Mettre à jour le booking avec les IDs des chauffeurs ciblés
       await _firestoreService.updateBooking(bookingId, {
         'batchMatchingDriverIds': topDrivers.map((m) => m.driverId).toList(),
         'batchMatchingSentAt': DateTime.now().toIso8601String(),
+        'batchMatchingAttempt': attempt,
       });
 
       // Notifier explicitement les chauffeurs ciblés (push via Cloud Functions).
       var notified = 0;
       final notifiedIds = <String>[];
+      final isFirstWave = attempt <= 1;
+      final notificationUid = isFirstWave
+          ? 'new_booking:$bookingId'
+          : 'new_booking:$bookingId:a$attempt';
       for (final match in topDrivers) {
         try {
           await _firestoreService.addDriverNotification(
@@ -290,9 +300,12 @@ class MatchingService {
                 'Une course proche de vous est disponible. Ouvrez l\'app pour accepter.',
             bookingId: bookingId,
             type: 'new_booking',
-            urgency: 'high',
+            urgency: 'critical',
             screen: 'driver_requests',
-            notificationUid: 'new_booking:$bookingId',
+            notificationUid: notificationUid,
+            // Vague 1 : la CF booking onCreate envoie déjà le FCM.
+            // Relances : laisser onCreate inbox pousser un rappel.
+            pushDelivered: isFirstWave,
           );
           notified++;
           notifiedIds.add(match.driverId);

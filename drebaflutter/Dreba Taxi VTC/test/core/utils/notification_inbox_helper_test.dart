@@ -57,5 +57,31 @@ void main() {
         isNotNull,
       );
     });
+
+    test('dedupes new_booking by bookingId keeping newest', () {
+      final now = DateTime(2026, 7, 19, 12);
+      final items = [
+        {
+          'id': 'a2',
+          'type': 'new_booking',
+          'bookingId': 'b1',
+          'createdAt': now,
+          'urgency': 'critical',
+        },
+        {
+          'id': 'a1',
+          'type': 'new_booking',
+          'bookingId': 'b1',
+          'createdAt': now.subtract(const Duration(minutes: 2)),
+          'urgency': 'critical',
+        },
+      ];
+      final visible = NotificationInboxHelper.visibleInboxItems(
+        items,
+        now: now,
+      );
+      expect(visible.length, 1);
+      expect(visible.first['id'], 'a2');
+    });
   });
 }

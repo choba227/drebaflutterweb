@@ -314,7 +314,13 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         if (!mounted || count == _unreadNotificationCount) return;
         setState(() => _unreadNotificationCount = count);
       },
-      onNewNotification: ({required title, required body}) {
+      onNewNotification: ({
+        required title,
+        required body,
+        type,
+        bookingId,
+        screen,
+      }) {
         if (!mounted) return;
         RideInAppToast.showNotification(
           context,

@@ -14,8 +14,13 @@ class NotificationBellListener {
   NotificationBellListener({
     required Stream<List<Map<String, dynamic>>> stream,
     required void Function(int unreadCount) onUnreadCountChanged,
-    required void Function({required String title, required String body})
-        onNewNotification,
+    required void Function({
+      required String title,
+      required String body,
+      String? type,
+      String? bookingId,
+      String? screen,
+    }) onNewNotification,
     bool Function()? soundsEnabled,
     Duration primeGrace = const Duration(milliseconds: 1800),
   })  : _stream = stream,
@@ -26,8 +31,13 @@ class NotificationBellListener {
 
   final Stream<List<Map<String, dynamic>>> _stream;
   final void Function(int unreadCount) _onUnreadCountChanged;
-  final void Function({required String title, required String body})
-      _onNewNotification;
+  final void Function({
+    required String title,
+    required String body,
+    String? type,
+    String? bookingId,
+    String? screen,
+  }) _onNewNotification;
   final bool Function()? _soundsEnabled;
   final Duration _primeGrace;
 
@@ -96,12 +106,21 @@ class NotificationBellListener {
         ? (latest['title'] as String).trim()
         : 'Nouvelle notification';
     final body = (latest['message'] as String?)?.trim() ?? '';
+    final type = (latest['type'] as String?)?.trim();
+    final bookingId = (latest['bookingId'] as String?)?.trim();
+    final screen = (latest['screen'] as String?)?.trim();
 
     final playSound = _soundsEnabled?.call() ?? true;
     if (playSound) {
       unawaited(SoundService().playNotificationBackground());
     }
-    _onNewNotification(title: title, body: body);
+    _onNewNotification(
+      title: title,
+      body: body,
+      type: type,
+      bookingId: bookingId,
+      screen: screen,
+    );
   }
 
   String? _stableId(Map<String, dynamic> n) {

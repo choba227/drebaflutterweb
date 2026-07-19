@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -222,9 +223,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     _onTabTap(3);
   }
 
-  void _openAccountSettings() {
+  Future<void> _openAccountSettings() async {
     HapticFeedbackHelper.light();
-    context.push('/driver-profile-edit');
+    await context.push('/driver-profile-edit');
+    if (!mounted) return;
+    await _loadDriverData();
   }
 
   Future<void> _requestWithdraw(double maxAmount) async {
@@ -1228,6 +1231,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final headerBg = theme.colorScheme.surface;
     final headerFg = theme.colorScheme.onSurface;
     final titleColor = theme.colorScheme.onSurface;
+    final photoUrl = _driverData?.profilePhotoUrl?.trim();
+    final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1286,7 +1291,11 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
             icon: CircleAvatar(
               radius: 18,
               backgroundColor: AppTheme.accentGold.withOpacity(0.25),
-              child: Icon(Icons.person, color: headerFg, size: 22),
+              backgroundImage:
+                  hasPhoto ? CachedNetworkImageProvider(photoUrl) : null,
+              child: hasPhoto
+                  ? null
+                  : Icon(Icons.person, color: headerFg, size: 22),
             ),
           ),
         ],

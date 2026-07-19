@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
@@ -69,6 +70,12 @@ class ReservationUberFlowPage extends StatefulWidget {
   /// Appelé au clic sur déconnexion dans l'AppBar quand embedded.
   final VoidCallback? onLogoutPressed;
 
+  /// Photo de profil (header embarqué).
+  final String? profilePhotoUrl;
+
+  /// Appelé au clic sur le bouton profil dans l'AppBar quand embedded.
+  final VoidCallback? onProfilePressed;
+
   const ReservationUberFlowPage({
     super.key,
     this.initialPlace,
@@ -81,6 +88,8 @@ class ReservationUberFlowPage extends StatefulWidget {
     this.onFavoritesPressed,
     this.onLostItemsHistoryPressed,
     this.onLogoutPressed,
+    this.profilePhotoUrl,
+    this.onProfilePressed,
   });
 
   @override
@@ -2481,6 +2490,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final titleColor =
         theme.appBarTheme.titleTextStyle?.color ??
         (isDark ? Colors.white : AppTheme.primaryBlack);
+    final profilePhotoUrl = widget.profilePhotoUrl?.trim();
+    final hasProfilePhoto =
+        profilePhotoUrl != null && profilePhotoUrl.isNotEmpty;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -2558,6 +2570,24 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 }
               },
             ),
+            if (widget.onProfilePressed != null)
+              IconButton(
+                tooltip: 'Mon profil',
+                onPressed: () {
+                  HapticFeedbackHelper.light();
+                  widget.onProfilePressed!();
+                },
+                icon: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: AppTheme.accentGold.withValues(alpha: 0.25),
+                  backgroundImage: hasProfilePhoto
+                      ? CachedNetworkImageProvider(profilePhotoUrl)
+                      : null,
+                  child: hasProfilePhoto
+                      ? null
+                      : Icon(Icons.person, color: appBarFg, size: 22),
+                ),
+              ),
           ],
         ],
       ),

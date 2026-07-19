@@ -689,48 +689,57 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    _buildStep2RefontePaymentTile(
-                      value: 'wallet',
-                      title: 'Portefeuille',
-                      subtitle: _walletBalanceLabel(),
-                      icon: Icons.account_balance_wallet,
-                      selected: _paymentMethod == 'wallet',
-                      cardBg: cardBg,
-                      borderColor: borderColor,
-                      warningText: _step2WalletWarningText(),
-                      onTapOverride: () => pick('wallet'),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _buildStep2RefontePaymentTile(
+                          value: 'wallet',
+                          title: 'Portefeuille',
+                          icon: Icons.account_balance_wallet,
+                          selected: _paymentMethod == 'wallet',
+                          cardBg: cardBg,
+                          borderColor: borderColor,
+                          onTapOverride: () => pick('wallet'),
+                        ),
+                        _buildStep2RefontePaymentTile(
+                          value: 'cash',
+                          title: 'Espèces',
+                          icon: Icons.payments,
+                          selected: _paymentMethod == 'cash',
+                          cardBg: cardBg,
+                          borderColor: borderColor,
+                          onTapOverride: () => pick('cash'),
+                        ),
+                        _buildStep2RefontePaymentTile(
+                          value: 'nita',
+                          title: 'NITA',
+                          icon: Icons.account_balance,
+                          selected: _paymentMethod == 'nita',
+                          cardBg: cardBg,
+                          borderColor: borderColor,
+                          onTapOverride: () => pick('nita'),
+                        ),
+                        _buildStep2RefontePaymentTile(
+                          value: 'amana',
+                          title: 'AMANA',
+                          icon: Icons.send_to_mobile,
+                          selected: _paymentMethod == 'amana',
+                          cardBg: cardBg,
+                          borderColor: borderColor,
+                          onTapOverride: () => pick('amana'),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    _buildStep2RefontePaymentTile(
-                      value: 'cash',
-                      title: 'Espèces',
-                      icon: Icons.payments,
-                      selected: _paymentMethod == 'cash',
-                      cardBg: cardBg,
-                      borderColor: borderColor,
-                      onTapOverride: () => pick('cash'),
-                    ),
-                    const SizedBox(height: 8),
-                    _buildStep2RefontePaymentTile(
-                      value: 'nita',
-                      title: 'NITA Transfert',
-                      icon: Icons.account_balance,
-                      selected: _paymentMethod == 'nita',
-                      cardBg: cardBg,
-                      borderColor: borderColor,
-                      onTapOverride: () => pick('nita'),
-                    ),
-                    const SizedBox(height: 8),
-                    _buildStep2RefontePaymentTile(
-                      value: 'amana',
-                      title: 'AMANA Transfert',
-                      icon: Icons.send_to_mobile,
-                      selected: _paymentMethod == 'amana',
-                      cardBg: cardBg,
-                      borderColor: borderColor,
-                      onTapOverride: () => pick('amana'),
-                    ),
+                    if (_paymentMethod == 'wallet') ...[
+                      const SizedBox(height: 10),
+                      _buildPaymentWalletMeta(
+                        subtitle: _walletBalanceLabel(),
+                        warningText: _step2WalletWarningText(),
+                        isDark: isDark,
+                      ),
+                    ],
                   ],
                 ),
               );
@@ -3664,44 +3673,53 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       color: sectionTitleColor,
                     ),
                   ),
-                  SizedBox(height: sp * 0.8),
-                  _buildStep2RefontePaymentTile(
-                    value: 'wallet',
-                    title: 'Portefeuille',
-                    subtitle: _walletBalanceLabel(),
-                    icon: Icons.account_balance_wallet,
-                    selected: _paymentMethod == 'wallet',
-                    cardBg: cardBg,
-                    borderColor: borderColor,
-                    warningText: _step2WalletWarningText(),
+                  SizedBox(height: sp * 0.9),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 10,
+                    children: [
+                      _buildStep2RefontePaymentTile(
+                        value: 'wallet',
+                        title: 'Portefeuille',
+                        icon: Icons.account_balance_wallet,
+                        selected: _paymentMethod == 'wallet',
+                        cardBg: cardBg,
+                        borderColor: borderColor,
+                      ),
+                      _buildStep2RefontePaymentTile(
+                        value: 'cash',
+                        title: 'Espèces',
+                        icon: Icons.payments,
+                        selected: _paymentMethod == 'cash',
+                        cardBg: cardBg,
+                        borderColor: borderColor,
+                      ),
+                      _buildStep2RefontePaymentTile(
+                        value: 'nita',
+                        title: 'NITA',
+                        icon: Icons.account_balance,
+                        selected: _paymentMethod == 'nita',
+                        cardBg: cardBg,
+                        borderColor: borderColor,
+                      ),
+                      _buildStep2RefontePaymentTile(
+                        value: 'amana',
+                        title: 'AMANA',
+                        icon: Icons.send_to_mobile,
+                        selected: _paymentMethod == 'amana',
+                        cardBg: cardBg,
+                        borderColor: borderColor,
+                      ),
+                    ],
                   ),
-                  SizedBox(height: sp * 0.6),
-                  _buildStep2RefontePaymentTile(
-                    value: 'cash',
-                    title: 'Espèces',
-                    icon: Icons.payments,
-                    selected: _paymentMethod == 'cash',
-                    cardBg: cardBg,
-                    borderColor: borderColor,
-                  ),
-                  SizedBox(height: sp * 0.6),
-                  _buildStep2RefontePaymentTile(
-                    value: 'nita',
-                    title: 'NITA Transfert',
-                    icon: Icons.account_balance,
-                    selected: _paymentMethod == 'nita',
-                    cardBg: cardBg,
-                    borderColor: borderColor,
-                  ),
-                  SizedBox(height: sp * 0.6),
-                  _buildStep2RefontePaymentTile(
-                    value: 'amana',
-                    title: 'AMANA Transfert',
-                    icon: Icons.send_to_mobile,
-                    selected: _paymentMethod == 'amana',
-                    cardBg: cardBg,
-                    borderColor: borderColor,
-                  ),
+                  if (_paymentMethod == 'wallet') ...[
+                    SizedBox(height: sp * 0.7),
+                    _buildPaymentWalletMeta(
+                      subtitle: _walletBalanceLabel(),
+                      warningText: _step2WalletWarningText(),
+                      isDark: isDark,
+                    ),
+                  ],
                   if (_outstandingAmount > 0) ...[
                     SizedBox(height: sp * 0.8),
                     OutstandingRegularizationBanner(
@@ -3995,105 +4013,128 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
+  /// Métadonnées portefeuille (solde / alerte) sous les pastilles — UI only.
+  Widget _buildPaymentWalletMeta({
+    required String subtitle,
+    String? warningText,
+    required bool isDark,
+  }) {
+    final metaColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            subtitle,
+            style: GoogleFonts.poppins(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: metaColor,
+            ),
+          ),
+          if (warningText != null && warningText.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              warningText,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: AppTheme.errorRed,
+                fontWeight: FontWeight.w600,
+                height: 1.25,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Pastille mode de paiement — compacte, responsive (Wrap), sélection or Dreba.
   Widget _buildStep2RefontePaymentTile({
     required String value,
     required String title,
-    String? subtitle,
     required IconData icon,
     required bool selected,
     required Color cardBg,
     required Color borderColor,
-    String? warningText,
     VoidCallback? onTapOverride,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTapOverride ?? () => _selectPaymentMethod(value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected
-                ? AppTheme.primaryOrange.withOpacity(0.7)
-                : borderColor,
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final width = MediaQuery.sizeOf(context).width;
+    // Pastilles un peu plus aérées sur grand écran, compactes sur mobile.
+    final hPad = width >= 420 ? 16.0 : 12.0;
+    final vPad = width >= 420 ? 11.0 : 9.0;
+    final iconSize = width >= 420 ? 18.0 : 16.0;
+    final fontSize = width >= 420 ? 13.5 : 12.5;
+
+    final selectedFg = Colors.white;
+    final idleFg = isDark ? AppTheme.darkTextSecondary : AppTheme.grey700;
+    final idleIcon = isDark ? AppTheme.darkTextTertiary : AppTheme.grey600;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTapOverride ?? () => _selectPaymentMethod(value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.primaryOrange : cardBg,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected
+                  ? AppTheme.primaryOrange
+                  : borderColor.withValues(alpha: isDark ? 0.9 : 1),
+              width: selected ? 1.5 : 1,
+            ),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: AppTheme.primaryOrange.withValues(alpha: 0.22),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.12 : 0.04),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
           ),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: AppTheme.primaryOrange.withOpacity(0.14),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : null,
-        ),
-        child: Row(
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected ? AppTheme.primaryOrange : AppTheme.grey400,
-                  width: 2,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: iconSize,
+                color: selected ? selectedFg : idleIcon,
+              ),
+              SizedBox(width: width >= 420 ? 8 : 6),
+              Text(
+                title,
+                style: GoogleFonts.poppins(
+                  fontSize: fontSize,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? selectedFg : idleFg,
+                  height: 1.1,
                 ),
-                color: selected
-                    ? AppTheme.primaryOrange.withOpacity(0.15)
-                    : null,
               ),
-              child: selected
-                  ? const Icon(
-                      Icons.check,
-                      size: 14,
-                      color: AppTheme.primaryOrange,
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 10),
-            Icon(icon, color: AppTheme.grey600),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: GoogleFonts.poppins(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        color: AppTheme.grey500,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                  if (warningText != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      warningText,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        color: AppTheme.errorRed,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
+              if (selected) ...[
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.check_rounded,
+                  size: iconSize,
+                  color: selectedFg,
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

@@ -4,6 +4,7 @@ export 'assistance_sheet.dart';
 export 'bottom_ride_sheet.dart';
 export 'driver_card.dart';
 export 'floating_buttons.dart';
+export 'pre_trip_status_sheet.dart';
 export 'ride_map_section.dart';
 export 'safety_card.dart';
 export 'trip_info_card.dart';

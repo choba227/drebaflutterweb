@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/models/booking_model.dart';
 import '../../../../core/models/driver_model.dart';
@@ -20,7 +21,9 @@ import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../../core/utils/driver_marker_animator.dart';
+import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_eta_tracker.dart';
+import '../../../../core/utils/locked_price_helper.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
@@ -28,10 +31,9 @@ import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/client_booking_fare_display.dart';
-import '../../../../core/widgets/pickup_wait_countdown_banner.dart';
-import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../../core/widgets/dreba_confirm_dialog.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
+import '../widgets/active_ride/active_ride_widgets.dart';
 
 /// Nouvelle page d'attente chauffeur (pré-pickup) :
 /// - suivi live de la position chauffeur vers le pickup
@@ -405,19 +407,14 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     final remaining = _acceptanceGraceRemaining;
     if (remaining == null) return const SizedBox.shrink();
     final inGrace = remaining > Duration.zero;
+    final accent =
+        inGrace ? ActiveRideTokens.drebaYellow : ActiveRideTokens.dangerRed;
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: inGrace
-            ? AppTheme.primaryOrange.withOpacity(0.08)
-            : AppTheme.errorRed.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: inGrace
-              ? AppTheme.primaryOrange.withOpacity(0.3)
-              : AppTheme.errorRed.withOpacity(0.3),
-        ),
+        color: accent.withValues(alpha: inGrace ? 0.12 : 0.08),
+        borderRadius: BorderRadius.circular(ActiveRideTokens.softRadius),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -429,6 +426,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
             style: GoogleFonts.poppins(
               fontWeight: FontWeight.w600,
               fontSize: 13,
+              color: ActiveRideTokens.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
@@ -438,13 +436,106 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
                 : 'Frais d\'annulation possibles (100–300 FCFA). 5 annulations après acceptation = suspension du compte.',
             style: GoogleFonts.poppins(
               fontSize: 11,
-              color: AppTheme.grey600,
+              color: ActiveRideTokens.textSecondary,
               height: 1.35,
             ),
           ),
         ],
       ),
     );
+  }
+
+  String _paymentMethodLabel(String? method) {
+    switch ((method ?? '').toLowerCase()) {
+      case 'wallet':
+        return 'Payé par wallet';
+      case 'nita':
+        return 'NITA';
+      case 'amana':
+        return 'AMANA';
+      case 'cash':
+        return 'Espèces';
+      default:
+        return method == null || method.isEmpty ? 'Paiement' : method;
+    }
+  }
+
+  IconData _paymentMethodIcon(String? method) {
+    switch ((method ?? '').toLowerCase()) {
+      case 'wallet':
+        return Icons.account_balance_wallet_rounded;
+      case 'nita':
+      case 'amana':
+        return Icons.qr_code_rounded;
+      case 'cash':
+        return Icons.payments_rounded;
+      default:
+        return Icons.account_balance_wallet_rounded;
+    }
+  }
+
+  String _vehicleLabelForSheet() {
+    final brand = _driverDetails?.vehicleBrand?.trim();
+    final color = _driverDetails?.vehicleColor?.trim();
+    final parts = <String>[];
+    if (brand != null && brand.isNotEmpty) parts.add(brand);
+    if (color != null && color.isNotEmpty) parts.add(color);
+    return parts.isEmpty ? _vehicleLabel() : parts.join(' • ');
+  }
+
+  void _openPreTripAssistanceSheet() {
+    HapticFeedbackHelper.light();
+    showActiveRideAssistanceSheet(
+      context: context,
+      onShare: _shareCurrentRide,
+      onPolice: _callPoliceDirectly,
+      onLostItem: () {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Signalement d\'objet perdu disponible une fois la course terminée.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      },
+      onOpenMaps: _openPickupInMaps,
+    );
+  }
+
+  Future<void> _callPoliceDirectly() async {
+    final policeTel = Uri.parse('tel:17');
+    if (await canLaunchUrl(policeTel)) {
+      await launchUrl(policeTel);
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Impossible d\'ouvrir l\'appel vers la police'),
+        backgroundColor: AppTheme.errorRed,
+      ),
+    );
+  }
+
+  Future<void> _openPickupInMaps() async {
+    final pickup = _getPickupLatLng();
+    if (pickup == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Point de prise en charge indisponible'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final url = Uri.parse(
+      'https://www.google.com/maps/dir/?api=1&destination=${pickup.latitude},${pickup.longitude}',
+    );
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    }
   }
 
   void _tickLocalEta() {
@@ -841,615 +932,156 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     );
   }
 
-  Widget _buildDriverWaitingRefonte({
+  Widget _buildDriverWaitingRefonte({required Booking booking}) {
+    return _buildPreTripLayout(
+      booking: booking,
+      mode: PreTripSheetMode.approaching,
+    );
+  }
+
+  Widget _buildDriverArrivedRefonte({required Booking booking}) {
+    return _buildPreTripLayout(
+      booking: booking,
+      mode: PreTripSheetMode.arrived,
+    );
+  }
+
+  Widget _buildPreTripLayout({
     required Booking booking,
-    required bool isDark,
-    required String ratingText,
+    required PreTripSheetMode mode,
   }) {
-    final etaLabel = _effectiveEtaMinutes != null
-        ? 'Arrivée dans $_effectiveEtaMinutes min'
-        : 'Arrivée en cours d’estimation';
+    final sheetReserve = ActiveRideTokens.sheetReserveHeight(
+      context: context,
+      collapsed: _isBottomPanelCollapsed,
+    );
     final progress = _effectiveEtaDistanceKm != null
         ? (1 - (_effectiveEtaDistanceKm!.clamp(0.0, 6.0) / 6)).clamp(0.12, 0.95)
-        : 0.7;
-    final sheetBg = isDark ? AppTheme.darkSurface : Colors.white;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final secondaryColor = isDark
-        ? AppTheme.darkTextSecondary
-        : AppTheme.grey600;
+        : 0.55;
+    final amount = LockedPriceHelper.contractPrice(booking) ??
+        booking.estimatedPrice;
+    final plate = _driverDetails?.plate?.trim();
+    final avatarUrl = (_driverDetails?.profilePhotoUrl ?? '').trim();
+    final etaMin = _effectiveEtaMinutes;
+    final arrivalLabel = etaMin != null ? '≈ $etaMin min' : null;
 
     return _wrapRideExitGuard(
       Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        backgroundColor: ActiveRideTokens.scaffoldBg,
         body: Stack(
           fit: StackFit.expand,
           children: [
             Positioned.fill(child: RepaintBoundary(child: _buildMap())),
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _topCircleButton(
-                      icon: Icons.arrow_back,
-                      onTap: _blockRideExit,
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                                width: 8,
-                                height: 8,
-                                decoration: const BoxDecoration(
-                                  color: Colors.green,
-                                  shape: BoxShape.circle,
-                                ),
-                              )
-                              .animate(
-                                onPlay: (controller) =>
-                                    controller.repeat(reverse: true),
-                              )
-                              .fade(duration: 900.ms),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Dreba Live',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.primaryBlack,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _topCircleButton(
-                      icon: Icons.emergency_rounded,
-                      onTap: _onSOS,
-                    ),
-                  ],
-                ),
-              ),
+            ...FloatingButtons.positionedChildren(
+              context: context,
+              onBack: () {
+                HapticFeedbackHelper.light();
+                _blockRideExit();
+              },
+              onAssistance: _openPreTripAssistanceSheet,
+              onSos: _onSOS,
+              bottomInset: sheetReserve,
+              showSpeedometer: false,
             ),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(context).size.height * 0.58,
-                ),
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 14,
+              left: 0,
+              right: 0,
+              child: Center(
                 child: Container(
-                  width: double.infinity,
-                  padding: EdgeInsets.fromLTRB(
-                    18,
-                    12,
-                    18,
-                    MediaQuery.of(context).padding.bottom + 14,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: sheetBg,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(30),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: isDark ? 0.28 : 0.14,
-                        ),
-                        blurRadius: 24,
-                        offset: const Offset(0, -6),
-                      ),
-                    ],
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: ActiveRideTokens.softShadow(),
                   ),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Center(
-                          child: Container(
-                            width: 46,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: borderColor,
-                              borderRadius: BorderRadius.circular(999),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: ActiveRideTokens.safetyGreen,
+                              shape: BoxShape.circle,
                             ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        RideTimelineStepper(
-                          variant: RideTimelineVariant.client,
-                          bookingStatus: booking.status,
-                          rideStatus: booking.rideStatus,
-                          compact: true,
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Votre chauffeur arrive',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.schedule,
-                                        size: 15,
-                                        color: AppTheme.primaryOrange,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        etaLabel,
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppTheme.primaryOrange,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? AppTheme.darkSurfaceContainer
-                                    : AppTheme.grey100,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.star,
-                                    size: 15,
-                                    color: AppTheme.accentGold,
-                                  ),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    ratingText,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(14),
-                              child: Container(
-                                width: 64,
-                                height: 64,
-                                color: AppTheme.primaryOrange.withValues(
-                                  alpha: 0.15,
-                                ),
-                                child: _buildDriverOrVehiclePhoto(
-                                  size: 64,
-                                  iconSize: 32,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _driverName(),
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    _vehicleLabel(),
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 13,
-                                      color: secondaryColor,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            RideChatButton(
-                              onTap: _openRideChat,
-                              unreadCount: _chatUnreadCount,
-                              compact: true,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(999),
-                          child: LinearProgressIndicator(
-                            value: progress,
-                            minHeight: 8,
-                            backgroundColor: isDark
-                                ? AppTheme.darkSurfaceContainer
-                                : AppTheme.grey200,
-                            valueColor: const AlwaysStoppedAnimation<Color>(
-                              AppTheme.primaryOrange,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Départ',
-                              style: GoogleFonts.poppins(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.grey500,
-                              ),
-                            ),
-                            Text(
-                              _distanceLabel(),
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: secondaryColor,
-                              ),
-                            ),
-                            ClientBookingFareDisplay(
-                              booking: booking,
-                              mainFontSize: 12,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        FilledButton.icon(
-                          onPressed: _shareCurrentRide,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppTheme.primaryOrange,
-                            foregroundColor: AppTheme.primaryBlack,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: const Icon(Icons.share),
-                          label: const Text('Partager mon trajet'),
-                        ),
-                        const SizedBox(height: 8),
-                        _buildAcceptanceGraceBanner(),
-                        TextButton.icon(
-                          onPressed: _isCancelling ? null : _cancelCurrentRide,
-                          icon: _isCancelling
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.cancel_outlined),
-                          label: const Text('Annuler la course'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppTheme.errorRed,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDriverArrivedRefonte({
-    required Booking booking,
-    required bool isDark,
-    required String ratingText,
-  }) {
-    final sheetBg = isDark ? AppTheme.darkSurface : Colors.white;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final secondaryColor = isDark
-        ? AppTheme.darkTextSecondary
-        : AppTheme.grey600;
-
-    return _wrapRideExitGuard(
-      Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(child: RepaintBoundary(child: _buildMap())),
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    _topCircleButton(
-                      icon: Icons.arrow_back,
-                      onTap: _blockRideExit,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Détails de la course',
-                        textAlign: TextAlign.center,
+                          )
+                          .animate(
+                            onPlay: (controller) =>
+                                controller.repeat(reverse: true),
+                          )
+                          .fade(duration: 900.ms),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Dreba Live',
                         style: GoogleFonts.poppins(
-                          fontSize: 18,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
+                          color: ActiveRideTokens.textPrimary,
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 44),
-                  ],
-                ),
-              ),
-            ),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(context).size.height * 0.58,
-                ),
-                child: Container(
-                  width: double.infinity,
-                  padding: EdgeInsets.fromLTRB(
-                    18,
-                    12,
-                    18,
-                    MediaQuery.of(context).padding.bottom + 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: sheetBg,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(30),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: isDark ? 0.28 : 0.14,
-                        ),
-                        blurRadius: 24,
-                        offset: const Offset(0, -6),
                       ),
                     ],
                   ),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Center(
-                          child: Container(
-                            width: 46,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: borderColor,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        RideTimelineStepper(
-                          variant: RideTimelineVariant.client,
-                          bookingStatus: booking.status,
-                          rideStatus: booking.rideStatus,
-                          compact: true,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Votre chauffeur vous attend',
-                          style: GoogleFonts.poppins(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Votre chauffeur ${_driverName()} vous attend au point de départ.',
-                          style: GoogleFonts.poppins(
-                            fontSize: 14,
-                            color: secondaryColor,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        PickupWaitCountdownBanner(
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: RepaintBoundary(
+                child: AnimatedSwitcher(
+                  duration: ActiveRideTokens.animDuration,
+                  switchInCurve: ActiveRideTokens.animCurve,
+                  switchOutCurve: ActiveRideTokens.animCurve,
+                  child: _isBottomPanelCollapsed
+                      ? CollapsedPreTripBar(
+                          key: ValueKey('collapsed-${mode.name}'),
+                          mode: mode,
+                          onExpand: () =>
+                              setState(() => _isBottomPanelCollapsed = false),
+                        )
+                      : PreTripStatusSheet(
+                          key: ValueKey('sheet-${mode.name}'),
+                          mode: mode,
+                          driverName: _driverName(),
+                          driverAvatarUrl:
+                              avatarUrl.isNotEmpty ? avatarUrl : null,
+                          driverRating: _driverRating,
+                          vehicleLabel: _vehicleLabelForSheet(),
+                          plate: plate,
+                          unreadCount: _chatUnreadCount,
+                          amountFcfa: amount,
+                          paymentLabel:
+                              _paymentMethodLabel(booking.paymentMethod),
+                          paymentIcon:
+                              _paymentMethodIcon(booking.paymentMethod),
+                          distanceKm: _effectiveEtaDistanceKm ??
+                              booking.estimatedDistance,
+                          durationMin: etaMin ?? booking.estimatedDuration,
+                          progress: progress,
+                          pickupTimeLabel: 'Maintenant',
+                          arrivalTimeLabel: arrivalLabel,
+                          isCancelling: _isCancelling,
                           arrivedAt: booking.arrivedAt,
-                          prominent: true,
+                          onComingOut: _notifyDriverComingOut,
+                          isNotifyingComingOut: _isNotifyingComingOut,
+                          graceBanner: mode == PreTripSheetMode.approaching
+                              ? _buildAcceptanceGraceBanner()
+                              : null,
+                          onMasquer: () =>
+                              setState(() => _isBottomPanelCollapsed = true),
+                          onMessage: _openRideChat,
+                          onSafetyTap: _openPreTripAssistanceSheet,
+                          onShare: _shareCurrentRide,
+                          onCancel: _cancelCurrentRide,
                         ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryOrange.withValues(
-                              alpha: 0.12,
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: AppTheme.primaryOrange.withValues(
-                                alpha: 0.25,
-                              ),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(14),
-                                child: Container(
-                                  width: 58,
-                                  height: 58,
-                                  color: AppTheme.primaryOrange.withValues(
-                                    alpha: 0.15,
-                                  ),
-                                  child: _buildDriverOrVehiclePhoto(
-                                    size: 58,
-                                    iconSize: 30,
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      _driverName(),
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.star,
-                                          size: 14,
-                                          color: AppTheme.primaryOrange,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          ratingText,
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            _vehicleLabel(),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: GoogleFonts.poppins(
-                                              fontSize: 12,
-                                              color: secondaryColor,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              RideChatButton(
-                                onTap: _openRideChat,
-                                unreadCount: _chatUnreadCount,
-                                compact: true,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton.icon(
-                          onPressed: _isNotifyingComingOut
-                              ? null
-                              : _notifyDriverComingOut,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppTheme.primaryOrange,
-                            foregroundColor: AppTheme.primaryBlack,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: _isNotifyingComingOut
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.directions_walk),
-                          label: const Text('Je sors'),
-                        ),
-                        const SizedBox(height: 8),
-                        OutlinedButton(
-                          onPressed: _shareCurrentRide,
-                          child: const Text('Partager mon trajet'),
-                        ),
-                        const SizedBox(height: 4),
-                        TextButton(
-                          onPressed: _isCancelling ? null : _cancelCurrentRide,
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppTheme.errorRed,
-                          ),
-                          child: _isCancelling
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text('Annuler la course'),
-                        ),
-                        ClientBookingFareDisplay(
-                          booking: booking,
-                          mainFontSize: 12,
-                          align: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _topCircleButton({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.white.withValues(alpha: 0.92),
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Icon(icon, color: AppTheme.primaryBlack),
         ),
       ),
     );
@@ -1485,17 +1117,9 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
 
     if (_useDriverWaitingRefonte) {
       if (rideStatus == 'arrived' || rideStatus == 'driver_arrived') {
-        return _buildDriverArrivedRefonte(
-          booking: booking,
-          isDark: isDark,
-          ratingText: ratingText,
-        );
+        return _buildDriverArrivedRefonte(booking: booking);
       }
-      return _buildDriverWaitingRefonte(
-        booking: booking,
-        isDark: isDark,
-        ratingText: ratingText,
-      );
+      return _buildDriverWaitingRefonte(booking: booking);
     }
 
     final fareWidget = ClientBookingFareDisplay(

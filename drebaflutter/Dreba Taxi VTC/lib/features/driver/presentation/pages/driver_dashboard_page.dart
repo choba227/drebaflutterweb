@@ -40,6 +40,7 @@ import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_ride_amount_display.dart';
 import '../../../../core/widgets/driver/client_reliability_badge.dart';
 import '../../../../core/widgets/notification_bell_listener.dart';
+import '../../../../core/widgets/notification_inbox_sheet.dart';
 import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/services/sound_service.dart';
@@ -471,16 +472,76 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         if (!mounted || count == _unreadNotificationCount) return;
         setState(() => _unreadNotificationCount = count);
       },
-      onNewNotification: ({required title, required body}) {
+      onNewNotification: ({
+        required title,
+        required body,
+        type,
+        bookingId,
+        screen,
+      }) {
         if (!mounted) return;
+        final isNewBooking = (type ?? '').trim().toLowerCase() == 'new_booking';
         RideInAppToast.showNotification(
           context,
           title: title,
           body: body,
-          onOpen: () => _showNotifications(context),
+          onOpen: () {
+            if (isNewBooking) {
+              _onTabTap(1); // Onglet Courses (demandes)
+            } else {
+              _showNotifications(context);
+            }
+          },
         );
       },
     )..start();
+  }
+
+  /// Son + vibration + toast quand une nouvelle demande apparaît dans le flux.
+  void _alertOnNewPendingBookings(List<Booking> items) {
+    if (!_isOnline) {
+      _knownPendingBookingIds.removeWhere(
+        (id) => !items.any((b) => b.bookingId == id),
+      );
+      return;
+    }
+    final newBookings = items
+        .where(
+          (b) =>
+              b.bookingId != null &&
+              !_knownPendingBookingIds.contains(b.bookingId),
+        )
+        .toList();
+    // Marquer tout de suite pour éviter double alerte (Accueil + onglet Courses).
+    if (newBookings.isNotEmpty) {
+      _knownPendingBookingIds.addAll(
+        newBookings.map((b) => b.bookingId!).toList(),
+      );
+    }
+    _knownPendingBookingIds.removeWhere(
+      (id) => !items.any((b) => b.bookingId == id),
+    );
+    if (newBookings.isEmpty) return;
+
+    final first = newBookings.first;
+    final pickup = first.pickupAddress.trim();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_isOnline) return;
+      if (_vibrationEnabled) {
+        HapticFeedbackHelper.medium();
+      }
+      if (_notificationSoundsEnabled) {
+        unawaited(SoundService().playNotificationBackground());
+      }
+      RideInAppToast.showNotification(
+        context,
+        title: 'Nouvelle demande',
+        body: pickup.isNotEmpty
+            ? pickup
+            : 'Une course est disponible près de vous.',
+        onOpen: () => _onTabTap(1),
+      );
+    });
   }
 
   void _bindActiveBookingGuard() {
@@ -2081,29 +2142,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final items = snapshot.data ?? [];
         _syncNearbyPendingCount(items.length);
 
-        // Vibration pour nouvelles demandes (si activée)
-        if (_vibrationEnabled && items.isNotEmpty && _isOnline) {
-          final newBookings = items
-              .where(
-                (b) =>
-                    b.bookingId != null &&
-                    !_knownPendingBookingIds.contains(b.bookingId),
-              )
-              .toList();
-          if (newBookings.isNotEmpty) {
-            // Vibration légère pour nouvelle demande
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              HapticFeedbackHelper.light();
-            });
-            _knownPendingBookingIds.addAll(
-              newBookings.map((b) => b.bookingId!).whereType<String>(),
-            );
-          }
-          // Nettoyer les IDs qui ne sont plus dans la liste
-          _knownPendingBookingIds.removeWhere(
-            (id) => !items.any((b) => b.bookingId == id),
-          );
-        }
+        _alertOnNewPendingBookings(items);
 
         if (items.isEmpty) {
           final isDarkEmpty = Theme.of(context).brightness == Brightness.dark;
@@ -2544,29 +2583,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final items = snapshot.data ?? [];
         _syncNearbyPendingCount(items.length);
 
-        // Vibration pour nouvelles demandes (si activée)
-        if (_vibrationEnabled && items.isNotEmpty && _isOnline) {
-          final newBookings = items
-              .where(
-                (b) =>
-                    b.bookingId != null &&
-                    !_knownPendingBookingIds.contains(b.bookingId),
-              )
-              .toList();
-          if (newBookings.isNotEmpty) {
-            // Vibration légère pour nouvelle demande
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              HapticFeedbackHelper.light();
-            });
-            _knownPendingBookingIds.addAll(
-              newBookings.map((b) => b.bookingId!).whereType<String>(),
-            );
-          }
-          // Nettoyer les IDs qui ne sont plus dans la liste
-          _knownPendingBookingIds.removeWhere(
-            (id) => !items.any((b) => b.bookingId == id),
-          );
-        }
+        _alertOnNewPendingBookings(items);
 
         return RefreshIndicator(
           onRefresh: () async {
@@ -4397,224 +4414,14 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
 
   void _showNotifications(BuildContext context) {
     final driverId = _driverId;
-    if (driverId == null) return;
+    if (driverId == null || driverId.isEmpty) return;
     HapticFeedbackHelper.light();
-    showModalBottomSheet(
+    showNotificationInboxSheet(
       context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Container(
-          height: MediaQuery.of(context).size.height * 0.6,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.dividerColor,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
-                  children: [
-                    Text(
-                      'Notifications',
-                      style: GoogleFonts.poppins(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(),
-              Expanded(
-                child: StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _firestore.watchDriverNotifications(driverId),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(
-                        child: CircularProgressIndicator(
-                          color: AppTheme.accentGold,
-                        ),
-                      );
-                    }
-                    final notifications = snapshot.data ?? [];
-                    if (notifications.isEmpty) {
-                      final emptyTheme = Theme.of(context);
-                      return Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.notifications_none,
-                              size: 64,
-                              color: emptyTheme.colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Aucune notification',
-                              style: GoogleFonts.poppins(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: emptyTheme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Vous serez notifié ici des nouvelles demandes.',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.poppins(
-                                fontSize: 14,
-                                color: emptyTheme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-                    return ListView.builder(
-                      padding: const EdgeInsets.all(20),
-                      itemCount: notifications.length,
-                      itemBuilder: (context, index) {
-                        final n = notifications[index];
-                        final title = n['title'] as String? ?? 'Notification';
-                        final message = n['message'] as String? ?? '';
-                        final isRead = n['isRead'] as bool? ?? false;
-                        final createdAt = n['createdAt'] as DateTime?;
-                        final bookingId = n['bookingId'] as String?;
-                        final timeStr = createdAt != null
-                            ? _formatDriverNotificationTime(createdAt)
-                            : '';
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: InkWell(
-                            onTap: () async {
-                              HapticFeedbackHelper.light();
-                              Navigator.pop(context);
-                              if (!isRead && n['id'] != null) {
-                                _firestore.markDriverNotificationRead(
-                                  driverId,
-                                  n['id'] as String,
-                                );
-                              }
-                              if (bookingId != null && mounted) {
-                                context.push('/driver-active-ride/$bookingId');
-                              }
-                            },
-                            borderRadius: BorderRadius.circular(12),
-                            child: _buildDriverNotificationItem(
-                              context,
-                              title: title,
-                              message: message,
-                              time: timeStr,
-                              isRead: isRead,
-                            ),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  String _formatDriverNotificationTime(DateTime dt) {
-    final now = DateTime.now();
-    final diff = now.difference(dt);
-    if (diff.inMinutes < 1) return 'À l\'instant';
-    if (diff.inMinutes < 60) return 'Il y a ${diff.inMinutes} min';
-    if (diff.inHours < 24) return 'Il y a ${diff.inHours} h';
-    if (diff.inDays < 7) return 'Il y a ${diff.inDays} j';
-    return DateFormat('dd/MM').format(dt);
-  }
-
-  Widget _buildDriverNotificationItem(
-    BuildContext context, {
-    required String title,
-    required String message,
-    required String time,
-    required bool isRead,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor = theme.colorScheme.surface;
-    final borderColor = isRead
-        ? (isDark ? AppTheme.darkBorder : AppTheme.grey200)
-        : AppTheme.accentGold.withOpacity(isDark ? 0.4 : 0.3);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isRead ? surfaceColor : AppTheme.accentGold.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor, width: 1),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppTheme.accentGold.withOpacity(0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.notifications,
-              color: AppTheme.accentGold,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  message,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  time,
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      role: NotificationInboxRole.driver,
+      firestore: _firestore,
+      driverId: driverId,
+      driverPhoneE164: _driverPhoneE164,
     );
   }
 }

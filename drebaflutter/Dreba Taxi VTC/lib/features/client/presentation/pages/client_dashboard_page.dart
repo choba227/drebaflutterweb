@@ -36,6 +36,7 @@ import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
 import '../../../../core/widgets/outstanding_regularization_banner.dart';
 import '../../../../core/widgets/notification_bell_listener.dart';
+import '../../../../core/widgets/notification_inbox_sheet.dart';
 import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/ride_receipt_export.dart';
@@ -313,7 +314,13 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         if (!mounted || count == _unreadNotificationCount) return;
         setState(() => _unreadNotificationCount = count);
       },
-      onNewNotification: ({required title, required body}) {
+      onNewNotification: ({
+        required title,
+        required body,
+        type,
+        bookingId,
+        screen,
+      }) {
         if (!mounted) return;
         RideInAppToast.showNotification(
           context,
@@ -1996,250 +2003,17 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   void _showNotifications(BuildContext context) {
-    final clientPhone = _clientPhoneE164;
-    if (clientPhone == null || clientPhone.isEmpty) return;
-
-    final normalizedPhone = clientPhone.replaceAll(RegExp(r'\s'), '');
-
-    showModalBottomSheet(
+    final hasSession = (_clientPhoneE164 != null &&
+            _clientPhoneE164!.trim().isNotEmpty) ||
+        (_clientId != null && _clientId!.trim().isNotEmpty);
+    if (!hasSession) return;
+    HapticFeedbackHelper.light();
+    showNotificationInboxSheet(
       context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Container(
-          height: MediaQuery.of(context).size.height * 0.6,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.dividerColor,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
-                  children: [
-                    Text(
-                      'Notifications',
-                      style: GoogleFonts.poppins(
-                        fontSize: ResponsiveHelper.titleFontSize(context),
-                        fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(),
-              Expanded(
-                child: StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _firestore.watchClientNotifications(normalizedPhone),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(
-                        child: CircularProgressIndicator(
-                          color: AppTheme.accentGold,
-                        ),
-                      );
-                    }
-                    final notifications = snapshot.data ?? [];
-                    if (notifications.isEmpty) {
-                      final emptyTheme = Theme.of(context);
-                      return Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.notifications_none,
-                              size: 64,
-                              color: emptyTheme.colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Aucune notification',
-                              style: GoogleFonts.poppins(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: emptyTheme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Vous serez notifié ici de vos réservations.',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.poppins(
-                                fontSize: 14,
-                                color: AppTheme.grey500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-                    return ListView.builder(
-                      padding: const EdgeInsets.all(20),
-                      itemCount: notifications.length,
-                      itemBuilder: (context, index) {
-                        final n = notifications[index];
-                        final title = n['title'] as String? ?? 'Notification';
-                        final message = n['message'] as String? ?? '';
-                        final isRead = n['isRead'] as bool? ?? false;
-                        final createdAt = n['createdAt'] as DateTime?;
-                        final bookingId = n['bookingId'] as String?;
-                        final time = createdAt != null
-                            ? _formatNotificationTime(createdAt)
-                            : '';
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: InkWell(
-                            onTap: () async {
-                              HapticFeedbackHelper.light();
-                              Navigator.pop(context);
-                              if (!isRead && n['id'] != null) {
-                                _firestore.markClientNotificationRead(
-                                  normalizedPhone,
-                                  n['id'] as String,
-                                );
-                              }
-                              if (bookingId != null && mounted) {
-                                final booking = await _firestore.getBooking(
-                                  bookingId,
-                                );
-                                if (booking != null) {
-                                  if (booking.status == 'accepted' ||
-                                      booking.status == 'in_progress') {
-                                    final route =
-                                        BookingNavigationHelper.clientRouteForBooking(
-                                          booking,
-                                        );
-                                    if (route != null) context.push(route);
-                                  } else {
-                                    _onTabTap(0);
-                                  }
-                                }
-                              }
-                            },
-                            borderRadius: BorderRadius.circular(12),
-                            child: _buildNotificationItem(
-                              context,
-                              title: title,
-                              message: message,
-                              time: time,
-                              isRead: isRead,
-                            ),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  String _formatNotificationTime(DateTime dt) {
-    final now = DateTime.now();
-    final diff = now.difference(dt);
-    if (diff.inMinutes < 1) return 'À l\'instant';
-    if (diff.inMinutes < 60) return 'Il y a ${diff.inMinutes} min';
-    if (diff.inHours < 24) return 'Il y a ${diff.inHours} h';
-    if (diff.inDays < 7) return 'Il y a ${diff.inDays} j';
-    return DateFormat('dd/MM').format(dt);
-  }
-
-  Widget _buildNotificationItem(
-    BuildContext context, {
-    required String title,
-    required String message,
-    required String time,
-    required bool isRead,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor = theme.colorScheme.surface;
-    final borderColor = isRead
-        ? (isDark ? AppTheme.darkBorder : AppTheme.grey200)
-        : AppTheme.accentGold.withOpacity(isDark ? 0.4 : 0.3);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isRead ? surfaceColor : AppTheme.accentGold.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor, width: 1),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppTheme.accentGold.withOpacity(0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.notifications,
-              color: AppTheme.accentGold,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  message,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  time,
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!isRead)
-            Container(
-              width: 8,
-              height: 8,
-              decoration: const BoxDecoration(
-                color: AppTheme.accentGold,
-                shape: BoxShape.circle,
-              ),
-            ),
-        ],
-      ),
+      role: NotificationInboxRole.client,
+      firestore: _firestore,
+      clientPhoneE164: _clientPhoneE164,
+      clientId: _clientId,
     );
   }
 

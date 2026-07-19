@@ -126,7 +126,8 @@ function buildVtcPushMessage({
   const androidNotification = {
     channelId: FCM_ANDROID_CHANNEL,
     sound: FCM_ANDROID_SOUND,
-    defaultSound: true,
+    // Son custom uniquement (évite conflit defaultSound + dreba_notification).
+    defaultSound: false,
     defaultVibrateTimings: true,
     visibility: 'public',
     notificationPriority: isCritical ? 'PRIORITY_MAX' : 'PRIORITY_HIGH',

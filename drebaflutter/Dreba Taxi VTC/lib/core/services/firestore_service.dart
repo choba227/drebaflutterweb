@@ -1266,6 +1266,8 @@ class FirestoreService {
     String? urgency,
     String? screen,
     String? notificationUid,
+    /// Si true, la Cloud Function onCreate n’envoie pas de FCM (déjà poussé ailleurs).
+    bool? pushDelivered,
   }) async {
     await _ensureAuth();
     final keys = notificationLookupKeysForDriver(
@@ -1285,6 +1287,7 @@ class FirestoreService {
     final resolvedScreen = (screen ?? '').trim().isEmpty
         ? _defaultScreenForNotificationType(type: type, forDriver: true)
         : screen!.trim();
+    final expiresAt = DateTime.now().add(_notificationTtlForType(type));
     final payload = <String, dynamic>{
       'title': title,
       'message': message,
@@ -1297,6 +1300,10 @@ class FirestoreService {
       if (lostItemReportId != null) 'lostItemReportId': lostItemReportId,
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
+      'expiresAt': Timestamp.fromDate(expiresAt),
+      if (pushDelivered != null) 'pushDelivered': pushDelivered,
+      if (pushDelivered == true)
+        'pushDeliveredAt': FieldValue.serverTimestamp(),
     };
     for (final key in keys) {
       final col = _firestore
@@ -1368,6 +1375,7 @@ class FirestoreService {
             if (seen.add(dedupeKey)) merged.add(item);
           }
         }
+        merged.removeWhere(_isInboxNotificationExpired);
         merged.sort((a, b) {
           final aUrgency = _notificationUrgencyRank(a['urgency'] as String?);
           final bUrgency = _notificationUrgencyRank(b['urgency'] as String?);
@@ -1392,15 +1400,7 @@ class FirestoreService {
             .snapshots()
             .listen((snapshot) {
               latestByKey[key] = snapshot.docs
-                  .map(
-                    (doc) => {
-                      'id': doc.id,
-                      ...doc.data(),
-                      '_recipientKey': key,
-                      'createdAt': (doc.data()['createdAt'] as Timestamp?)
-                          ?.toDate(),
-                    },
-                  )
+                  .map((doc) => _mapNotificationDoc(doc, recipientKey: key))
                   .toList();
               emitMerged();
             });
@@ -1425,7 +1425,11 @@ class FirestoreService {
     return watchDriverNotificationsForSession(
       driverId: driverId,
       driverPhoneE164: driverPhoneE164,
-    ).map((items) => items.where((n) => n['isRead'] != true).length);
+    ).map(
+      (items) => items
+          .where((n) => n['isRead'] != true && !_isInboxNotificationExpired(n))
+          .length,
+    );
   }
 
   /// Marque une notification comme lue.
@@ -1477,6 +1481,41 @@ class FirestoreService {
         await doc.reference.update({'isRead': true});
       }
     }
+  }
+
+  /// Supprime les notifications inbox expirées (TTL) pour la session chauffeur.
+  Future<int> purgeExpiredDriverNotificationsForSession({
+    String? driverId,
+    String? driverPhoneE164,
+  }) async {
+    await _ensureAuth();
+    final keys = notificationLookupKeysForDriver(
+      driverId: driverId,
+      driverPhoneE164: driverPhoneE164,
+    );
+    final now = DateTime.now();
+    var deleted = 0;
+    for (final key in keys) {
+      final snap = await _firestore
+          .collection('driverNotifications')
+          .doc(key)
+          .collection('items')
+          .orderBy('createdAt', descending: true)
+          .limit(80)
+          .get();
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final type = data['type']?.toString() ?? '';
+        final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
+        final expiresAt = (data['expiresAt'] as Timestamp?)?.toDate() ??
+            (createdAt?.add(_notificationTtlForType(type)));
+        if (expiresAt != null && !expiresAt.isAfter(now)) {
+          await doc.reference.delete();
+          deleted++;
+        }
+      }
+    }
+    return deleted;
   }
 
   /// Enregistre le token FCM du client (téléphone E.164 + clés alternatives).
@@ -1585,16 +1624,81 @@ class FirestoreService {
   static String _notificationUrgencyForType(String type) {
     switch (type.trim().toLowerCase()) {
       case 'new_booking':
+      case 'account_blocked':
+        return 'critical';
       case 'ride_chat':
       case 'driver_arrived':
       case 'driver_en_route':
       case 'ride_started':
+      case 'arrived_destination':
       case 'booking_update':
       case 'lost_item':
+      case 'payment_dispute':
+      case 'ride_dispute':
+      case 'cancellation_warning':
         return 'high';
       default:
         return 'normal';
     }
+  }
+
+  /// TTL inbox (jours/heures) — aligné Uber/Bolt : offres courtes, wallet plus long.
+  static Duration _notificationTtlForType(String type) {
+    switch (type.trim().toLowerCase()) {
+      case 'new_booking':
+        return const Duration(hours: 6);
+      case 'driver_arrived':
+      case 'driver_en_route':
+      case 'ride_started':
+      case 'arrived_destination':
+      case 'booking_update':
+        return const Duration(hours: 48);
+      case 'ride_chat':
+        return const Duration(days: 7);
+      case 'promo':
+      case 'favorite_driver_online':
+        return const Duration(days: 14);
+      case 'recharge_approved':
+      case 'recharge_rejected':
+      case 'recharge_status':
+      case 'withdrawal_approved':
+      case 'withdrawal_rejected':
+      case 'withdrawal_update':
+      case 'wallet_update':
+      case 'payment_confirmed':
+      case 'payment_dispute':
+      case 'dispute_resolved':
+      case 'ride_dispute':
+      case 'account_blocked':
+      case 'cancellation_warning':
+      case 'lost_item':
+        return const Duration(days: 30);
+      default:
+        return const Duration(days: 14);
+    }
+  }
+
+  static bool _isInboxNotificationExpired(Map<String, dynamic> n) {
+    final type = n['type']?.toString() ?? '';
+    final createdAt = n['createdAt'] as DateTime?;
+    final expiresAt = n['expiresAt'] as DateTime? ??
+        createdAt?.add(_notificationTtlForType(type));
+    if (expiresAt == null) return false;
+    return !expiresAt.isAfter(DateTime.now());
+  }
+
+  static Map<String, dynamic> _mapNotificationDoc(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc, {
+    String? recipientKey,
+  }) {
+    final data = doc.data();
+    return {
+      'id': doc.id,
+      ...data,
+      if (recipientKey != null) '_recipientKey': recipientKey,
+      'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
+      'expiresAt': (data['expiresAt'] as Timestamp?)?.toDate(),
+    };
   }
 
   static String? _defaultScreenForNotificationType({
@@ -1611,9 +1715,18 @@ class FirestoreService {
           return 'driver_active_ride';
         case 'withdrawal_approved':
         case 'withdrawal_rejected':
+        case 'withdrawal_update':
         case 'recharge_approved':
         case 'recharge_rejected':
-          return 'driver_history';
+        case 'recharge_status':
+        case 'wallet_update':
+        case 'payment_dispute':
+        case 'dispute_resolved':
+        case 'payment_confirmed':
+          return 'driver_wallet';
+        case 'cancellation_warning':
+        case 'account_blocked':
+          return 'driver_home';
       }
       return null;
     }
@@ -1622,16 +1735,23 @@ class FirestoreService {
       case 'driver_arrived':
       case 'driver_en_route':
       case 'ride_started':
+      case 'arrived_destination':
       case 'booking_update':
         return 'client_active_ride';
       case 'recharge_approved':
       case 'recharge_rejected':
       case 'recharge_status':
       case 'wallet_update':
-        return 'client_bookings';
+      case 'payment_confirmed':
+      case 'payment_dispute':
+      case 'dispute_resolved':
+      case 'ride_dispute':
+        return 'client_wallet';
       case 'promo':
       case 'favorite_driver_online':
-        return 'client_bookings';
+        return 'client_home';
+      case 'account_blocked':
+        return 'client_home';
     }
     return null;
   }
@@ -1682,6 +1802,7 @@ class FirestoreService {
     final resolvedScreen = (screen ?? '').trim().isEmpty
         ? _defaultScreenForNotificationType(type: type, forDriver: false)
         : screen!.trim();
+    final expiresAt = DateTime.now().add(_notificationTtlForType(type));
     final payload = <String, dynamic>{
       'title': title,
       'message': message,
@@ -1693,6 +1814,7 @@ class FirestoreService {
       if (uid != null && uid.isNotEmpty) 'notificationUid': uid,
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
+      'expiresAt': Timestamp.fromDate(expiresAt),
     };
     for (final key in keys) {
       final col = _firestore
@@ -1766,6 +1888,7 @@ class FirestoreService {
             if (seen.add(dedupeKey)) merged.add(item);
           }
         }
+        merged.removeWhere(_isInboxNotificationExpired);
         merged.sort((a, b) {
           final aUrgency = _notificationUrgencyRank(a['urgency'] as String?);
           final bUrgency = _notificationUrgencyRank(b['urgency'] as String?);
@@ -1790,15 +1913,7 @@ class FirestoreService {
             .snapshots()
             .listen((snapshot) {
               latestByKey[key] = snapshot.docs
-                  .map(
-                    (doc) => {
-                      'id': doc.id,
-                      ...doc.data(),
-                      '_recipientKey': key,
-                      'createdAt': (doc.data()['createdAt'] as Timestamp?)
-                          ?.toDate(),
-                    },
-                  )
+                  .map((doc) => _mapNotificationDoc(doc, recipientKey: key))
                   .toList();
               emitMerged();
             });
@@ -1823,7 +1938,11 @@ class FirestoreService {
     return watchClientNotificationsForSession(
       clientPhoneE164: clientPhoneE164,
       clientId: clientId,
-    ).map((items) => items.where((n) => n['isRead'] != true).length);
+    ).map(
+      (items) => items
+          .where((n) => n['isRead'] != true && !_isInboxNotificationExpired(n))
+          .length,
+    );
   }
 
   /// Marque une notification client comme lue.
@@ -1875,6 +1994,41 @@ class FirestoreService {
         await doc.reference.update({'isRead': true});
       }
     }
+  }
+
+  /// Supprime les notifications inbox expirées (TTL) pour la session client.
+  Future<int> purgeExpiredClientNotificationsForSession({
+    String? clientPhoneE164,
+    String? clientId,
+  }) async {
+    await _ensureAuth();
+    final keys = notificationLookupKeysForClient(
+      clientPhoneE164: clientPhoneE164,
+      clientId: clientId,
+    );
+    final now = DateTime.now();
+    var deleted = 0;
+    for (final key in keys) {
+      final snap = await _firestore
+          .collection('clientNotifications')
+          .doc(key)
+          .collection('items')
+          .orderBy('createdAt', descending: true)
+          .limit(80)
+          .get();
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final type = data['type']?.toString() ?? '';
+        final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
+        final expiresAt = (data['expiresAt'] as Timestamp?)?.toDate() ??
+            (createdAt?.add(_notificationTtlForType(type)));
+        if (expiresAt != null && !expiresAt.isAfter(now)) {
+          await doc.reference.delete();
+          deleted++;
+        }
+      }
+    }
+    return deleted;
   }
 
   /// Signaler un objet perdu (avec ou sans course associée).

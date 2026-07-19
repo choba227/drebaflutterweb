@@ -515,7 +515,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     // Marquer tout de suite pour éviter double alerte (Accueil + onglet Courses).
     if (newBookings.isNotEmpty) {
       _knownPendingBookingIds.addAll(
-        newBookings.map((b) => b.bookingId!).whereType<String>(),
+        newBookings.map((b) => b.bookingId!).toList(),
       );
     }
     _knownPendingBookingIds.removeWhere(
@@ -524,7 +524,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     if (newBookings.isEmpty) return;
 
     final first = newBookings.first;
-    final pickup = (first.pickupAddress ?? '').trim();
+    final pickup = first.pickupAddress.trim();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_isOnline) return;
       if (_vibrationEnabled) {

@@ -29,6 +29,7 @@ import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
+import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/client_booking_fare_display.dart';
 import '../../../../core/widgets/dreba_confirm_dialog.dart';
@@ -119,6 +120,15 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       onUnreadChanged: (delta) {
         if (!mounted) return;
         setState(() => _chatUnreadCount += delta);
+        if (delta > 0 && !_chatSheetOpen) {
+          RideInAppToast.showChatMessage(
+            context,
+            message: delta == 1
+                ? 'Nouveau message du chauffeur'
+                : '$delta nouveaux messages du chauffeur',
+            onOpen: _openRideChat,
+          );
+        }
       },
     )..start();
     if (!widget.embeddedInUnifiedRide) {

@@ -3398,7 +3398,7 @@ class FirestoreService {
             message: '$senderName: $excerpt',
             bookingId: bookingId,
             type: 'ride_chat',
-            urgency: 'high',
+            urgency: 'normal',
             screen: 'driver_active_ride',
           );
         }
@@ -3414,7 +3414,7 @@ class FirestoreService {
             message: '$senderName: $excerpt',
             bookingId: bookingId,
             type: 'ride_chat',
-            urgency: 'high',
+            urgency: 'normal',
             screen: 'client_active_ride',
           );
         }

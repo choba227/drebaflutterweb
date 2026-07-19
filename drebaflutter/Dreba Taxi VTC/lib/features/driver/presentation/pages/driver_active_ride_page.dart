@@ -28,6 +28,7 @@ import '../../../../core/widgets/ride_timeline_stepper.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
 import '../../../../core/widgets/ride_chat_in_app_listener.dart';
+import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/driver/client_reliability_badge.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
@@ -154,6 +155,15 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       onUnreadChanged: (delta) {
         if (!mounted) return;
         setState(() => _chatUnreadCount += delta);
+        if (delta > 0 && !_chatSheetOpen) {
+          RideInAppToast.showChatMessage(
+            context,
+            message: delta == 1
+                ? 'Nouveau message du client'
+                : '$delta nouveaux messages du client',
+            onOpen: _openRideChat,
+          );
+        }
       },
     )..start();
     _scheduleAutoCollapsePanels();
@@ -476,6 +486,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       _chatSheetOpen = true;
       _chatUnreadCount = 0;
     });
+    ScaffoldMessenger.of(context).clearSnackBars();
     await showRideChatSheet(
       context: context,
       bookingId: widget.bookingId,

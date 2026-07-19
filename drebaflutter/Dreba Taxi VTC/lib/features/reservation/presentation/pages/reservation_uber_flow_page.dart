@@ -690,47 +690,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       ),
                     ),
                     const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _buildStep2RefontePaymentTile(
-                          value: 'wallet',
-                          title: 'Portefeuille',
-                          icon: Icons.account_balance_wallet,
-                          selected: _paymentMethod == 'wallet',
-                          cardBg: cardBg,
-                          borderColor: borderColor,
-                          onTapOverride: () => pick('wallet'),
-                        ),
-                        _buildStep2RefontePaymentTile(
-                          value: 'cash',
-                          title: 'Espèces',
-                          icon: Icons.payments,
-                          selected: _paymentMethod == 'cash',
-                          cardBg: cardBg,
-                          borderColor: borderColor,
-                          onTapOverride: () => pick('cash'),
-                        ),
-                        _buildStep2RefontePaymentTile(
-                          value: 'nita',
-                          title: 'NITA',
-                          icon: Icons.account_balance,
-                          selected: _paymentMethod == 'nita',
-                          cardBg: cardBg,
-                          borderColor: borderColor,
-                          onTapOverride: () => pick('nita'),
-                        ),
-                        _buildStep2RefontePaymentTile(
-                          value: 'amana',
-                          title: 'AMANA',
-                          icon: Icons.send_to_mobile,
-                          selected: _paymentMethod == 'amana',
-                          cardBg: cardBg,
-                          borderColor: borderColor,
-                          onTapOverride: () => pick('amana'),
-                        ),
-                      ],
+                    _buildPaymentMethodsPillTray(
+                      cardBg: cardBg,
+                      borderColor: borderColor,
+                      isDark: isDark,
+                      segmentedBg: isDark
+                          ? AppTheme.darkSurfaceContainer
+                          : AppTheme.grey200.withValues(alpha: 0.55),
+                      onPick: pick,
                     ),
                     if (_paymentMethod == 'wallet') ...[
                       const SizedBox(height: 10),
@@ -799,28 +766,47 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    _buildPaymentTimingChip(
-                      value: 'after',
-                      title: 'À la fin de la course',
-                      subtitle:
-                          'Paiement au chauffeur ou portefeuille en fin de trajet',
-                      selected: _paymentTiming == 'after',
-                      cardBg: cardBg,
-                      borderColor: borderColor,
-                      onTapOverride: () => pick('after'),
-                    ),
-                    const SizedBox(height: 8),
-                    _buildPaymentTimingChip(
-                      value: 'now',
-                      title: 'Payer maintenant',
-                      subtitle: _paymentMethod == 'wallet'
-                          ? 'Débit portefeuille dès la confirmation'
-                          : 'Enregistrement du paiement à la réservation',
-                      selected: _paymentTiming == 'now',
-                      cardBg: cardBg,
-                      borderColor: borderColor,
-                      onTapOverride: () => pick('now'),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.darkSurfaceContainer
+                            : AppTheme.grey200.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: borderColor),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _buildPaymentTimingChip(
+                              value: 'after',
+                              title: 'À la fin',
+                              subtitle: 'Fin de course',
+                              selected: _paymentTiming == 'after',
+                              cardBg: cardBg,
+                              borderColor: borderColor,
+                              pillStyle: true,
+                              onTapOverride: () => pick('after'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildPaymentTimingChip(
+                              value: 'now',
+                              title: 'Maintenant',
+                              subtitle: _paymentMethod == 'wallet'
+                                  ? 'Débit immédiat'
+                                  : 'À la réservation',
+                              selected: _paymentTiming == 'now',
+                              cardBg: cardBg,
+                              borderColor: borderColor,
+                              pillStyle: true,
+                              onTapOverride: () => pick('now'),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -3674,43 +3660,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     ),
                   ),
                   SizedBox(height: sp * 0.9),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 10,
-                    children: [
-                      _buildStep2RefontePaymentTile(
-                        value: 'wallet',
-                        title: 'Portefeuille',
-                        icon: Icons.account_balance_wallet,
-                        selected: _paymentMethod == 'wallet',
-                        cardBg: cardBg,
-                        borderColor: borderColor,
-                      ),
-                      _buildStep2RefontePaymentTile(
-                        value: 'cash',
-                        title: 'Espèces',
-                        icon: Icons.payments,
-                        selected: _paymentMethod == 'cash',
-                        cardBg: cardBg,
-                        borderColor: borderColor,
-                      ),
-                      _buildStep2RefontePaymentTile(
-                        value: 'nita',
-                        title: 'NITA',
-                        icon: Icons.account_balance,
-                        selected: _paymentMethod == 'nita',
-                        cardBg: cardBg,
-                        borderColor: borderColor,
-                      ),
-                      _buildStep2RefontePaymentTile(
-                        value: 'amana',
-                        title: 'AMANA',
-                        icon: Icons.send_to_mobile,
-                        selected: _paymentMethod == 'amana',
-                        cardBg: cardBg,
-                        borderColor: borderColor,
-                      ),
-                    ],
+                  _buildPaymentMethodsPillTray(
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                    isDark: isDark,
+                    segmentedBg: segmentedBg,
                   ),
                   if (_paymentMethod == 'wallet') ...[
                     SizedBox(height: sp * 0.7),
@@ -3733,7 +3687,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       },
                     ),
                   ],
-                  SizedBox(height: sp * 1.2),
+                  SizedBox(height: sp * 1.4),
                   Text(
                     'Quand payer ?',
                     style: GoogleFonts.poppins(
@@ -3742,26 +3696,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       color: sectionTitleColor,
                     ),
                   ),
-                  SizedBox(height: sp * 0.6),
-                  _buildPaymentTimingChip(
-                    value: 'after',
-                    title: 'À la fin de la course',
-                    subtitle:
-                        'Paiement au chauffeur ou portefeuille en fin de trajet',
-                    selected: _paymentTiming == 'after',
+                  SizedBox(height: sp * 0.8),
+                  _buildPaymentTimingPillTray(
                     cardBg: cardBg,
                     borderColor: borderColor,
-                  ),
-                  SizedBox(height: sp * 0.5),
-                  _buildPaymentTimingChip(
-                    value: 'now',
-                    title: 'Payer maintenant',
-                    subtitle: _paymentMethod == 'wallet'
-                        ? 'Débit portefeuille dès la confirmation'
-                        : 'Enregistrement du paiement à la réservation',
-                    selected: _paymentTiming == 'now',
-                    cardBg: cardBg,
-                    borderColor: borderColor,
+                    isDark: isDark,
+                    segmentedBg: segmentedBg,
                   ),
                 ],
               ),
@@ -3957,7 +3897,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     required Color cardBg,
     required Color borderColor,
     VoidCallback? onTapOverride,
+    bool pillStyle = false,
   }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final radius = pillStyle ? 999.0 : 12.0;
+    final selectedFg = Colors.white;
+    final idleFg = isDark ? AppTheme.darkTextSecondary : AppTheme.grey800;
+
     return InkWell(
       onTap: onTapOverride ??
           () {
@@ -3965,50 +3912,109 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             HapticFeedbackHelper.selection();
             setState(() => _paymentTiming = value);
           },
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(radius),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.all(12),
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        padding: EdgeInsets.symmetric(
+          horizontal: pillStyle ? 12 : 12,
+          vertical: pillStyle ? 12 : 12,
+        ),
         decoration: BoxDecoration(
-          color: selected ? AppTheme.primaryOrange.withOpacity(0.12) : cardBg,
-          borderRadius: BorderRadius.circular(12),
+          color: selected
+              ? (pillStyle
+                  ? AppTheme.primaryOrange
+                  : AppTheme.primaryOrange.withValues(alpha: 0.12))
+              : cardBg,
+          borderRadius: BorderRadius.circular(radius),
           border: Border.all(
             color: selected ? AppTheme.primaryOrange : borderColor,
-            width: selected ? 2 : 1,
+            width: selected && !pillStyle ? 2 : (selected ? 0 : 1),
           ),
+          boxShadow: selected && pillStyle
+              ? [
+                  BoxShadow(
+                    color: AppTheme.primaryOrange.withValues(alpha: 0.28),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
         ),
-        child: Row(
-          children: [
-            Icon(
-              value == 'now' ? Icons.flash_on_rounded : Icons.schedule_rounded,
-              color: selected ? AppTheme.primaryOrange : AppTheme.grey600,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: pillStyle
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
+                  Icon(
+                    value == 'now'
+                        ? Icons.flash_on_rounded
+                        : Icons.schedule_rounded,
+                    size: 18,
+                    color: selected ? selectedFg : AppTheme.grey600,
+                  ),
+                  const SizedBox(height: 4),
                   Text(
                     title,
+                    textAlign: TextAlign.center,
                     style: GoogleFonts.poppins(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
+                      color: selected ? selectedFg : idleFg,
                     ),
                   ),
                   Text(
                     subtitle,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      color: AppTheme.grey600,
+                      fontSize: 10.5,
+                      color: selected
+                          ? Colors.white.withValues(alpha: 0.9)
+                          : AppTheme.grey600,
                     ),
                   ),
                 ],
+              )
+            : Row(
+                children: [
+                  Icon(
+                    value == 'now'
+                        ? Icons.flash_on_rounded
+                        : Icons.schedule_rounded,
+                    color: selected
+                        ? AppTheme.primaryOrange
+                        : AppTheme.grey600,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          subtitle,
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            color: AppTheme.grey600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (selected)
+                    const Icon(
+                      Icons.check_circle,
+                      color: AppTheme.primaryOrange,
+                    ),
+                ],
               ),
-            ),
-            if (selected)
-              const Icon(Icons.check_circle, color: AppTheme.primaryOrange),
-          ],
-        ),
       ),
     );
   }
@@ -4050,7 +4056,115 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
-  /// Pastille mode de paiement — compacte, responsive (Wrap), sélection or Dreba.
+  /// Plateau pastilles paiement — grille 2×2 bien visible et aérée.
+  Widget _buildPaymentMethodsPillTray({
+    required Color cardBg,
+    required Color borderColor,
+    required bool isDark,
+    required Color segmentedBg,
+    Future<void> Function(String value)? onPick,
+  }) {
+    final items = <({String value, String title, IconData icon})>[
+      (
+        value: 'wallet',
+        title: 'Portefeuille',
+        icon: Icons.account_balance_wallet_rounded,
+      ),
+      (value: 'cash', title: 'Espèces', icon: Icons.payments_rounded),
+      (value: 'nita', title: 'NITA', icon: Icons.account_balance_rounded),
+      (value: 'amana', title: 'AMANA', icon: Icons.send_to_mobile_rounded),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: segmentedBg,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: borderColor.withValues(alpha: isDark ? 0.7 : 0.85),
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final gap = 8.0;
+          final cols = constraints.maxWidth >= 520 ? 4 : 2;
+          final tileW = (constraints.maxWidth - gap * (cols - 1)) / cols;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final item in items)
+                SizedBox(
+                  width: tileW,
+                  child: _buildStep2RefontePaymentTile(
+                    value: item.value,
+                    title: item.title,
+                    icon: item.icon,
+                    selected: _paymentMethod == item.value,
+                    cardBg: cardBg,
+                    borderColor: borderColor,
+                    expand: true,
+                    onTapOverride: onPick == null
+                        ? null
+                        : () => onPick(item.value),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// Plateau pastilles « Quand payer ? » — 2 pastilles côte à côte.
+  Widget _buildPaymentTimingPillTray({
+    required Color cardBg,
+    required Color borderColor,
+    required bool isDark,
+    required Color segmentedBg,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: segmentedBg,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: borderColor.withValues(alpha: isDark ? 0.7 : 0.85),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildPaymentTimingChip(
+              value: 'after',
+              title: 'À la fin',
+              subtitle: 'Fin de course',
+              selected: _paymentTiming == 'after',
+              cardBg: cardBg,
+              borderColor: borderColor,
+              pillStyle: true,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _buildPaymentTimingChip(
+              value: 'now',
+              title: 'Maintenant',
+              subtitle: _paymentMethod == 'wallet'
+                  ? 'Débit immédiat'
+                  : 'À la réservation',
+              selected: _paymentTiming == 'now',
+              cardBg: cardBg,
+              borderColor: borderColor,
+              pillStyle: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Pastille mode de paiement — capsule pleine largeur cellule, sélection or.
   Widget _buildStep2RefontePaymentTile({
     required String value,
     required String title,
@@ -4058,19 +4172,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     required bool selected,
     required Color cardBg,
     required Color borderColor,
+    bool expand = false,
     VoidCallback? onTapOverride,
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final width = MediaQuery.sizeOf(context).width;
-    // Pastilles un peu plus aérées sur grand écran, compactes sur mobile.
-    final hPad = width >= 420 ? 16.0 : 12.0;
-    final vPad = width >= 420 ? 11.0 : 9.0;
-    final iconSize = width >= 420 ? 18.0 : 16.0;
-    final fontSize = width >= 420 ? 13.5 : 12.5;
-
     final selectedFg = Colors.white;
-    final idleFg = isDark ? AppTheme.darkTextSecondary : AppTheme.grey700;
+    final idleFg = isDark ? AppTheme.darkTextSecondary : AppTheme.grey800;
     final idleIcon = isDark ? AppTheme.darkTextTertiary : AppTheme.grey600;
 
     return Material(
@@ -4081,7 +4189,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
-          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+          width: expand ? double.infinity : null,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
             color: selected ? AppTheme.primaryOrange : cardBg,
             borderRadius: BorderRadius.circular(999),
@@ -4089,49 +4198,45 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               color: selected
                   ? AppTheme.primaryOrange
                   : borderColor.withValues(alpha: isDark ? 0.9 : 1),
-              width: selected ? 1.5 : 1,
+              width: selected ? 0 : 1,
             ),
             boxShadow: selected
                 ? [
                     BoxShadow(
-                      color: AppTheme.primaryOrange.withValues(alpha: 0.22),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
+                      color: AppTheme.primaryOrange.withValues(alpha: 0.28),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
                     ),
                   ]
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.12 : 0.04),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                : null,
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
             children: [
               Icon(
                 icon,
-                size: iconSize,
+                size: 18,
                 color: selected ? selectedFg : idleIcon,
               ),
-              SizedBox(width: width >= 420 ? 8 : 6),
-              Text(
-                title,
-                style: GoogleFonts.poppins(
-                  fontSize: fontSize,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                  color: selected ? selectedFg : idleFg,
-                  height: 1.1,
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? selectedFg : idleFg,
+                    height: 1.1,
+                  ),
                 ),
               ),
               if (selected) ...[
-                const SizedBox(width: 6),
-                Icon(
-                  Icons.check_rounded,
-                  size: iconSize,
-                  color: selectedFg,
-                ),
+                const SizedBox(width: 5),
+                const Icon(Icons.check_rounded, size: 16, color: Colors.white),
               ],
             ],
           ),

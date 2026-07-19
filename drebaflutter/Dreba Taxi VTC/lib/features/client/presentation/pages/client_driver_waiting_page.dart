@@ -984,15 +984,18 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
           fit: StackFit.expand,
           children: [
             Positioned.fill(
-              child: AbsorbPointer(
-                absorbing: !_isBottomPanelCollapsed,
-                child: RepaintBoundary(
-                  child: _buildMap(
-                    gesturesEnabled: _isBottomPanelCollapsed,
-                  ),
+              child: RepaintBoundary(
+                child: _buildMap(
+                  gesturesEnabled: _isBottomPanelCollapsed,
                 ),
               ),
             ),
+            // Barrière transparente : les gestes du sheet ne passent plus à la carte
+            // (critique sur « chauffeur arrive » / sheet plus haut).
+            if (!_isBottomPanelCollapsed)
+              const Positioned.fill(
+                child: AbsorbPointer(child: SizedBox.expand()),
+              ),
             ...FloatingButtons.positionedChildren(
               context: context,
               onBack: () {

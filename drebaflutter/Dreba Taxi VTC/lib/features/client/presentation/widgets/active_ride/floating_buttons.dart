@@ -20,8 +20,7 @@ class FloatingButtons {
     double bottomInset = 0,
     bool showSpeedometer = true,
   }) {
-    final media = MediaQuery.of(context);
-    final top = media.padding.top;
+    final top = MediaQuery.paddingOf(context).top;
     final side = ActiveRideTokens.sheetHorizontalPadding(context);
     final fab = ActiveRideTokens.mapFabSize(context);
     final compact = ActiveRideTokens.isCompactHeight(context) ||
@@ -30,14 +29,6 @@ class FloatingButtons {
     final speed = speedKmh != null && speedKmh >= 0
         ? speedKmh.round().clamp(0, 999)
         : null;
-
-    // Colonne Assistance/SOS centrée dans la bande carte libre (au-dessus du sheet).
-    final columnHeight = fab * 2 + stackGap;
-    final freeTop = top + 8;
-    final freeBottom = media.size.height - bottomInset;
-    final freeHeight = (freeBottom - freeTop).clamp(columnHeight, media.size.height);
-    final actionsTop =
-        freeTop + ((freeHeight - columnHeight) / 2).clamp(0.0, freeHeight);
 
     return [
       Positioned(
@@ -50,8 +41,10 @@ class FloatingButtons {
           onTap: onBack,
         ),
       ),
+      // Ancrés en haut à droite : toujours au-dessus du sheet
+      // (y compris « chauffeur arrive » avec bannière / sheet plus haut).
       Positioned(
-        top: actionsTop,
+        top: top + 8,
         right: side,
         child: Column(
           mainAxisSize: MainAxisSize.min,

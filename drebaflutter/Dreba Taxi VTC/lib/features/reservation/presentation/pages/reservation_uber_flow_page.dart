@@ -3889,6 +3889,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
+  /// Pastille sélectionnée : noir en light, orange en dark.
+  Color _selectedPillBg(bool isDark) =>
+      isDark ? AppTheme.primaryOrange : AppTheme.primaryBlack;
+
+  Color _selectedPillShadow(bool isDark) => isDark
+      ? AppTheme.primaryOrange.withValues(alpha: 0.28)
+      : Colors.black.withValues(alpha: 0.18);
+
   Widget _buildPaymentTimingChip({
     required String value,
     required String title,
@@ -3902,6 +3910,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final radius = pillStyle ? 999.0 : 12.0;
+    final selectedBg = _selectedPillBg(isDark);
     final selectedFg = Colors.white;
     final idleFg = isDark ? AppTheme.darkTextSecondary : AppTheme.grey800;
 
@@ -3923,18 +3932,20 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         decoration: BoxDecoration(
           color: selected
               ? (pillStyle
-                  ? AppTheme.primaryOrange
+                  ? selectedBg
                   : AppTheme.primaryOrange.withValues(alpha: 0.12))
               : cardBg,
           borderRadius: BorderRadius.circular(radius),
           border: Border.all(
-            color: selected ? AppTheme.primaryOrange : borderColor,
+            color: selected
+                ? (pillStyle ? selectedBg : AppTheme.primaryOrange)
+                : borderColor,
             width: selected && !pillStyle ? 2 : (selected ? 0 : 1),
           ),
           boxShadow: selected && pillStyle
               ? [
                   BoxShadow(
-                    color: AppTheme.primaryOrange.withValues(alpha: 0.28),
+                    color: _selectedPillShadow(isDark),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -4164,7 +4175,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
-  /// Pastille mode de paiement — capsule pleine largeur cellule, sélection or.
+  /// Pastille mode de paiement — sélection noir (light) / orange (dark).
   Widget _buildStep2RefontePaymentTile({
     required String value,
     required String title,
@@ -4177,6 +4188,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final selectedBg = _selectedPillBg(isDark);
     final selectedFg = Colors.white;
     final idleFg = isDark ? AppTheme.darkTextSecondary : AppTheme.grey800;
     final idleIcon = isDark ? AppTheme.darkTextTertiary : AppTheme.grey600;
@@ -4192,18 +4204,18 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           width: expand ? double.infinity : null,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: selected ? AppTheme.primaryOrange : cardBg,
+            color: selected ? selectedBg : cardBg,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: selected
-                  ? AppTheme.primaryOrange
+                  ? selectedBg
                   : borderColor.withValues(alpha: isDark ? 0.9 : 1),
               width: selected ? 0 : 1,
             ),
             boxShadow: selected
                 ? [
                     BoxShadow(
-                      color: AppTheme.primaryOrange.withValues(alpha: 0.28),
+                      color: _selectedPillShadow(isDark),
                       blurRadius: 12,
                       offset: const Offset(0, 4),
                     ),

@@ -154,4 +154,26 @@ class RideInAppToast {
       duration: const Duration(milliseconds: 2400),
     );
   }
+
+  /// Toast cloche : titre (+ extrait optionnel), auto-dismiss.
+  static void showNotification(
+    BuildContext context, {
+    required String title,
+    String? body,
+    VoidCallback? onOpen,
+  }) {
+    final excerpt = (body ?? '').trim();
+    final message = excerpt.isEmpty
+        ? title
+        : (excerpt.length > 72 ? '$title — ${excerpt.substring(0, 69)}…' : '$title — $excerpt');
+    show(
+      context,
+      message: message,
+      icon: Icons.notifications_active_outlined,
+      accent: AppTheme.accentGold,
+      actionLabel: onOpen != null ? 'Voir' : null,
+      onAction: onOpen,
+      duration: const Duration(milliseconds: 3200),
+    );
+  }
 }

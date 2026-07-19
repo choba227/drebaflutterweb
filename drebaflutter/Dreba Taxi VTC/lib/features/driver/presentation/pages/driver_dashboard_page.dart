@@ -38,7 +38,10 @@ import '../../../../core/widgets/background_location_disclosure_dialog.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_ride_amount_display.dart';
 import '../../../../core/widgets/driver/client_reliability_badge.dart';
+import '../../../../core/widgets/notification_bell_listener.dart';
+import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
+import '../../../../core/services/sound_service.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/widgets/transaction_receipt_widget.dart';
 import '../../../../core/utils/booking_route_guard.dart';
@@ -151,6 +154,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   StreamSubscription<List<Booking>>? _historySubscription;
   bool _historyFirstEmit = false;
   StreamSubscription<List<Booking>>? _activeBookingGuardSub;
+  NotificationBellListener? _notificationBellListener;
+  int _unreadNotificationCount = 0;
+  String? _notificationBellSessionKey;
   String? _trackedActiveBookingId;
   String? _trackedActiveRideStatus;
 
@@ -255,6 +261,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     _webLocationTimer?.cancel();
     _historySubscription?.cancel();
     _activeBookingGuardSub?.cancel();
+    _notificationBellListener?.dispose();
+    _notificationBellListener = null;
     _tabController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
@@ -426,7 +434,50 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       _loadStatistics();
       _startHistorySubscription();
       _bindActiveBookingGuard();
+      _bindNotificationBell();
     }
+  }
+
+  void _bindNotificationBell() {
+    final driverId = _driverId;
+    if (driverId == null || driverId.isEmpty) {
+      _notificationBellListener?.dispose();
+      _notificationBellListener = null;
+      _notificationBellSessionKey = null;
+      if (_unreadNotificationCount != 0 && mounted) {
+        setState(() => _unreadNotificationCount = 0);
+      }
+      return;
+    }
+
+    final sessionKey = '$driverId|${_driverPhoneE164 ?? ''}';
+    if (_notificationBellSessionKey == sessionKey &&
+        _notificationBellListener != null) {
+      return;
+    }
+    _notificationBellSessionKey = sessionKey;
+
+    _notificationBellListener?.dispose();
+    _notificationBellListener = NotificationBellListener(
+      stream: _firestore.watchDriverNotificationsForSession(
+        driverId: driverId,
+        driverPhoneE164: _driverPhoneE164,
+      ),
+      soundsEnabled: () => _notificationSoundsEnabled,
+      onUnreadCountChanged: (count) {
+        if (!mounted || count == _unreadNotificationCount) return;
+        setState(() => _unreadNotificationCount = count);
+      },
+      onNewNotification: ({required title, required body}) {
+        if (!mounted) return;
+        RideInAppToast.showNotification(
+          context,
+          title: title,
+          body: body,
+          onOpen: () => _showNotifications(context),
+        );
+      },
+    )..start();
   }
 
   void _bindActiveBookingGuard() {
@@ -1003,7 +1054,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         driverName: _driverName ?? 'Chauffeur',
         driverPhoneE164: _driverPhoneE164 ?? '',
       );
-      if (_notificationSoundsEnabled) {}
+      if (_notificationSoundsEnabled) {
+        unawaited(SoundService().playNotificationBackground());
+      }
       _loadStatistics();
       if (mounted) {
         context.go('/driver-active-ride/${b.bookingId}');
@@ -1058,7 +1111,9 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       bookingId: b.bookingId!,
       driverId: _driverId!,
     );
-    if (_notificationSoundsEnabled) {}
+    if (_notificationSoundsEnabled) {
+      unawaited(SoundService().playNotificationBackground());
+    }
     _loadStatistics();
   }
 
@@ -1209,7 +1264,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           ),
           const ThemeShortcutButton(),
           IconButton(
-            icon: Icon(Icons.notifications_outlined, color: headerFg),
+            icon: _unreadNotificationCount > 0
+                ? Badge(
+                    label: Text(
+                      _unreadNotificationCount > 9
+                          ? '9+'
+                          : '$_unreadNotificationCount',
+                      style: const TextStyle(fontSize: 10),
+                    ),
+                    child: Icon(
+                      Icons.notifications_outlined,
+                      color: headerFg,
+                    ),
+                  )
+                : Icon(Icons.notifications_outlined, color: headerFg),
             onPressed: () => _showNotifications(context),
           ),
           IconButton(

@@ -57,6 +57,9 @@ class ReservationUberFlowPage extends StatefulWidget {
   /// Appelé au clic sur la cloche (notifications) dans l'AppBar quand embedded.
   final VoidCallback? onNotificationsPressed;
 
+  /// Compteur non lus pour le badge de la cloche (dashboard embarqué).
+  final int notificationUnreadCount;
+
   /// Appelé au clic sur favoris dans l'AppBar quand embedded.
   final VoidCallback? onFavoritesPressed;
 
@@ -74,6 +77,7 @@ class ReservationUberFlowPage extends StatefulWidget {
     this.initialPickup,
     this.initialDestination,
     this.onNotificationsPressed,
+    this.notificationUnreadCount = 0,
     this.onFavoritesPressed,
     this.onLostItemsHistoryPressed,
     this.onLogoutPressed,
@@ -2533,7 +2537,20 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               ),
             const ThemeShortcutButton(),
             IconButton(
-              icon: Icon(Icons.notifications_outlined, color: appBarFg),
+              icon: widget.notificationUnreadCount > 0
+                  ? Badge(
+                      label: Text(
+                        widget.notificationUnreadCount > 9
+                            ? '9+'
+                            : '${widget.notificationUnreadCount}',
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                      child: Icon(
+                        Icons.notifications_outlined,
+                        color: appBarFg,
+                      ),
+                    )
+                  : Icon(Icons.notifications_outlined, color: appBarFg),
               onPressed: () {
                 HapticFeedbackHelper.light();
                 if (widget.onNotificationsPressed != null) {

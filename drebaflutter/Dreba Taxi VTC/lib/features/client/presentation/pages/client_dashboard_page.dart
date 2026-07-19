@@ -34,6 +34,8 @@ import '../../../../core/widgets/dreba_vehicle_image.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/driver_blocked_overlay.dart';
 import '../../../../core/widgets/outstanding_regularization_banner.dart';
+import '../../../../core/widgets/notification_bell_listener.dart';
+import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/ride_receipt_export.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
@@ -101,6 +103,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   Client? _clientData;
   StreamSubscription<Client?>? _clientSubscription;
   StreamSubscription<List<Booking>>? _activeBookingGuardSub;
+  NotificationBellListener? _notificationBellListener;
+  int _unreadNotificationCount = 0;
+  String? _notificationBellSessionKey;
 
   String? _trackedActiveBookingId;
   String? _trackedActiveBookingStatus;
@@ -207,6 +212,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     if (_currentRoute != null) routeObserver.unsubscribe(this);
     _clientSubscription?.cancel();
     _activeBookingGuardSub?.cancel();
+    _notificationBellListener?.dispose();
+    _notificationBellListener = null;
     _tabController.dispose();
     super.dispose();
   }
@@ -268,9 +275,83 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     _bindFirestoreStreams();
     _bindClientProfileStream();
     _bindActiveBookingGuard();
+    _bindNotificationBell();
     if (resolvedClientId != null) {
       unawaited(_deliverGrowthCampaigns(resolvedClientId, phone));
     }
+  }
+
+  void _bindNotificationBell() {
+    final phone = _clientPhoneE164;
+    final clientId = _clientId;
+    if ((phone == null || phone.isEmpty) &&
+        (clientId == null || clientId.isEmpty)) {
+      _notificationBellListener?.dispose();
+      _notificationBellListener = null;
+      _notificationBellSessionKey = null;
+      if (_unreadNotificationCount != 0 && mounted) {
+        setState(() => _unreadNotificationCount = 0);
+      }
+      return;
+    }
+
+    final sessionKey = '${phone ?? ''}|${clientId ?? ''}';
+    if (_notificationBellSessionKey == sessionKey &&
+        _notificationBellListener != null) {
+      return;
+    }
+    _notificationBellSessionKey = sessionKey;
+
+    _notificationBellListener?.dispose();
+    _notificationBellListener = NotificationBellListener(
+      stream: _firestore.watchClientNotificationsForSession(
+        clientPhoneE164: phone,
+        clientId: clientId,
+      ),
+      onUnreadCountChanged: (count) {
+        if (!mounted || count == _unreadNotificationCount) return;
+        setState(() => _unreadNotificationCount = count);
+      },
+      onNewNotification: ({required title, required body}) {
+        if (!mounted) return;
+        RideInAppToast.showNotification(
+          context,
+          title: title,
+          body: body,
+          onOpen: () => _showNotifications(context),
+        );
+      },
+    )..start();
+  }
+
+  Widget _notificationBellButton({
+    required Color color,
+    required double iconSize,
+    required VoidCallback onPressed,
+    EdgeInsetsGeometry? padding,
+    BoxConstraints? constraints,
+  }) {
+    final icon = Icon(
+      Icons.notifications_outlined,
+      color: color,
+      size: iconSize,
+    );
+    return IconButton(
+      icon: _unreadNotificationCount > 0
+          ? Badge(
+              label: Text(
+                _unreadNotificationCount > 9
+                    ? '9+'
+                    : '$_unreadNotificationCount',
+                style: const TextStyle(fontSize: 10),
+              ),
+              child: icon,
+            )
+          : icon,
+      onPressed: onPressed,
+      padding: padding,
+      constraints: constraints,
+    );
   }
 
   Future<void> _deliverGrowthCampaigns(String clientId, String? phone) async {
@@ -717,6 +798,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 child: ReservationUberFlowPage(
                   key: ValueKey('reservation_flow_$_reservationFlowResetKey'),
                   embeddedInDashboard: true,
+                  notificationUnreadCount: _unreadNotificationCount,
                   onNotificationsPressed: () => _showNotifications(context),
                   onFavoritesPressed: () => context.push('/favorites'),
                 ),
@@ -799,12 +881,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               ),
               const Spacer(),
               const ThemeShortcutButton(),
-              IconButton(
-                icon: Icon(
-                  Icons.notifications_outlined,
-                  color: headerFg,
-                  size: iconSize,
-                ),
+              _notificationBellButton(
+                color: headerFg,
+                iconSize: iconSize,
                 onPressed: () {
                   HapticFeedbackHelper.light();
                   _showNotifications(context);

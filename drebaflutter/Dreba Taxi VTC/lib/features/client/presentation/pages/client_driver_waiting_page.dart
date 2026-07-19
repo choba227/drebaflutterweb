@@ -892,7 +892,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     }
   }
 
-  Widget _buildMap() {
+  Widget _buildMap({bool gesturesEnabled = true}) {
     final pickup = _getPickupLatLng();
     final rawDriver = _getDriverLatLng();
     final driver = _driverMarkerAnimator.displayPosition ?? rawDriver;
@@ -940,6 +940,8 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       showMyLocationButton: true,
       animatePulse: true,
       clientLocation: client,
+      scrollGesturesEnabled: gesturesEnabled,
+      zoomGesturesEnabled: gesturesEnabled,
     );
   }
 
@@ -981,7 +983,16 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            Positioned.fill(child: RepaintBoundary(child: _buildMap())),
+            Positioned.fill(
+              child: AbsorbPointer(
+                absorbing: !_isBottomPanelCollapsed,
+                child: RepaintBoundary(
+                  child: _buildMap(
+                    gesturesEnabled: _isBottomPanelCollapsed,
+                  ),
+                ),
+              ),
+            ),
             ...FloatingButtons.positionedChildren(
               context: context,
               onBack: () {

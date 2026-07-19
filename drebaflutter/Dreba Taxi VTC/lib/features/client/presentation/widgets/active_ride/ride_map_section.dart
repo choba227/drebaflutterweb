@@ -16,6 +16,7 @@ class RideMapSection extends StatelessWidget {
     this.polylines,
     this.routePointsForAnimation,
     this.customMarkers,
+    this.gesturesEnabled = true,
   });
 
   final LatLng? pickupLocation;
@@ -24,6 +25,9 @@ class RideMapSection extends StatelessWidget {
   final List<Polyline>? polylines;
   final List<LatLng>? routePointsForAnimation;
   final List<Marker>? customMarkers;
+
+  /// Désactiver pan/zoom quand le sheet bas est ouvert (évite les fuites de gestes).
+  final bool gesturesEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +41,8 @@ class RideMapSection extends StatelessWidget {
       // Même config que l'ancien écran course (carte visible + gestes).
       showMyLocationButton: true,
       showZoomControls: false,
+      scrollGesturesEnabled: gesturesEnabled,
+      zoomGesturesEnabled: gesturesEnabled,
     );
   }
 }

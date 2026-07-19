@@ -285,8 +285,8 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       zoomControlsEnabled: false,
       zoomGesturesEnabled: widget.zoomGesturesEnabled,
       scrollGesturesEnabled: widget.scrollGesturesEnabled,
-      tiltGesturesEnabled: true,
-      rotateGesturesEnabled: true,
+      tiltGesturesEnabled: widget.scrollGesturesEnabled,
+      rotateGesturesEnabled: widget.scrollGesturesEnabled,
       gestureRecognizers: widget.scrollGesturesEnabled ||
               widget.zoomGesturesEnabled
           ? <Factory<OneSequenceGestureRecognizer>>{

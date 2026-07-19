@@ -1765,15 +1765,17 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         // Carte seule en plein écran — aucun calque opaque plein écran par-dessus
         // (sinon Google Maps web peut rester blank).
         Positioned.fill(
-          child: AbsorbPointer(
-            absorbing: !_bottomPanelCollapsed,
-            child: RepaintBoundary(
-              child: _buildMap(
-                gesturesEnabled: _bottomPanelCollapsed,
-              ),
+          child: RepaintBoundary(
+            child: _buildMap(
+              gesturesEnabled: _bottomPanelCollapsed,
             ),
           ),
         ),
+        // Barrière transparente quand le sheet est ouvert : isole la carte.
+        if (!_bottomPanelCollapsed)
+          const Positioned.fill(
+            child: AbsorbPointer(child: SizedBox.expand()),
+          ),
         const Positioned(
           top: 0,
           left: 0,

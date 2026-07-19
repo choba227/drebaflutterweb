@@ -835,16 +835,18 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
             final currentIndex = _tabController.index;
 
             final colorScheme = Theme.of(context).colorScheme;
+            final isDark = Theme.of(context).brightness == Brightness.dark;
             return Container(
               decoration: BoxDecoration(
                 color: colorScheme.surface,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 10,
-                    offset: const Offset(0, -2),
+                border: Border(
+                  top: BorderSide(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.06),
+                    width: 0.5,
                   ),
-                ],
+                ),
               ),
               child: SafeArea(
                 top: false,
@@ -859,7 +861,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                         child: _buildNavItem(
                           context,
                           icon: Icons.home_outlined,
-                          activeIcon: Icons.home,
+                          activeIcon: Icons.home_rounded,
                           label: 'Accueil',
                           isActive: currentIndex == 0,
                           onTap: () => _onTabTap(0),
@@ -868,9 +870,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       Expanded(
                         child: _buildNavItem(
                           context,
-                          icon: Icons.receipt_long_outlined,
-                          activeIcon: Icons.receipt_long,
-                          label: 'Historique',
+                          icon: Icons.receipt_outlined,
+                          activeIcon: Icons.receipt_rounded,
+                          label: 'Activité',
                           isActive: currentIndex == 2,
                           onTap: () => _onTabTap(2),
                         ),
@@ -879,7 +881,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                         child: _buildNavItem(
                           context,
                           icon: Icons.account_balance_wallet_outlined,
-                          activeIcon: Icons.account_balance_wallet,
+                          activeIcon: Icons.account_balance_wallet_rounded,
                           label: 'Portefeuille',
                           isActive: currentIndex == 1,
                           onTap: () => _onTabTap(1),
@@ -888,9 +890,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       Expanded(
                         child: _buildNavItem(
                           context,
-                          icon: Icons.person_outline,
-                          activeIcon: Icons.person,
-                          label: 'Profil',
+                          icon: Icons.person_outline_rounded,
+                          activeIcon: Icons.person_rounded,
+                          label: 'Compte',
                           isActive: currentIndex == 3,
                           onTap: () => _onTabTap(3),
                         ),
@@ -906,6 +908,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     );
   }
 
+  /// Item bottom bar style Uber/Heetch : outline → filled rounded, sans pastille lourde.
   Widget _buildNavItem(
     BuildContext context, {
     required IconData icon,
@@ -922,59 +925,59 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
           medium: 26,
           large: 28,
         );
-        final bodySize = ResponsiveHelper.bodyFontSize(context);
-        final borderRadius = ResponsiveHelper.borderRadius(context);
         final isVerySmall = ResponsiveHelper.isVerySmallScreen(context);
-        final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
-
         final colorScheme = Theme.of(context).colorScheme;
         final activeColor = colorScheme.primary;
-        final inactiveColor = colorScheme.onSurfaceVariant;
+        final inactiveColor = colorScheme.onSurfaceVariant.withValues(
+          alpha: 0.85,
+        );
 
         return InkWell(
           onTap: () {
             HapticFeedbackHelper.selection();
             onTap();
           },
-          borderRadius: BorderRadius.circular(borderRadius * 0.75),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: EdgeInsets.symmetric(
-              horizontal: isVerySmall
-                  ? horizontalPadding * 0.4
-                  : horizontalPadding * 0.6,
-              vertical: isVerySmall ? 6 : 10,
-            ),
-            decoration: BoxDecoration(
-              color: isActive
-                  ? activeColor.withOpacity(0.12)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(borderRadius),
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    isActive ? (activeIcon ?? icon) : icon,
-                    color: isActive ? activeColor : inactiveColor,
-                    size: iconSize,
-                  ),
-                  SizedBox(height: isVerySmall ? 2 : 4),
-                  Text(
-                    label,
-                    style: GoogleFonts.poppins(
-                      fontSize: bodySize * 0.8,
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                      color: isActive ? activeColor : inactiveColor,
+          splashColor: activeColor.withValues(alpha: 0.08),
+          highlightColor: Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: isActive ? 1 : 0.92,
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: isVerySmall ? 4 : 6),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AnimatedScale(
+                      scale: isActive ? 1.06 : 1.0,
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      child: Icon(
+                        isActive ? (activeIcon ?? icon) : icon,
+                        color: isActive ? activeColor : inactiveColor,
+                        size: iconSize,
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+                    SizedBox(height: isVerySmall ? 3 : 5),
+                    Text(
+                      label,
+                      style: GoogleFonts.poppins(
+                        fontSize: isVerySmall ? 10 : 11,
+                        fontWeight:
+                            isActive ? FontWeight.w600 : FontWeight.w500,
+                        letterSpacing: isActive ? 0 : 0.1,
+                        color: isActive ? activeColor : inactiveColor,
+                        height: 1.1,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

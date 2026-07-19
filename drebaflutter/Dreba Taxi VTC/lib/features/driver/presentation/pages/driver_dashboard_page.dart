@@ -1231,39 +1231,80 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       animation: _tabController,
       builder: (context, _) {
         final colorScheme = Theme.of(context).colorScheme;
-        return BottomNavigationBar(
-          currentIndex: _tabController.index,
-          onTap: _onTabTap,
-          type: BottomNavigationBarType.fixed,
-          backgroundColor: colorScheme.surface,
-          selectedItemColor: colorScheme.primary,
-          unselectedItemColor: colorScheme.onSurfaceVariant,
-          items: [
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard),
-              label: 'Accueil',
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final coursesIcon = _nearbyPendingCount > 0
+            ? Badge(
+                label: Text(
+                  _nearbyPendingCount > 9 ? '9+' : '$_nearbyPendingCount',
+                  style: const TextStyle(fontSize: 10),
+                ),
+                child: const Icon(Icons.directions_car_outlined),
+              )
+            : const Icon(Icons.directions_car_outlined);
+        final coursesActiveIcon = _nearbyPendingCount > 0
+            ? Badge(
+                label: Text(
+                  _nearbyPendingCount > 9 ? '9+' : '$_nearbyPendingCount',
+                  style: const TextStyle(fontSize: 10),
+                ),
+                child: const Icon(Icons.directions_car_filled_rounded),
+              )
+            : const Icon(Icons.directions_car_filled_rounded);
+
+        return Container(
+          decoration: BoxDecoration(
+            color: colorScheme.surface,
+            border: Border(
+              top: BorderSide(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
+                width: 0.5,
+              ),
             ),
-            BottomNavigationBarItem(
-              icon: _nearbyPendingCount > 0
-                  ? Badge(
-                      label: Text(
-                        _nearbyPendingCount > 9 ? '9+' : '$_nearbyPendingCount',
-                        style: const TextStyle(fontSize: 10),
-                      ),
-                      child: const Icon(Icons.local_taxi_outlined),
-                    )
-                  : const Icon(Icons.local_taxi_outlined),
-              label: 'Courses',
+          ),
+          child: BottomNavigationBar(
+            currentIndex: _tabController.index,
+            onTap: _onTabTap,
+            type: BottomNavigationBarType.fixed,
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            selectedItemColor: colorScheme.primary,
+            unselectedItemColor:
+                colorScheme.onSurfaceVariant.withValues(alpha: 0.85),
+            selectedFontSize: 11,
+            unselectedFontSize: 11,
+            selectedLabelStyle: GoogleFonts.poppins(
+              fontWeight: FontWeight.w600,
+              height: 1.2,
             ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.history),
-              label: 'Activité',
+            unselectedLabelStyle: GoogleFonts.poppins(
+              fontWeight: FontWeight.w500,
+              height: 1.2,
             ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.account_balance_wallet_outlined),
-              label: 'Finances',
-            ),
-          ],
+            items: [
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.home_outlined),
+                activeIcon: Icon(Icons.home_rounded),
+                label: 'Accueil',
+              ),
+              BottomNavigationBarItem(
+                icon: coursesIcon,
+                activeIcon: coursesActiveIcon,
+                label: 'Courses',
+              ),
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.receipt_outlined),
+                activeIcon: Icon(Icons.receipt_rounded),
+                label: 'Activité',
+              ),
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.account_balance_wallet_outlined),
+                activeIcon: Icon(Icons.account_balance_wallet_rounded),
+                label: 'Finances',
+              ),
+            ],
+          ),
         );
       },
     );

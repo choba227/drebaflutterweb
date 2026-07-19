@@ -621,7 +621,7 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
             child: Text(
               'Recharger mon portefeuille',
               style: GoogleFonts.poppins(
-                fontSize: titleSize * 1.1,
+                fontSize: titleSize * 0.92,
                 fontWeight: FontWeight.w700,
                 color: titleColor,
               ),
@@ -679,8 +679,6 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
   }
 
   Widget _buildWhatsAppSection() {
-    final theme = Theme.of(context);
-
     return RechargeMethodSection(
       title: '3. WhatsApp',
       child: Column(
@@ -702,21 +700,10 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
             onCustomChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _openWhatsAppRechargeRequest,
-              icon: const Icon(Icons.chat, size: 18),
-              label: const Text('Ouvrir WhatsApp'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.accentGold,
-                foregroundColor: theme.colorScheme.onPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
+          RechargeActionButton(
+            label: 'Ouvrir WhatsApp',
+            icon: Icons.chat,
+            onPressed: _openWhatsAppRechargeRequest,
           ),
         ],
       ),
@@ -873,32 +860,10 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
             ),
           ],
           const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _isUploadingReceipt ? null : _submitReceiptRecharge,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.accentGold,
-                foregroundColor: theme.colorScheme.onPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: _isUploadingReceipt
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(
-                      'Envoyer',
-                      style: GoogleFonts.poppins(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-            ),
+          RechargeActionButton(
+            label: 'Envoyer',
+            onPressed: _submitReceiptRecharge,
+            isLoading: _isUploadingReceipt,
           ),
         ],
       ),

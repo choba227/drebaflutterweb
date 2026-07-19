@@ -18,10 +18,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.text('Connexion'), findsOneWidget);
-      expect(find.text('Connectez-vous avec votre numéro'), findsOneWidget);
+      expect(
+        find.text('Entrez votre numéro et votre mot de passe pour continuer'),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('affiche les champs Numéro de téléphone et Code PIN', (tester) async {
+    testWidgets(
+        'affiche le champ Mot de passe en même temps que le numéro '
+        '(sans étape intermédiaire)', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: ClientLoginPage(),
@@ -29,8 +34,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.text('Numéro de téléphone'), findsOneWidget);
-      expect(find.text('Code PIN'), findsOneWidget);
+      expect(find.text('Mot de passe'), findsOneWidget);
     });
 
     testWidgets('affiche le bouton Se connecter et Continuer avec Google', (tester) async {
@@ -43,6 +47,24 @@ void main() {
 
       expect(find.text('Se connecter'), findsOneWidget);
       expect(find.text('Continuer avec Google'), findsOneWidget);
+    });
+
+    testWidgets('affiche le lien Pas de compte ? S\'inscrire', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: ClientLoginPage(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(
+        find.textContaining('Pas de compte ?', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('S\'inscrire', findRichText: true),
+        findsOneWidget,
+      );
     });
   });
 }

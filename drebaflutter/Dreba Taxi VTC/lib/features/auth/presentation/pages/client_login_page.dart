@@ -23,9 +23,15 @@ import '../widgets/social_auth_button.dart';
 import '../widgets/auth_option_button.dart';
 import '../widgets/connection_status_chip.dart';
 
-enum _ClientLoginMode { welcome, pinLogin }
-
-/// Page de connexion client — numéro Niger, mot de passe ou inscription.
+/// Page de connexion client — numéro Niger + mot de passe affichés ensemble.
+///
+/// Le numéro et le mot de passe sont demandés en une seule étape : on ne
+/// dépend plus d'une vérification préalable « ce numéro existe-t-il ? » pour
+/// décider d'afficher le mot de passe ou de rediriger vers l'inscription.
+/// Cette vérification pouvait échouer silencieusement (réseau, Firestore) et
+/// envoyer par erreur vers l'inscription un client qui avait déjà un compte.
+/// Désormais, on tente directement la connexion ; seule une réponse explicite
+/// « aucun compte pour ce numéro » propose la création de compte.
 class ClientLoginPage extends StatefulWidget {
   const ClientLoginPage({super.key});
 
@@ -37,11 +43,9 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _pinController = TextEditingController();
-  final _pinFocusNode = FocusNode();
   final _authService = FirebaseAuthService();
   bool _isLoading = false;
   bool _obscurePin = true;
-  _ClientLoginMode _mode = _ClientLoginMode.welcome;
   /// État de connexion affiché à l'utilisateur (aucun effet sur la logique ou le mode offline).
   bool? _isConnected;
 
@@ -66,15 +70,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
   void dispose() {
     _phoneController.dispose();
     _pinController.dispose();
-    _pinFocusNode.dispose();
     super.dispose();
-  }
-
-  void _switchToPinLogin() {
-    setState(() => _mode = _ClientLoginMode.pinLogin);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _pinFocusNode.requestFocus();
-    });
   }
 
   /// Profil client complet = téléphone + nom complet.
@@ -138,36 +134,61 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
   String _phoneDigits() =>
       _phoneController.text.replaceAll(RegExp(r'\D'), '');
 
-  Future<void> _handleContinue() async {
-    if (!_formKey.currentState!.validate()) return;
+  void _goToRegisterWithCurrentPhone() {
+    final phone = _phoneDigits();
+    context.push(
+      phone.length == 8
+          ? '/client-register?phone=${Uri.encodeComponent(phone)}'
+          : '/client-register',
+    );
+  }
+
+  /// Propose la création de compte lorsque la connexion échoue explicitement
+  /// parce qu'aucun compte n'existe pour ce numéro (et non à cause d'une
+  /// erreur réseau/technique, qui affiche un message d'erreur classique).
+  Future<void> _offerRegistrationForUnknownPhone() async {
     if (!mounted) return;
-
-    setState(() => _isLoading = true);
-    HapticFeedbackHelper.medium();
-
-    try {
-      final exists = await _authService.clientPhoneAccountExists(
-        _phoneController.text,
-      );
-      if (!mounted) return;
-
-      if (exists) {
-        _switchToPinLogin();
-        return;
-      }
-
-      final phone8 = _authService.normalizePhone(_phoneController.text);
-      context.push('/client-register?phone=${Uri.encodeComponent(phone8)}');
-    } catch (e) {
-      if (mounted) {
-        _showError(
-          AuthErrorHelper.userFriendlyAuthError(
-            e.toString().replaceFirst('Exception: ', ''),
+    final goRegister = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.person_add_alt_1_outlined,
+                color: _ctaColor, size: 24),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Compte introuvable',
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Aucun compte client n\'existe pour ce numéro. '
+          'Vérifiez le numéro saisi ou créez un compte.',
+          style: GoogleFonts.poppins(fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Vérifier le numéro', style: GoogleFonts.poppins()),
           ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: _ctaColor,
+              foregroundColor: Colors.black,
+            ),
+            child: Text('Créer un compte',
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+          ),
+        ],
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+    if (goRegister == true && mounted) {
+      _goToRegisterWithCurrentPhone();
     }
   }
 
@@ -244,23 +265,29 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
       if (!mounted) return;
       _navigateAfterClientLogin(client, phone8, client?.fullName);
     } catch (e) {
-      if (mounted) {
-        String errorMessage = 'Erreur de connexion';
-        try {
-          if (e is Exception) {
-            final message = e.toString();
-            if (message.contains('Exception: ')) {
-              errorMessage = message.replaceFirst('Exception: ', '');
-            } else if (message.contains(':')) {
-              final parts = message.split(':');
-              if (parts.length > 1) {
-                errorMessage = parts.sublist(1).join(':').trim();
-              }
+      if (!mounted) return;
+      String errorMessage = 'Erreur de connexion';
+      try {
+        if (e is Exception) {
+          final message = e.toString();
+          if (message.contains('Exception: ')) {
+            errorMessage = message.replaceFirst('Exception: ', '');
+          } else if (message.contains(':')) {
+            final parts = message.split(':');
+            if (parts.length > 1) {
+              errorMessage = parts.sublist(1).join(':').trim();
             }
           }
-        } catch (_) {}
-        errorMessage = AuthErrorHelper.userFriendlyAuthError(errorMessage.trim());
-        _showError(errorMessage);
+        }
+      } catch (_) {}
+      errorMessage = errorMessage.trim();
+
+      // Cas explicite « aucun compte pour ce numéro » : proposer la création
+      // de compte plutôt qu'un message d'erreur générique.
+      if (errorMessage.toLowerCase().contains('aucun compte client')) {
+        await _offerRegistrationForUnknownPhone();
+      } else {
+        _showError(AuthErrorHelper.userFriendlyAuthError(errorMessage));
       }
     } finally {
       if (mounted) {
@@ -362,7 +389,6 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
         isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
     final fillColor = isDark ? AppTheme.darkCard : null;
     final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
-    final isWelcome = _mode == _ClientLoginMode.welcome;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -405,7 +431,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                           const SizedBox(height: 16),
                         ],
                         Text(
-                          isWelcome ? 'Bienvenue 👋' : 'Connexion',
+                          'Connexion',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(
@@ -421,9 +447,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          isWelcome
-                              ? 'Connectez-vous ou créez votre compte pour continuer'
-                              : 'Entrez votre mot de passe pour accéder à votre compte',
+                          'Entrez votre numéro et votre mot de passe pour continuer',
                           style: GoogleFonts.poppins(
                             fontSize: ResponsiveHelper.bodyFontSize(context),
                             fontWeight: FontWeight.w400,
@@ -437,111 +461,85 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                           enabled: !_isLoading,
                           validator: _validatePhoneDigits,
                         ),
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          alignment: Alignment.topCenter,
-                          child: isWelcome
-                              ? const SizedBox.shrink()
-                              : Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    const SizedBox(height: 16),
-                                    TextFormField(
-                                      controller: _pinController,
-                                      focusNode: _pinFocusNode,
-                                      decoration: InputDecoration(
-                                        labelText: 'Mot de passe',
-                                        fillColor: fillColor,
-                                        filled: fillColor != null,
-                                        prefixIcon: Icon(
-                                          Icons.lock_outline,
-                                          color: secondaryColor,
-                                          size: 22,
-                                        ),
-                                        suffixIcon: IconButton(
-                                          icon: Icon(
-                                            _obscurePin
-                                                ? Icons.visibility_outlined
-                                                : Icons.visibility_off_outlined,
-                                            color: secondaryColor,
-                                            size: 22,
-                                          ),
-                                          onPressed: () => setState(
-                                            () => _obscurePin = !_obscurePin,
-                                          ),
-                                        ),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(12),
-                                          borderSide:
-                                              BorderSide(color: borderColor),
-                                        ),
-                                        enabledBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(12),
-                                          borderSide:
-                                              BorderSide(color: borderColor),
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(12),
-                                          borderSide: const BorderSide(
-                                            color: _ctaColor,
-                                            width: 2,
-                                          ),
-                                        ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                          vertical: 18,
-                                        ),
-                                      ),
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 16,
-                                        color: theme.colorScheme.onSurface,
-                                      ),
-                                      obscureText: _obscurePin,
-                                      keyboardType: TextInputType.visiblePassword,
-                                      textInputAction: TextInputAction.done,
-                                      onFieldSubmitted: (_) {
-                                        if (!_isLoading &&
-                                            _mode ==
-                                                _ClientLoginMode.pinLogin) {
-                                          _handleLogin();
-                                        }
-                                      },
-                                      inputFormatters:
-                                          LocalPasswordHelper.inputFormatters(),
-                                      validator: (v) {
-                                        if (_mode != _ClientLoginMode.pinLogin) {
-                                          return null;
-                                        }
-                                        return LocalPasswordHelper.validate(v);
-                                      },
-                                    ),
-                                    Align(
-                                      alignment: Alignment.centerRight,
-                                      child: TextButton(
-                                        onPressed: _isLoading
-                                            ? null
-                                            : () {
-                                                final phone = _phoneDigits();
-                                                context.push(
-                                                  phone.isNotEmpty
-                                                      ? '/forgot-password?type=client&phone=${Uri.encodeComponent(phone)}'
-                                                      : '/forgot-password?type=client',
-                                                );
-                                              },
-                                        child: Text(
-                                          'Mot de passe oublié ?',
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: _ctaColor,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _pinController,
+                          decoration: InputDecoration(
+                            labelText: 'Mot de passe',
+                            fillColor: fillColor,
+                            filled: fillColor != null,
+                            prefixIcon: Icon(
+                              Icons.lock_outline,
+                              color: secondaryColor,
+                              size: 22,
+                            ),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscurePin
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                color: secondaryColor,
+                                size: 22,
+                              ),
+                              onPressed: () => setState(
+                                () => _obscurePin = !_obscurePin,
+                              ),
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: borderColor),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: borderColor),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: _ctaColor,
+                                width: 2,
+                              ),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 18,
+                            ),
+                          ),
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                          obscureText: _obscurePin,
+                          keyboardType: TextInputType.visiblePassword,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) {
+                            if (!_isLoading) _handleLogin();
+                          },
+                          inputFormatters: LocalPasswordHelper.inputFormatters(),
+                          validator: LocalPasswordHelper.validate,
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _isLoading
+                                ? null
+                                : () {
+                                    final phone = _phoneDigits();
+                                    context.push(
+                                      phone.isNotEmpty
+                                          ? '/forgot-password?type=client&phone=${Uri.encodeComponent(phone)}'
+                                          : '/forgot-password?type=client',
+                                    );
+                                  },
+                            child: Text(
+                              'Mot de passe oublié ?',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: _ctaColor,
+                              ),
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 8),
                         SizedBox(
@@ -550,9 +548,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                               : 52,
                           width: double.infinity,
                           child: ElevatedButton(
-                            onPressed: _isLoading
-                                ? null
-                                : (isWelcome ? _handleContinue : _handleLogin),
+                            onPressed: _isLoading ? null : _handleLogin,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: _ctaColor,
                               foregroundColor: AppTheme.primaryBlack,
@@ -576,7 +572,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                     ),
                                   )
                                 : Text(
-                                    isWelcome ? 'Continuer' : 'Se connecter',
+                                    'Se connecter',
                                     style: GoogleFonts.poppins(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w700,
@@ -584,76 +580,61 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                   ),
                           ),
                         ),
-                        if (isWelcome) ...[
-                          const SizedBox(height: 28),
-                          Row(
-                            children: [
-                              Expanded(child: Divider(color: borderColor)),
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 16),
-                                child: Text(
-                                  'ou',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 14,
-                                    color: secondaryColor,
-                                  ),
+                        const SizedBox(height: 28),
+                        Row(
+                          children: [
+                            Expanded(child: Divider(color: borderColor)),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              child: Text(
+                                'ou',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
+                                  color: secondaryColor,
                                 ),
                               ),
-                              Expanded(child: Divider(color: borderColor)),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          SocialAuthButton(
-                            onPressed: _isLoading ? null : _handleLoginWithGoogle,
-                            label: 'Continuer avec Google',
-                            leading: GoogleBrandIcon(
-                              size: ResponsiveHelper.isVerySmallScreen(context)
-                                  ? 18
-                                  : 20,
                             ),
+                            Expanded(child: Divider(color: borderColor)),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        SocialAuthButton(
+                          onPressed: _isLoading ? null : _handleLoginWithGoogle,
+                          label: 'Continuer avec Google',
+                          leading: GoogleBrandIcon(
+                            size: ResponsiveHelper.isVerySmallScreen(context)
+                                ? 18
+                                : 20,
                           ),
-                          const SizedBox(height: 12),
-                          AuthOptionButton(
-                            onPressed: _isLoading
-                                ? null
-                                : () => context.push('/email-login?client=true'),
-                            icon: Icons.email_outlined,
-                            label: 'Email et mot de passe',
-                            iconColor: _ctaColor,
+                        ),
+                        const SizedBox(height: 12),
+                        AuthOptionButton(
+                          onPressed: _isLoading
+                              ? null
+                              : () => context.push('/email-login?client=true'),
+                          icon: Icons.email_outlined,
+                          label: 'Email et mot de passe',
+                          iconColor: _ctaColor,
+                        ),
+                        const SizedBox(height: 12),
+                        SocialAuthButton(
+                          onPressed: _isLoading ? null : _handleLoginWithApple,
+                          label: 'Continuer avec Apple',
+                          leading: Icon(
+                            Icons.apple,
+                            size: ResponsiveHelper.isVerySmallScreen(context)
+                                ? 20
+                                : 22,
+                            color: isDark ? Colors.white : Colors.black,
                           ),
-                          const SizedBox(height: 12),
-                          SocialAuthButton(
-                            onPressed: _isLoading ? null : _handleLoginWithApple,
-                            label: 'Continuer avec Apple',
-                            leading: Icon(
-                              Icons.apple,
-                              size: ResponsiveHelper.isVerySmallScreen(context)
-                                  ? 20
-                                  : 22,
-                              color: isDark ? Colors.white : Colors.black,
-                            ),
-                          ),
-                        ],
+                        ),
                         SizedBox(height: horizontalPadding * 2),
                         Center(
                           child: GestureDetector(
                             onTap: _isLoading
                                 ? null
-                                : () {
-                                    if (isWelcome) {
-                                      _handleContinue();
-                                    } else {
-                                      final phone = _phoneDigits();
-                                      if (phone.length == 8) {
-                                        context.push(
-                                          '/client-register?phone=${Uri.encodeComponent(phone)}',
-                                        );
-                                      } else {
-                                        context.push('/client-register');
-                                      }
-                                    }
-                                  },
+                                : _goToRegisterWithCurrentPhone,
                             child: Padding(
                               padding:
                                   const EdgeInsets.symmetric(vertical: 8),
@@ -669,15 +650,9 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                     color: secondaryColor,
                                   ),
                                   children: [
+                                    const TextSpan(text: 'Pas de compte ? '),
                                     TextSpan(
-                                      text: isWelcome
-                                          ? 'Vous avez déjà un compte ? '
-                                          : 'Pas de compte ? ',
-                                    ),
-                                    TextSpan(
-                                      text: isWelcome
-                                          ? 'Se connecter'
-                                          : 'S\'inscrire',
+                                      text: 'S\'inscrire',
                                       style: GoogleFonts.poppins(
                                         fontWeight: FontWeight.w700,
                                         color: _ctaColor,
@@ -689,24 +664,6 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                             ),
                           ),
                         ),
-                        if (!isWelcome)
-                          Center(
-                            child: TextButton(
-                              onPressed: _isLoading
-                                  ? null
-                                  : () => setState(
-                                        () =>
-                                            _mode = _ClientLoginMode.welcome,
-                                      ),
-                              child: Text(
-                                'Retour',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 13,
-                                  color: secondaryColor,
-                                ),
-                              ),
-                            ),
-                          ),
                       ],
                     ),
                   ),

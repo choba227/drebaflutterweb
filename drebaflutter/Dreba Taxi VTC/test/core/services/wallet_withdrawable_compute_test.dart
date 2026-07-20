@@ -34,6 +34,30 @@ void main() {
       expect(computed, 5300);
     });
 
+    test('déduit aussi les retraits pending (hold anti double demande)', () {
+      final computed = WalletService.computeWithdrawableFromTransactions([
+        {'type': 'ride_credit', 'amount': 5000, 'paymentMethod': 'wallet'},
+        {'type': 'withdrawal', 'amount': 2000, 'status': 'pending'},
+        {'type': 'withdrawal', 'amount': 1000, 'status': 'cancelled'},
+      ]);
+
+      expect(computed, 3000);
+    });
+
+    test('ignore les ride_credit inversés', () {
+      final computed = WalletService.computeWithdrawableFromTransactions([
+        {
+          'type': 'ride_credit',
+          'amount': 4000,
+          'paymentMethod': 'wallet',
+          'reversed': true,
+        },
+        {'type': 'ride_credit', 'amount': 1500, 'paymentMethod': 'nita'},
+      ]);
+
+      expect(computed, 1500);
+    });
+
     test('compte aussi les courses NITA/AMANA confirmées', () {
       final computed = WalletService.computeWithdrawableFromTransactions([
         {'type': 'ride_credit', 'amount': 2500, 'paymentMethod': 'nita'},

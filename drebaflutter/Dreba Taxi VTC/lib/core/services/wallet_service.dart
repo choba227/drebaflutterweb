@@ -878,6 +878,8 @@ class WalletService {
   }
 
   /// Reconstitue les gains retirables à partir des transactions chauffeur.
+  /// Les retraits `pending` / `approved` / `completed` réduisent le disponible
+  /// (garde-fou anti double demande). `cancelled` / `rejected` n'y figurent pas.
   static double computeWithdrawableFromTransactions(
     Iterable<Map<String, dynamic>> transactions,
   ) {
@@ -886,17 +888,31 @@ class WalletService {
       final type = data['type']?.toString() ?? '';
       final amount = (data['amount'] as num?)?.toDouble() ?? 0;
       if (type == 'ride_credit') {
+        if (data['reversed'] == true) continue;
         final pm = (data['paymentMethod'] ?? '').toString().toLowerCase();
         final eligible =
             data['withdrawalEligible'] == true ||
             _isWithdrawablePaymentMethod(pm);
         if (eligible) computed += amount;
       } else if (type == 'withdrawal') {
-        computed -= amount;
+        final status = (data['status'] ?? 'completed').toString().toLowerCase();
+        if (status == 'cancelled' ||
+            status == 'rejected' ||
+            status == 'failed') {
+          continue;
+        }
+        computed -= amount.abs();
       } else if (type == 'commission') {
         computed -= (data['withdrawableUsed'] as num?)?.toDouble() ?? 0;
       } else if (type == 'withdrawal_refund' || type == 'withdrawal_cancel') {
-        computed += amount;
+        computed += amount.abs();
+      } else if (type == 'ride_debit') {
+        // Contestation : inverse un crédit gains si applicable.
+        final pm = (data['paymentMethod'] ?? '').toString().toLowerCase();
+        if (_isWithdrawablePaymentMethod(pm) ||
+            data['withdrawalEligible'] == true) {
+          computed += amount; // amount déjà négatif
+        }
       }
     }
     return computed < 0 ? 0 : computed;
@@ -934,10 +950,25 @@ class WalletService {
               .get(),
         ),
       );
-
-      final allTxData = txSnaps.expand(
-        (snap) => snap.docs.map((d) => d.data()),
+      // Inclure les retraits encore pending (hold) pour ne pas ré-enfler le solde.
+      final pendingWithdrawalSnaps = await Future.wait(
+        targetIds.map(
+          (id) => FirebaseFirestore.instance
+              .collection(_transactionsCollection)
+              .where('driverId', isEqualTo: id)
+              .where('type', isEqualTo: 'withdrawal')
+              .where('status', isEqualTo: 'pending')
+              .limit(100)
+              .get(),
+        ),
       );
+
+      final allTxData = [
+        ...txSnaps.expand((snap) => snap.docs.map((d) => d.data())),
+        ...pendingWithdrawalSnaps.expand(
+          (snap) => snap.docs.map((d) => d.data()),
+        ),
+      ];
       final computed = computeWithdrawableFromTransactions(allTxData);
 
       if (computed > stored + 0.5) {
@@ -956,9 +987,87 @@ class WalletService {
     }
   }
 
+  /// Une fois : retire du solde opérationnel les gains course digitaux
+  /// historiquement double-crédités (balance + withdrawable).
+  static Future<void> repairInflatedOperationalFromRideCredits(
+    String driverId, {
+    Set<String>? lookupIds,
+  }) async {
+    if (driverId.trim().isEmpty) return;
+    try {
+      final ref = FirebaseFirestore.instance
+          .collection(_driverCreditsCollection)
+          .doc(driverId);
+      final doc = await ref.get();
+      if (!doc.exists) return;
+      final data = doc.data() ?? {};
+      if (data['operationalRideCreditsStripped'] == true) return;
+
+      final targetIds = (lookupIds == null || lookupIds.isEmpty)
+          ? <String>{driverId}
+          : lookupIds;
+      final txSnaps = await Future.wait(
+        targetIds.map(
+          (id) => FirebaseFirestore.instance
+              .collection(_transactionsCollection)
+              .where('driverId', isEqualTo: id)
+              .where('type', isEqualTo: 'ride_credit')
+              .where('status', isEqualTo: 'completed')
+              .limit(500)
+              .get(),
+        ),
+      );
+
+      double inflatedOps = 0;
+      for (final d in txSnaps.expand((s) => s.docs)) {
+        final tx = d.data();
+        if (tx['reversed'] == true) continue;
+        final pm = (tx['paymentMethod'] ?? '').toString();
+        final eligible = tx['withdrawalEligible'] == true ||
+            _isWithdrawablePaymentMethod(pm);
+        if (!eligible) continue;
+        final bb = (tx['balanceBefore'] as num?)?.toDouble();
+        final ba = (tx['balanceAfter'] as num?)?.toDouble();
+        if (bb != null && ba != null && ba > bb + 0.01) {
+          inflatedOps += ba - bb;
+        } else if (bb == null && ba == null) {
+          // Ancien flux payment_confirmation sans snapshots : créditait aussi balance.
+          inflatedOps += (tx['amount'] as num?)?.toDouble() ?? 0;
+        }
+      }
+      if (inflatedOps <= 0.5) {
+        await ref.set({
+          'operationalRideCreditsStripped': true,
+          'operationalRideCreditsStrippedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        return;
+      }
+
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final cur = snap.data() ?? {};
+        if (cur['operationalRideCreditsStripped'] == true) return;
+        final balance = (cur['balance'] as num?)?.toDouble() ?? 0.0;
+        tx.set(ref, {
+          'balance': balance - inflatedOps,
+          'operationalRideCreditsStripped': true,
+          'operationalRideCreditsStrippedAt': FieldValue.serverTimestamp(),
+          'operationalRideCreditsStrippedAmount': inflatedOps,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      });
+      debugPrint(
+        'WalletService: ops retiré des gains digitaux -$inflatedOps ($driverId)',
+      );
+    } catch (e) {
+      debugPrint('WalletService repairInflatedOperational: $e');
+    }
+  }
+
   /// Snapshot solde opérationnel + gains retirables (séparés).
   static Future<DriverWalletFunds> getDriverWalletFunds(String driverId) async {
     try {
+      await repairInflatedOperationalFromRideCredits(driverId);
       await repairWithdrawableEarningsIfUndershot(driverId);
       final doc = await FirebaseFirestore.instance
           .collection(_driverCreditsCollection)
@@ -990,6 +1099,7 @@ class WalletService {
 
     final ids = driverWalletLookupIds(driverId: driverId, phoneE164: phoneE164);
     await prepareDriverWalletSession(driverId: driverId, phoneE164: phoneE164);
+    await repairInflatedOperationalFromRideCredits(canonical, lookupIds: ids);
     await repairWithdrawableEarningsIfUndershot(canonical, lookupIds: ids);
 
     double balance = 0;
@@ -1052,6 +1162,10 @@ class WalletService {
         phoneE164: phoneE164,
         forceConsolidation: true,
       );
+      await repairInflatedOperationalFromRideCredits(
+        canonical,
+        lookupIds: lookupIds,
+      );
       await repairWithdrawableEarningsIfUndershot(
         canonical,
         force: true,
@@ -1067,30 +1181,42 @@ class WalletService {
         final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
         final withdrawableEarnings =
             (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
-        if (amount > withdrawableEarnings) {
+        if (amount > withdrawableEarnings + 0.001) {
           throw StateError('INSUFFICIENT_CREDIT');
         }
 
+        final newWithdrawable = withdrawableEarnings - amount;
         final withdrawalRef = FirebaseFirestore.instance
             .collection('driverWithdrawals')
             .doc();
+        final transactionRef = FirebaseFirestore.instance
+            .collection('transactions')
+            .doc();
+
+        // Hold immédiat sur les gains : la carte « Argent retirables » baisse tout de suite.
+        // L’approbation admin finalise sans re-débiter ; rejet/annulation restaure.
+        tx.set(ref, {
+          'driverId': canonical,
+          'withdrawableEarnings': newWithdrawable,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
         tx.set(withdrawalRef, {
           'driverId': canonical,
           'amount': amount,
           'eligibleEarningsRequested': amount,
-          'eligibleEarningsDeducted': 0.0,
+          'eligibleEarningsDeducted': amount,
           'rechargeCreditDeducted': 0.0,
           'type': 'earnings_credit_only',
           'withdrawalScope': 'wallet_earnings_only',
           'description': description ?? 'Retrait gains éligibles',
           'withdrawalMethod': withdrawalMethod,
           'status': 'pending',
+          'walletHoldApplied': true,
+          'transactionId': transactionRef.id,
           'timestamp': FieldValue.serverTimestamp(),
         });
 
-        final transactionRef = FirebaseFirestore.instance
-            .collection('transactions')
-            .doc();
         tx.set(transactionRef, {
           'driverId': canonical,
           'type': 'withdrawal',
@@ -1102,10 +1228,11 @@ class WalletService {
               'Demande de retrait en attente d\'approbation admin',
           'withdrawalMethod': withdrawalMethod,
           'withdrawalScope': 'wallet_earnings_only',
+          'withdrawalId': withdrawalRef.id,
           'balanceBefore': balance,
           'balanceAfter': balance,
           'withdrawableBefore': withdrawableEarnings,
-          'withdrawableAfter': withdrawableEarnings,
+          'withdrawableAfter': newWithdrawable,
           'createdAt': FieldValue.serverTimestamp(),
           'timestamp': FieldValue.serverTimestamp(),
         });
@@ -1314,8 +1441,12 @@ class WalletService {
     }
   }
 
-  /// Créditer chauffeur (gains course - montant NET après commission)
-  /// Pour digital : déduit d'abord commissionDue (cash) des prochains encaissements
+  /// Créditer chauffeur (gains course - montant NET après commission).
+  ///
+  /// Comptabilité :
+  /// - Paiements digitaux (wallet / NITA / AMANA) → **gains retirables uniquement**
+  /// - Le solde opérationnel n'est pas touché (commissions, recharges, pénalités ops)
+  /// - `commissionDue` (cash) est d'abord compensée sur le montant crédité
   static Future<void> creditDriverWallet({
     required String driverId,
     required double amount,
@@ -1324,6 +1455,24 @@ class WalletService {
   }) async {
     if (amount <= 0) return;
     try {
+      // Idempotence : un seul ride_credit non inversé par booking.
+      final existing = await FirebaseFirestore.instance
+          .collection(_transactionsCollection)
+          .where('driverId', isEqualTo: driverId)
+          .where('bookingId', isEqualTo: bookingId)
+          .where('type', isEqualTo: 'ride_credit')
+          .where('status', isEqualTo: 'completed')
+          .limit(5)
+          .get();
+      for (final d in existing.docs) {
+        if (d.data()['reversed'] != true) {
+          debugPrint(
+            'WalletService creditDriverWallet: déjà crédité ($bookingId)',
+          );
+          return;
+        }
+      }
+
       final ref = FirebaseFirestore.instance
           .collection(_driverCreditsCollection)
           .doc(driverId);
@@ -1343,11 +1492,12 @@ class WalletService {
             : 0.0;
         final creditAmount = amount - deduction;
         final newCommissionDue = commissionDue - deduction;
-        final newBalance = balance + creditAmount;
-        // Seuls les paiements via portefeuille client alimentent les gains retirables.
         final isWithdrawablePayment = _isWithdrawablePaymentMethod(
           paymentMethod,
         );
+
+        // Gains digitaux → withdrawable seulement. Ops inchangé.
+        final newBalance = isWithdrawablePayment ? balance : (balance + creditAmount);
         final newWithdrawableEarnings = isWithdrawablePayment
             ? (withdrawableEarnings + creditAmount)
             : withdrawableEarnings;
@@ -1360,7 +1510,6 @@ class WalletService {
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
 
-        // Tracer le crédit chauffeur pour pouvoir l'inverser (ex. contestation).
         final txRef = FirebaseFirestore.instance
             .collection(_transactionsCollection)
             .doc();
@@ -1398,7 +1547,6 @@ class WalletService {
     try {
       final firestore = FirebaseFirestore.instance;
 
-      // Retrouver un crédit lié à ce booking
       final creditSnap = await firestore
           .collection(_transactionsCollection)
           .where('driverId', isEqualTo: driverId)
@@ -1410,11 +1558,10 @@ class WalletService {
 
       if (creditSnap.docs.isEmpty) return false;
 
-      // Prendre le premier non-inversé
       DocumentSnapshot? creditDoc;
       Map<String, dynamic>? creditData;
       for (final d in creditSnap.docs) {
-        final data = d.data() as Map<String, dynamic>? ?? {};
+        final data = d.data();
         final reversed = data['reversed'] == true;
         if (!reversed) {
           creditDoc = d;
@@ -1429,7 +1576,6 @@ class WalletService {
           (creditData['commissionDeducted'] as num?)?.toDouble() ?? 0.0;
 
       if (creditedAmount <= 0 && commissionDeducted <= 0) {
-        // Rien à inverser, mais éviter de réessayer en boucle
         await creditDoc.reference.set({
           'reversed': true,
           'reversedAt': FieldValue.serverTimestamp(),
@@ -1437,6 +1583,26 @@ class WalletService {
           'disputeId': disputeId,
         }, SetOptions(merge: true));
         return true;
+      }
+
+      final bb = (creditData['balanceBefore'] as num?)?.toDouble();
+      final ba = (creditData['balanceAfter'] as num?)?.toDouble();
+      final wb = (creditData['withdrawableEarningsBefore'] as num?)?.toDouble();
+      final wa = (creditData['withdrawableEarningsAfter'] as num?)?.toDouble();
+      final pm = creditData['paymentMethod']?.toString();
+      final wasWithdrawable = creditData['withdrawalEligible'] == true ||
+          _isWithdrawablePaymentMethod(pm);
+
+      double reverseBalance = 0;
+      double reverseWithdrawable = 0;
+      if (bb != null && ba != null) reverseBalance = ba - bb;
+      if (wb != null && wa != null) reverseWithdrawable = wa - wb;
+      if (reverseBalance == 0 && reverseWithdrawable == 0) {
+        if (wasWithdrawable) {
+          reverseWithdrawable = creditedAmount;
+        } else {
+          reverseBalance = creditedAmount;
+        }
       }
 
       final creditsRef = firestore
@@ -1449,10 +1615,16 @@ class WalletService {
         final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
         final commissionDue =
             (data['commissionDue'] as num?)?.toDouble() ?? 0.0;
+        final withdrawable =
+            (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
+
+        final nextWithdrawable = withdrawable - reverseWithdrawable;
 
         tx.set(creditsRef, {
           'driverId': driverId,
-          'balance': balance - creditedAmount,
+          'balance': balance - reverseBalance,
+          'withdrawableEarnings':
+              nextWithdrawable < 0 ? 0.0 : nextWithdrawable,
           'commissionDue': commissionDue + commissionDeducted,
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
@@ -1472,10 +1644,12 @@ class WalletService {
           'amount': -creditedAmount,
           'commissionRestored': commissionDeducted,
           'bookingId': bookingId,
-          if (creditData!['paymentMethod'] != null)
-            'paymentMethod': creditData['paymentMethod'],
+          if (pm != null) 'paymentMethod': pm,
+          'withdrawalEligible': wasWithdrawable,
           'linkedTransactionId': creditDoc.id,
           'disputeId': disputeId,
+          'balanceReversed': reverseBalance,
+          'withdrawableReversed': reverseWithdrawable,
           'timestamp': FieldValue.serverTimestamp(),
           'createdAt': FieldValue.serverTimestamp(),
           'source': 'wallet_service',

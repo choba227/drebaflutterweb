@@ -1382,17 +1382,7 @@ class FirestoreService {
           }
         }
         merged.removeWhere(_isInboxNotificationExpired);
-        merged.sort((a, b) {
-          final aUrgency = _notificationUrgencyRank(a['urgency'] as String?);
-          final bUrgency = _notificationUrgencyRank(b['urgency'] as String?);
-          if (aUrgency != bUrgency) return bUrgency.compareTo(aUrgency);
-          final aDt = a['createdAt'] as DateTime?;
-          final bDt = b['createdAt'] as DateTime?;
-          if (aDt == null && bDt == null) return 0;
-          if (aDt == null) return 1;
-          if (bDt == null) return -1;
-          return bDt.compareTo(aDt);
-        });
+        merged.sort(_compareNotificationsNewestFirst);
         if (!controller.isClosed) controller.add(merged);
       }
 
@@ -1625,6 +1615,19 @@ class FirestoreService {
       default:
         return 0;
     }
+  }
+
+  /// Inbox : plus récent en premier (comme Uber / Bolt).
+  static int _compareNotificationsNewestFirst(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b,
+  ) {
+    final aDt = a['createdAt'] as DateTime?;
+    final bDt = b['createdAt'] as DateTime?;
+    if (aDt == null && bDt == null) return 0;
+    if (aDt == null) return 1;
+    if (bDt == null) return -1;
+    return bDt.compareTo(aDt);
   }
 
   static String _notificationUrgencyForType(String type) {
@@ -1895,17 +1898,7 @@ class FirestoreService {
           }
         }
         merged.removeWhere(_isInboxNotificationExpired);
-        merged.sort((a, b) {
-          final aUrgency = _notificationUrgencyRank(a['urgency'] as String?);
-          final bUrgency = _notificationUrgencyRank(b['urgency'] as String?);
-          if (aUrgency != bUrgency) return bUrgency.compareTo(aUrgency);
-          final aDt = a['createdAt'] as DateTime?;
-          final bDt = b['createdAt'] as DateTime?;
-          if (aDt == null && bDt == null) return 0;
-          if (aDt == null) return 1;
-          if (bDt == null) return -1;
-          return bDt.compareTo(aDt);
-        });
+        merged.sort(_compareNotificationsNewestFirst);
         if (!controller.isClosed) controller.add(merged);
       }
 

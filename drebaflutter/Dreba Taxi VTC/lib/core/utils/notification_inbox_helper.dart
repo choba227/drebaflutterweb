@@ -73,24 +73,14 @@ class NotificationInboxHelper {
     return !resolved.isAfter(clock);
   }
 
-  /// Filtre + tri (urgence puis date) pour l’affichage inbox.
+  /// Filtre + tri chronologique (plus récent → plus ancien) pour l’affichage inbox.
   static List<Map<String, dynamic>> visibleInboxItems(
     List<Map<String, dynamic>> items, {
     DateTime? now,
   }) {
     final clock = now ?? DateTime.now();
     final filtered = items.where((n) => !isExpired(n, now: clock)).toList();
-    filtered.sort((a, b) {
-      final aU = urgencyRank(a['urgency'] as String?);
-      final bU = urgencyRank(b['urgency'] as String?);
-      if (aU != bU) return bU.compareTo(aU);
-      final aDt = a['createdAt'] as DateTime?;
-      final bDt = b['createdAt'] as DateTime?;
-      if (aDt == null && bDt == null) return 0;
-      if (aDt == null) return 1;
-      if (bDt == null) return -1;
-      return bDt.compareTo(aDt);
-    });
+    filtered.sort(_compareCreatedAtDesc);
     // Une seule entrée « nouvelle demande » par course (relances matching).
     final seenBookingOffers = <String>{};
     final deduped = <Map<String, dynamic>>[];
@@ -103,6 +93,16 @@ class NotificationInboxHelper {
       deduped.add(n);
     }
     return deduped;
+  }
+
+  /// Plus récent en premier ; les dates manquantes passent en bas.
+  static int _compareCreatedAtDesc(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final aDt = a['createdAt'] as DateTime?;
+    final bDt = b['createdAt'] as DateTime?;
+    if (aDt == null && bDt == null) return 0;
+    if (aDt == null) return 1;
+    if (bDt == null) return -1;
+    return bDt.compareTo(aDt);
   }
 
   static int urgencyRank(String? urgency) {

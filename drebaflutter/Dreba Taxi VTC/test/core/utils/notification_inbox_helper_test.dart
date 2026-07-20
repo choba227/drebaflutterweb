@@ -83,5 +83,38 @@ void main() {
       expect(visible.length, 1);
       expect(visible.first['id'], 'a2');
     });
+
+    test('sorts newest to oldest ignoring urgency', () {
+      final now = DateTime(2026, 7, 19, 12);
+      final items = [
+        {
+          'id': 'old-critical',
+          'type': 'promo',
+          'createdAt': now.subtract(const Duration(hours: 5)),
+          'urgency': 'critical',
+        },
+        {
+          'id': 'newest-normal',
+          'type': 'promo',
+          'createdAt': now.subtract(const Duration(minutes: 10)),
+          'urgency': 'normal',
+        },
+        {
+          'id': 'mid-high',
+          'type': 'wallet_update',
+          'createdAt': now.subtract(const Duration(hours: 1)),
+          'urgency': 'high',
+        },
+      ];
+      final visible = NotificationInboxHelper.visibleInboxItems(
+        items,
+        now: now,
+      );
+      expect(visible.map((n) => n['id']).toList(), [
+        'newest-normal',
+        'mid-high',
+        'old-critical',
+      ]);
+    });
   });
 }

@@ -29,43 +29,68 @@ class AccountIdentityService {
     return '+227$n';
   }
 
+  /// Variantes courantes du champ `phone` en base (8 chiffres / E.164).
+  List<String> phoneLookupValues(String phone) {
+    final normalized = normalizePhone(phone);
+    if (normalized.length != 8) {
+      final digits = phone.replaceAll(RegExp(r'\D'), '');
+      return digits.isEmpty ? const <String>[] : <String>[digits];
+    }
+    return <String>[
+      normalized,
+      '+227$normalized',
+      '227$normalized',
+    ];
+  }
+
+  Future<DocumentSnapshot<Map<String, dynamic>>?> _findByPhoneField({
+    required String collection,
+    required String normalizedPhone,
+  }) async {
+    for (final value in phoneLookupValues(normalizedPhone)) {
+      final byPhone = await _firestore
+          .collection(collection)
+          .where('phone', isEqualTo: value)
+          .limit(1)
+          .get();
+      if (byPhone.docs.isNotEmpty) return byPhone.docs.first;
+    }
+    return null;
+  }
+
   /// Recherche client : doc id, champ phone, ou firebaseUid.
+  /// Propage les erreurs Firestore/réseau (ne pas les masquer en `null`).
   Future<DocumentSnapshot<Map<String, dynamic>>?> findClientDoc({
     String? clientId,
     String? phone,
     String? firebaseUid,
   }) async {
-    try {
-      if (clientId != null && clientId.trim().isNotEmpty) {
-        final doc =
-            await _firestore.collection(clientsCollection).doc(clientId.trim()).get();
-        if (doc.exists) return doc;
-      }
+    if (clientId != null && clientId.trim().isNotEmpty) {
+      final doc =
+          await _firestore.collection(clientsCollection).doc(clientId.trim()).get();
+      if (doc.exists) return doc;
+    }
 
-      final normalized = phone != null ? normalizePhone(phone) : null;
-      if (normalized != null && normalized.length == 8) {
-        final byId =
-            await _firestore.collection(clientsCollection).doc(normalized).get();
-        if (byId.exists) return byId;
+    final normalized = phone != null ? normalizePhone(phone) : null;
+    if (normalized != null && normalized.length == 8) {
+      final byId =
+          await _firestore.collection(clientsCollection).doc(normalized).get();
+      if (byId.exists) return byId;
 
-        final byPhone = await _firestore
-            .collection(clientsCollection)
-            .where('phone', isEqualTo: normalized)
-            .limit(1)
-            .get();
-        if (byPhone.docs.isNotEmpty) return byPhone.docs.first;
-      }
+      final byPhone = await _findByPhoneField(
+        collection: clientsCollection,
+        normalizedPhone: normalized,
+      );
+      if (byPhone != null) return byPhone;
+    }
 
-      if (firebaseUid != null && firebaseUid.trim().isNotEmpty) {
-        final byUid = await _firestore
-            .collection(clientsCollection)
-            .where('firebaseUid', isEqualTo: firebaseUid.trim())
-            .limit(1)
-            .get();
-        if (byUid.docs.isNotEmpty) return byUid.docs.first;
-      }
-    } catch (e) {
-      debugPrint('AccountIdentityService findClientDoc: $e');
+    if (firebaseUid != null && firebaseUid.trim().isNotEmpty) {
+      final byUid = await _firestore
+          .collection(clientsCollection)
+          .where('firebaseUid', isEqualTo: firebaseUid.trim())
+          .limit(1)
+          .get();
+      if (byUid.docs.isNotEmpty) return byUid.docs.first;
     }
     return null;
   }
@@ -85,42 +110,43 @@ class AccountIdentityService {
   }
 
   /// Recherche chauffeur : doc id, champ phone, ou firebaseUid.
+  /// Propage les erreurs Firestore/réseau (ne pas les masquer en `null`).
   Future<DocumentSnapshot<Map<String, dynamic>>?> findDriverDoc({
     String? driverId,
     String? phone,
     String? firebaseUid,
   }) async {
-    try {
-      if (driverId != null && driverId.trim().isNotEmpty) {
-        final doc =
-            await _firestore.collection(driversCollection).doc(driverId.trim()).get();
-        if (doc.exists) return doc;
-      }
+    if (driverId != null && driverId.trim().isNotEmpty) {
+      final doc =
+          await _firestore.collection(driversCollection).doc(driverId.trim()).get();
+      if (doc.exists) return doc;
+    }
 
-      final normalized = phone != null ? normalizePhone(phone) : null;
-      if (normalized != null && normalized.length == 8) {
-        final byPhone = await _firestore
-            .collection(driversCollection)
-            .where('phone', isEqualTo: normalized)
-            .limit(1)
-            .get();
-        if (byPhone.docs.isNotEmpty) return byPhone.docs.first;
-      }
+    final normalized = phone != null ? normalizePhone(phone) : null;
+    if (normalized != null && normalized.length == 8) {
+      // Les comptes chauffeur sont stockés en drivers/{phone8}.
+      final byId =
+          await _firestore.collection(driversCollection).doc(normalized).get();
+      if (byId.exists) return byId;
 
-      if (firebaseUid != null && firebaseUid.trim().isNotEmpty) {
-        final byUidDoc =
-            await _firestore.collection(driversCollection).doc(firebaseUid.trim()).get();
-        if (byUidDoc.exists) return byUidDoc;
+      final byPhone = await _findByPhoneField(
+        collection: driversCollection,
+        normalizedPhone: normalized,
+      );
+      if (byPhone != null) return byPhone;
+    }
 
-        final byUid = await _firestore
-            .collection(driversCollection)
-            .where('firebaseUid', isEqualTo: firebaseUid.trim())
-            .limit(1)
-            .get();
-        if (byUid.docs.isNotEmpty) return byUid.docs.first;
-      }
-    } catch (e) {
-      debugPrint('AccountIdentityService findDriverDoc: $e');
+    if (firebaseUid != null && firebaseUid.trim().isNotEmpty) {
+      final byUidDoc =
+          await _firestore.collection(driversCollection).doc(firebaseUid.trim()).get();
+      if (byUidDoc.exists) return byUidDoc;
+
+      final byUid = await _firestore
+          .collection(driversCollection)
+          .where('firebaseUid', isEqualTo: firebaseUid.trim())
+          .limit(1)
+          .get();
+      if (byUid.docs.isNotEmpty) return byUid.docs.first;
     }
     return null;
   }
@@ -139,14 +165,37 @@ class AccountIdentityService {
     return Driver.fromFirestore(doc);
   }
 
+  /// Vérifie l'existence d'un client. Propage les erreurs réseau/Firestore
+  /// (ne jamais les traiter comme « compte inexistant »).
   Future<bool> clientPhoneExists(String phone) async {
-    final doc = await findClientDoc(phone: phone);
-    return doc != null;
+    final normalized = normalizePhone(phone);
+    if (normalized.length != 8) return false;
+
+    final byId =
+        await _firestore.collection(clientsCollection).doc(normalized).get();
+    if (byId.exists) return true;
+
+    final byPhone = await _findByPhoneField(
+      collection: clientsCollection,
+      normalizedPhone: normalized,
+    );
+    return byPhone != null;
   }
 
+  /// Vérifie l'existence d'un chauffeur. Propage les erreurs réseau/Firestore.
   Future<bool> driverPhoneExists(String phone) async {
-    final doc = await findDriverDoc(phone: phone);
-    return doc != null;
+    final normalized = normalizePhone(phone);
+    if (normalized.length != 8) return false;
+
+    final byId =
+        await _firestore.collection(driversCollection).doc(normalized).get();
+    if (byId.exists) return true;
+
+    final byPhone = await _findByPhoneField(
+      collection: driversCollection,
+      normalizedPhone: normalized,
+    );
+    return byPhone != null;
   }
 
   /// Un numéro ne peut pas être client ET chauffeur.

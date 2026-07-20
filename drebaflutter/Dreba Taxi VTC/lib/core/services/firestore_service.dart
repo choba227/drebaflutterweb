@@ -1024,18 +1024,24 @@ class FirestoreService {
     double? speedKmh,
   }) async {
     await _ensureAuth();
+    // Heading invalide (souvent -1) : ne pas polluer le lissage client.
+    final safeHeading =
+        (heading != null && heading.isFinite && heading >= 0) ? heading : null;
+    final safeSpeed =
+        (speedKmh != null && speedKmh.isFinite && speedKmh >= 0) ? speedKmh : null;
     final trailPoint = <String, dynamic>{
       'lat': lat,
       'lng': lng,
       'recordedAtMs': DateTime.now().millisecondsSinceEpoch,
-      if (heading != null) 'heading': heading,
-      if (speedKmh != null) 'speedKmh': speedKmh,
+      if (safeHeading != null) 'heading': safeHeading,
+      if (safeSpeed != null) 'speedKmh': safeSpeed,
     };
     await updateBooking(bookingId, {
       'driverLocation': {
         'lat': lat,
         'lng': lng,
-        if (heading != null) 'heading': heading,
+        if (safeHeading != null) 'heading': safeHeading,
+        if (safeSpeed != null) 'speedKmh': safeSpeed,
       },
       'driverLocationUpdatedAt': FieldValue.serverTimestamp(),
       'rideLocationTrail': FieldValue.arrayUnion([trailPoint]),

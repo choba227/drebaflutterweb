@@ -2649,64 +2649,76 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 onCameraMove: _onCameraMove,
                 onCameraIdle: _onCameraIdle,
               ),
-              if (widget.embeddedInDashboard)
-                const Positioned(
+              // Zone top-map : favoris au-dessus, chip GPS discrète en dessous (sans collision).
+              if (widget.embeddedInDashboard ||
+                  (_pickupFromMyPosition &&
+                      _lastPickupAccuracy != null &&
+                      _lastPickupAccuracy! > _goodAccuracyMeters))
+                Positioned(
                   top: 8,
                   left: 0,
                   right: 0,
-                  child: FrequentPlaceSuggestionBanner(),
-                ),
-              // Feedback précision GPS (halo ambre → bleu) — n'altère pas le flux.
-              if (_pickupFromMyPosition &&
-                  _lastPickupAccuracy != null &&
-                  _lastPickupAccuracy! > _goodAccuracyMeters)
-                Positioned(
-                  top: widget.embeddedInDashboard ? 52 : 12,
-                  left: 12,
-                  child: IgnorePointer(
-                    child: AnimatedOpacity(
-                      opacity: 1,
-                      duration: const Duration(milliseconds: 220),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cardBg.withValues(alpha: 0.94),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: const Color(0xFFFFA000).withValues(alpha: 0.45),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.embeddedInDashboard)
+                        const FrequentPlaceSuggestionBanner(),
+                      if (_pickupFromMyPosition &&
+                          _lastPickupAccuracy != null &&
+                          _lastPickupAccuracy! > _goodAccuracyMeters)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            left: 12,
+                            top: widget.embeddedInDashboard ? 6 : 0,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.06),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.gps_fixed,
-                              size: 14,
-                              color: Color(0xFFFFA000),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Précision ±${_lastPickupAccuracy!.round()} m',
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: theme.colorScheme.onSurface,
+                          child: IgnorePointer(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cardBg.withValues(alpha: 0.94),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: isDark
+                                      ? AppTheme.darkBorder
+                                      : AppTheme.grey200,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.06),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.gps_fixed,
+                                    size: 14,
+                                    color: isDark
+                                        ? AppTheme.darkTextSecondary
+                                        : AppTheme.grey600,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Précision ±${_lastPickupAccuracy!.round()} m',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: theme.colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
                 ),
               Align(
@@ -4098,14 +4110,37 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             ),
           ),
           if (warningText != null && warningText.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              warningText,
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                color: AppTheme.errorRed,
-                fontWeight: FontWeight.w600,
-                height: 1.25,
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.errorRed.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: AppTheme.errorRed.withValues(alpha: 0.28),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: AppTheme.errorRed,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      warningText,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: AppTheme.errorRed,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

@@ -177,6 +177,8 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   bool _isWithdrawing = false;
   /// Bannière formation Accueil (dismissible, non bloquante).
   bool _trainingBannerDismissed = true;
+  /// Au moins un module de formation déjà commencé / terminé.
+  bool _trainingHasProgress = false;
 
   @override
   void initState() {
@@ -1549,10 +1551,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
           prefs.getBool('training_banner_dismissed_$driverId') == true;
       final trainingDone =
           (_driverData?.trainingVersion ?? 0) >= kDriverTrainingVersion;
+      final progressKey = 'driver_training_v${kDriverTrainingVersion}_$driverId';
+      final completed = prefs.getStringList(progressKey) ?? const <String>[];
       if (!mounted) return;
-      setState(() => _trainingBannerDismissed = dismissed || trainingDone);
+      setState(() {
+        _trainingBannerDismissed = dismissed || trainingDone;
+        _trainingHasProgress = completed.isNotEmpty;
+      });
     } catch (_) {
-      if (mounted) setState(() => _trainingBannerDismissed = false);
+      if (mounted) {
+        setState(() {
+          _trainingBannerDismissed = false;
+          _trainingHasProgress = false;
+        });
+      }
     }
   }
 
@@ -1583,34 +1595,150 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   Widget _buildTrainingHomeBanner() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    return Material(
-      color: isDark ? AppTheme.darkCard : Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: _openDriverTraining,
+    final ctaLabel = _trainingHasProgress ? 'Continuer' : 'Commencer';
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkCard : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: AppTheme.accentGold.withValues(alpha: 0.4),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.grey200,
+        ),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              color: AppTheme.primaryBlack,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.school_rounded,
+              color: Colors.white,
+              size: 22,
             ),
           ),
-          child: Row(
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Formation chauffeur',
+                  style: GoogleFonts.poppins(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Modules courts pour bien démarrer',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: isDark
+                        ? AppTheme.darkTextSecondary
+                        : AppTheme.grey600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 40,
+                  child: ElevatedButton(
+                    onPressed: _openDriverTraining,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryBlack,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                    ),
+                    child: Text(
+                      ctaLabel,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Masquer',
+            onPressed: _dismissTrainingBanner,
+            visualDensity: VisualDensity.compact,
+            style: IconButton.styleFrom(
+              foregroundColor:
+                  isDark ? AppTheme.darkTextTertiary : AppTheme.grey500,
+              padding: const EdgeInsets.all(6),
+              minimumSize: const Size(36, 36),
+            ),
+            icon: const Icon(Icons.close_rounded, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDriverBalanceActionBanner({
+    required IconData icon,
+    required String title,
+    required String message,
+    required bool urgent,
+  }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkCard : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: urgent
+              ? AppTheme.errorRed.withValues(alpha: 0.45)
+              : (isDark ? AppTheme.darkBorder : AppTheme.grey200),
+        ),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
-                  color: AppTheme.accentGold.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
+                  color: urgent ? AppTheme.errorRed : AppTheme.primaryBlack,
+                  shape: BoxShape.circle,
                 ),
-                child: const Icon(
-                  Icons.school_rounded,
-                  color: AppTheme.accentGold,
-                  size: 22,
-                ),
+                child: Icon(icon, color: Colors.white, size: 22),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1618,37 +1746,57 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Formation chauffeur',
+                      title,
                       style: GoogleFonts.poppins(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.onSurface,
+                        color: urgent
+                            ? AppTheme.errorRed
+                            : theme.colorScheme.onSurface,
                       ),
                     ),
+                    const SizedBox(height: 3),
                     Text(
-                      'Modules courts pour bien démarrer',
+                      message,
                       style: GoogleFonts.poppins(
                         fontSize: 12,
+                        height: 1.35,
                         color: isDark
                             ? AppTheme.darkTextSecondary
-                            : AppTheme.grey600,
+                            : AppTheme.grey700,
                       ),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Masquer',
-                onPressed: _dismissTrainingBanner,
-                icon: Icon(
-                  Icons.close_rounded,
-                  size: 20,
-                  color: isDark ? AppTheme.darkTextTertiary : AppTheme.grey500,
-                ),
-              ),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 40,
+            child: ElevatedButton(
+              onPressed: () {
+                HapticFeedbackHelper.selection();
+                context.push('/driver-recharge');
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryBlack,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+              ),
+              child: Text(
+                'Recharger',
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1792,58 +1940,20 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (debtBlocked)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.errorRed.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppTheme.errorRed.withOpacity(0.5),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.block, color: AppTheme.errorRed),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Les services Dréba vous sont refusés jusqu\'au paiement de votre solde (${balance.toStringAsFixed(0)} FCFA). Rechargez dans Portefeuille.',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                color: Theme.of(context).colorScheme.onSurface,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                    _buildDriverBalanceActionBanner(
+                      icon: Icons.block_rounded,
+                      title: 'Services suspendus',
+                      message:
+                          'Solde ${balance.toStringAsFixed(0)} FCFA. Rechargez pour reprendre.',
+                      urgent: true,
                     ),
                   if (lowCredit)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.accentGold.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppTheme.accentGold.withOpacity(0.5),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.info_outline, color: AppTheme.accentGold),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Solde minimum requis : ${_kMinCreditToOperate.toStringAsFixed(0)} FCFA pour recevoir des courses et utiliser la carte.',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                color: Theme.of(context).colorScheme.onSurface,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                    _buildDriverBalanceActionBanner(
+                      icon: Icons.account_balance_wallet_outlined,
+                      title: 'Solde insuffisant',
+                      message:
+                          'Minimum ${_kMinCreditToOperate.toStringAsFixed(0)} FCFA pour recevoir des courses.',
+                      urgent: false,
                     ),
                 ],
               );

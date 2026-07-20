@@ -550,21 +550,69 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
               Container(
                 width: double.infinity,
                 margin: EdgeInsets.all(ResponsiveHelper.horizontalPadding(context)),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AppTheme.accentGold.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.accentGold.withOpacity(0.5)),
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? AppTheme.darkCard
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? AppTheme.darkBorder
+                        : AppTheme.grey200,
+                  ),
+                  boxShadow: Theme.of(context).brightness == Brightness.dark
+                      ? null
+                      : [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 12,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
                 ),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.info_outline, color: AppTheme.accentGold, size: 24),
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: const BoxDecoration(
+                        color: AppTheme.primaryBlack,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.badge_outlined,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        'Complétez votre profil : téléphone, nom, permis et plaque. '
-                        '${!_hasPassword || widget.setupPassword ? 'Créez aussi un mot de passe pour vos prochaines connexions.' : ''}',
-                        style: GoogleFonts.poppins(fontSize: 13, color: Theme.of(context).colorScheme.onSurface),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Complétez votre profil',
+                            style: GoogleFonts.poppins(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Téléphone, nom, permis et plaque.'
+                            '${!_hasPassword || widget.setupPassword ? ' Créez aussi un mot de passe.' : ''}',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              height: 1.35,
+                              color: Theme.of(context).brightness == Brightness.dark
+                                  ? AppTheme.darkTextSecondary
+                                  : AppTheme.grey600,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

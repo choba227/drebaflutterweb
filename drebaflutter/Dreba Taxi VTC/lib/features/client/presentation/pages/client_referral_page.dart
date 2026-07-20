@@ -379,8 +379,11 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
         width: double.infinity,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : AppTheme.grey100,
-          borderRadius: BorderRadius.circular(12),
+          color: isDark ? AppTheme.darkCard : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? AppTheme.darkBorder : AppTheme.grey200,
+          ),
         ),
         child: Text(
           'Le programme de parrainage est momentanément indisponible.',
@@ -396,32 +399,92 @@ class _ClientReferralPageState extends State<ClientReferralPage> {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark
-            ? AppTheme.primaryOrange.withOpacity(0.12)
-            : AppTheme.primaryOrange.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.primaryOrange.withOpacity(0.25)),
+        color: isDark ? AppTheme.darkCard : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.grey200,
+        ),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Bonus actuels',
-            style: GoogleFonts.poppins(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.primaryOrange,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: const BoxDecoration(
+                  color: AppTheme.primaryBlack,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.card_giftcard_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Bonus actuels',
+                      style: GoogleFonts.poppins(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Parrain : ${parrain.toStringAsFixed(0)} FCFA · Filleul : ${filleul.toStringAsFixed(0)} FCFA'
+                      '${minRide > 0 ? ' · Course min. ${minRide.toStringAsFixed(0)} FCFA' : ''}',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Parrain : ${parrain.toStringAsFixed(0)} FCFA · Filleul : ${filleul.toStringAsFixed(0)} FCFA'
-            '${minRide > 0 ? ' · Course min. ${minRide.toStringAsFixed(0)} FCFA' : ''}',
-            style: GoogleFonts.poppins(
-              fontSize: 13,
-              color: theme.colorScheme.onSurfaceVariant,
+          if (_referralCode != null) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 40,
+              child: ElevatedButton(
+                onPressed: _shareCode,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryBlack,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                ),
+                child: Text(
+                  'Partager mon code',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

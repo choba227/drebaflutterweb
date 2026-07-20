@@ -33,6 +33,7 @@ import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/client_booking_fare_display.dart';
 import '../../../../core/widgets/dreba_confirm_dialog.dart';
+import '../../../../core/widgets/pickup_wait_countdown_banner.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 import '../widgets/active_ride/active_ride_widgets.dart';
 
@@ -407,51 +408,9 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     setState(() => _acceptanceGraceRemaining = next);
   }
 
-  String _formatGraceCountdown(Duration duration) {
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
-  }
-
   Widget _buildAcceptanceGraceBanner() {
-    final remaining = _acceptanceGraceRemaining;
-    if (remaining == null) return const SizedBox.shrink();
-    final inGrace = remaining > Duration.zero;
-    final accent =
-        inGrace ? ActiveRideTokens.drebaYellow : ActiveRideTokens.dangerRed;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: inGrace ? 0.12 : 0.08),
-        borderRadius: BorderRadius.circular(ActiveRideTokens.softRadius),
-        border: Border.all(color: accent.withValues(alpha: 0.35)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            inGrace
-                ? 'Compte à rebours : ${_formatGraceCountdown(remaining)}'
-                : 'Délai de 5 min écoulé',
-            style: GoogleFonts.poppins(
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-              color: ActiveRideTokens.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            inGrace
-                ? 'Après ce délai, des frais d\'annulation s\'appliquent. Seules les annulations après acceptation chauffeur comptent vers la limite de 5.'
-                : 'Frais d\'annulation possibles (100–300 FCFA). 5 annulations après acceptation = suspension du compte.',
-            style: GoogleFonts.poppins(
-              fontSize: 11,
-              color: ActiveRideTokens.textSecondary,
-              height: 1.35,
-            ),
-          ),
-        ],
-      ),
+    return RideTimerStatusBanner.acceptanceGrace(
+      remaining: _acceptanceGraceRemaining,
     );
   }
 

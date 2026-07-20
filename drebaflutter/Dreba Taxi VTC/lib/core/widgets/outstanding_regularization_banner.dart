@@ -31,6 +31,26 @@ class _OutstandingRegularizationBannerState
     extends State<OutstandingRegularizationBanner> {
   bool _paying = false;
 
+  void _showFloatingSnack(
+    String message, {
+    Color background = AppTheme.primaryBlack,
+  }) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
+        ),
+        backgroundColor: background,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
   Future<void> _onPayPressed() async {
     if (_paying) return;
     setState(() => _paying = true);
@@ -44,32 +64,20 @@ class _OutstandingRegularizationBannerState
 
       if (result.success) {
         if (result.amount > 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Régularisation de ${result.amount.toStringAsFixed(0)} FCFA '
-                'payée via votre portefeuille.',
-              ),
-              backgroundColor: AppTheme.primaryOrange,
-            ),
+          _showFloatingSnack(
+            '${result.amount.toStringAsFixed(0)} FCFA régularisés',
           );
           widget.onPaid?.call();
         }
         return;
       }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.errorMessage ??
-                'Impossible de payer maintenant. Le montant restera '
-                    'sur la prochaine facture de course.',
-          ),
-          backgroundColor: result.insufficientBalance
-              ? AppTheme.primaryOrange
-              : AppTheme.errorRed,
-          duration: const Duration(seconds: 5),
-        ),
+      _showFloatingSnack(
+        result.errorMessage ??
+            'Paiement impossible. Le montant restera sur la prochaine course.',
+        background: result.insufficientBalance
+            ? AppTheme.primaryBlack
+            : AppTheme.errorRed,
       );
     } finally {
       if (mounted) setState(() => _paying = false);
@@ -80,24 +88,25 @@ class _OutstandingRegularizationBannerState
   Widget build(BuildContext context) {
     if (widget.amountFcfa <= 0) return const SizedBox.shrink();
 
-    final theme = Theme.of(context);
+    final amount = widget.amountFcfa.toStringAsFixed(0);
     final message = widget.compact
-        ? '${widget.amountFcfa.toStringAsFixed(0)} FCFA seront ajoutés à la facture '
-            'de cette course (hors prix course verrouillé). Ou payez maintenant.'
-        : '${widget.amountFcfa.toStringAsFixed(0)} FCFA à régulariser '
-            '(annulation précédente). Payez via portefeuille, ou ce montant '
-            'sera ajouté automatiquement à la facture de votre prochaine course '
-            '(en plus du prix course verrouillé).';
+        ? '$amount FCFA à régulariser — payez maintenant ou sur cette course.'
+        : '$amount FCFA dus (annulation). Payez via portefeuille ou sur la prochaine course.';
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.all(widget.compact ? 12 : 14),
       decoration: BoxDecoration(
-        color: AppTheme.primaryOrange.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppTheme.primaryOrange.withValues(alpha: 0.45),
-        ),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.grey200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -105,31 +114,39 @@ class _OutstandingRegularizationBannerState
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                Icons.receipt_long_rounded,
-                color: AppTheme.primaryOrange,
-                size: widget.compact ? 20 : 22,
+              Container(
+                width: widget.compact ? 40 : 44,
+                height: widget.compact ? 40 : 44,
+                decoration: const BoxDecoration(
+                  color: AppTheme.primaryBlack,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.receipt_long_rounded,
+                  color: Colors.white,
+                  size: widget.compact ? 20 : 22,
+                ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Montants à régulariser',
+                      'Montant à régulariser',
                       style: GoogleFonts.poppins(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.primaryOrange,
+                        color: AppTheme.primaryBlack,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       message,
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         height: 1.35,
-                        color: theme.colorScheme.onSurface,
+                        color: AppTheme.grey700,
                       ),
                     ),
                   ],
@@ -137,36 +154,36 @@ class _OutstandingRegularizationBannerState
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: SizedBox(
-              height: 36,
-              child: FilledButton.icon(
-                onPressed: _paying ? null : _onPayPressed,
-                icon: _paying
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.account_balance_wallet_rounded, size: 18),
-                label: Text(
-                  _paying ? 'Paiement…' : 'Payer',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.primaryOrange,
-                  foregroundColor: AppTheme.primaryBlack,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 40,
+            child: ElevatedButton(
+              onPressed: _paying ? null : _onPayPressed,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryBlack,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: AppTheme.grey300,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
                 ),
               ),
+              child: _paying
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Text(
+                      'Payer $amount FCFA',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
             ),
           ),
         ],

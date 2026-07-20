@@ -1819,6 +1819,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                       vehicleLabel: vehicleLabel,
                       plate: plate,
                       unreadCount: _chatUnreadCount,
+                      rideStatus: rideStatus,
+                      etaMinutes: durationMin,
                       amountFcfa: amount,
                       paymentLabel: _paymentMethodLabel(booking.paymentMethod),
                       paymentIcon: _paymentMethodIcon(booking.paymentMethod),

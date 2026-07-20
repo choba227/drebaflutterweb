@@ -1193,20 +1193,13 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      RidePhaseStatusBanner.phaseLabel(
-                        status,
-                        forDriver: true,
-                      ),
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.accentGold,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    child: RidePhaseStatusBanner(
+                      rideStatus: status,
+                      forDriver: true,
+                      compact: true,
                     ),
                   ),
+                  const SizedBox(width: 8),
                   _DriverMiniPillButton(
                     icon: Icons.expand_less_rounded,
                     label: 'Masquer',
@@ -1218,7 +1211,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               if (_booking?.pickupAddress != null)
                 _buildAddressRow(
                   Icons.trip_origin,

@@ -534,22 +534,60 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
                 Container(
                   width: double.infinity,
                   margin: EdgeInsets.only(bottom: ResponsiveHelper.spacing(context)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppTheme.accentGold.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.accentGold.withOpacity(0.5)),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppTheme.grey200),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.05),
+                        blurRadius: 12,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.info_outline, color: AppTheme.accentGold, size: 24),
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: const BoxDecoration(
+                          color: AppTheme.primaryBlack,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.person_outline_rounded,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Text(
-                          widget.setupPassword || !_hasPassword
-                              ? 'Créez un mot de passe pour vous reconnecter facilement, puis complétez vos informations.'
-                              : 'Complétez prénom, nom et numéro (8 chiffres) pour utiliser Dreba.',
-                          style: GoogleFonts.poppins(fontSize: 13, color: Theme.of(context).colorScheme.onSurface),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Complétez votre profil',
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: Theme.of(context).colorScheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              widget.setupPassword || !_hasPassword
+                                  ? 'Créez un mot de passe, puis renseignez vos informations.'
+                                  : 'Prénom, nom et numéro (8 chiffres) pour utiliser Dréba.',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                height: 1.35,
+                                color: AppTheme.grey600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],

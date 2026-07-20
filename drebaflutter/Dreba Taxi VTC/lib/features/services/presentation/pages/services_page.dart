@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/dreba_support.dart';
 import '../../../../core/utils/responsive_helper.dart';
 
 class ServicesPage extends StatefulWidget {
@@ -434,38 +435,127 @@ class _ServicesPageState extends State<ServicesPage> {
   Widget _buildInfoSection() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final bgColor = theme.colorScheme.primary.withOpacity(isDark ? 0.2 : 0.1);
-    final textColor = theme.colorScheme.onSurface;
-    final iconColor = isDark ? AppTheme.darkAccentYellow : AppTheme.primaryGreen;
-
     final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
-    final borderRadius = ResponsiveHelper.borderRadius(context);
 
     return Container(
       margin: EdgeInsets.all(horizontalPadding),
-      padding: EdgeInsets.all(horizontalPadding),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: isDark ? Border.all(color: AppTheme.darkBorder) : null,
+        color: isDark ? AppTheme.darkCard : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.grey200,
+        ),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(
-            Icons.info_outline_rounded,
-            color: iconColor,
-            size: ResponsiveHelper.iconSize(context),
-          ),
-          SizedBox(width: ResponsiveHelper.spacing(context)),
-          Expanded(
-            child: Text(
-              'Pour plus d\'informations ou des demandes spéciales, contactez-nous directement',
-              style: GoogleFonts.poppins(
-                fontSize: ResponsiveHelper.bodyFontSize(context) * 0.9,
-                fontWeight: FontWeight.w400,
-                color: textColor,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: const BoxDecoration(
+                  color: AppTheme.primaryBlack,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.support_agent_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Besoin d\'aide ?',
+                      style: GoogleFonts.poppins(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Contactez Dréba pour une demande spéciale.',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: isDark
+                            ? AppTheme.darkTextSecondary
+                            : AppTheme.grey600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: ElevatedButton(
+                    onPressed: () => DrebaSupport.call(),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryBlack,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                    ),
+                    child: Text(
+                      'Appeler',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: OutlinedButton(
+                    onPressed: () => DrebaSupport.openWhatsApp(
+                      message: 'Bonjour Dréba, j\'ai une question sur vos services.',
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.primaryBlack,
+                      side: const BorderSide(color: AppTheme.grey300),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                    ),
+                    child: Text(
+                      'WhatsApp',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

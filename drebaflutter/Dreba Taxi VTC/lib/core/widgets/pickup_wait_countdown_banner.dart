@@ -3,7 +3,172 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_theme.dart';
 
-/// Compte à rebours d'attente gratuite au point de prise en charge (après arrivée chauffeur).
+/// Timer unifié course : attente gratuite au pickup OU délai d'annulation (grace).
+/// Jaune → rouge selon l'urgence.
+class RideTimerStatusBanner extends StatelessWidget {
+  const RideTimerStatusBanner({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.timeLabel,
+    required this.urgent,
+    this.prominent = false,
+    this.isEmpty = false,
+  });
+
+  /// Attente gratuite après arrivée chauffeur.
+  factory RideTimerStatusBanner.pickupWait({
+    Key? key,
+    required DateTime? arrivedAt,
+    Duration freeWaitDuration = const Duration(minutes: 5),
+    bool prominent = false,
+  }) {
+    if (arrivedAt == null) {
+      return const RideTimerStatusBanner(
+        title: '',
+        subtitle: '',
+        timeLabel: '',
+        urgent: false,
+        isEmpty: true,
+      );
+    }
+    final elapsed = DateTime.now().difference(arrivedAt);
+    final freeRemaining = freeWaitDuration - elapsed;
+    final inFreeWindow = freeRemaining > Duration.zero;
+    final display = inFreeWindow ? freeRemaining : elapsed;
+    return RideTimerStatusBanner(
+      key: key,
+      title: inFreeWindow ? 'Attente gratuite' : 'Temps d\'attente',
+      subtitle: inFreeWindow
+          ? 'Votre chauffeur vous attend.'
+          : 'Rejoignez-le dès que possible.',
+      timeLabel: formatDuration(display),
+      urgent: !inFreeWindow,
+      prominent: prominent,
+    );
+  }
+
+  /// Délai avant frais d'annulation (après acceptation chauffeur).
+  factory RideTimerStatusBanner.acceptanceGrace({
+    Key? key,
+    required Duration? remaining,
+    bool prominent = false,
+  }) {
+    if (remaining == null) {
+      return const RideTimerStatusBanner(
+        title: '',
+        subtitle: '',
+        timeLabel: '',
+        urgent: false,
+        isEmpty: true,
+      );
+    }
+    final inGrace = remaining > Duration.zero;
+    return RideTimerStatusBanner(
+      key: key,
+      title: inGrace ? 'Annulation sans frais' : 'Délai écoulé',
+      subtitle: inGrace
+          ? 'Frais possibles après ce délai.'
+          : 'Frais d\'annulation possibles (100–300 FCFA).',
+      timeLabel: formatDuration(inGrace ? remaining : Duration.zero),
+      urgent: !inGrace,
+      prominent: prominent,
+    );
+  }
+
+  final String title;
+  final String subtitle;
+  final String timeLabel;
+  final bool urgent;
+  final bool prominent;
+  final bool isEmpty;
+
+  /// Compatibilité : ancien nom du widget d'attente pickup.
+  static String formatDuration(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  static const Color _drebaYellow = Color(0xFFF4C400);
+
+  @override
+  Widget build(BuildContext context) {
+    if (isEmpty || title.isEmpty) return const SizedBox.shrink();
+
+    final accent = urgent ? AppTheme.errorRed : _drebaYellow;
+    final textOnAccent = urgent ? AppTheme.errorRed : AppTheme.primaryBlack;
+
+    return Container(
+      padding: EdgeInsets.all(prominent ? 14 : 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(prominent ? 16 : 14),
+        border: Border.all(color: accent.withValues(alpha: 0.45)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: prominent ? 44 : 40,
+            height: prominent ? 44 : 40,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: urgent ? 0.12 : 0.2),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              urgent ? Icons.hourglass_bottom : Icons.timer_outlined,
+              color: textOnAccent,
+              size: prominent ? 22 : 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.poppins(
+                    fontSize: prominent ? 14 : 13,
+                    fontWeight: FontWeight.w700,
+                    color: textOnAccent,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: GoogleFonts.poppins(
+                    fontSize: prominent ? 12 : 11,
+                    color: AppTheme.grey600,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            timeLabel,
+            style: GoogleFonts.poppins(
+              fontSize: prominent ? 26 : 22,
+              fontWeight: FontWeight.w800,
+              color: textOnAccent,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Alias rétrocompatible pour l'attente au point de prise en charge.
 class PickupWaitCountdownBanner extends StatelessWidget {
   const PickupWaitCountdownBanner({
     super.key,
@@ -16,88 +181,15 @@ class PickupWaitCountdownBanner extends StatelessWidget {
   final Duration freeWaitDuration;
   final bool prominent;
 
-  /// Jaune Dreba — aligné sur le sheet « course en cours ».
-  static const Color _drebaYellow = Color(0xFFF4C400);
-
-  static String formatDuration(Duration duration) {
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
-  }
+  static String formatDuration(Duration duration) =>
+      RideTimerStatusBanner.formatDuration(duration);
 
   @override
   Widget build(BuildContext context) {
-    if (arrivedAt == null) return const SizedBox.shrink();
-
-    final elapsed = DateTime.now().difference(arrivedAt!);
-    final freeRemaining = freeWaitDuration - elapsed;
-    final inFreeWindow = freeRemaining > Duration.zero;
-    final display = inFreeWindow ? freeRemaining : elapsed;
-    final accent = inFreeWindow ? _drebaYellow : AppTheme.errorRed;
-    final textOnAccent =
-        inFreeWindow ? AppTheme.primaryBlack : AppTheme.errorRed;
-
-    return Container(
-      padding: EdgeInsets.all(prominent ? 16 : 12),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: inFreeWindow ? 0.14 : 0.1),
-        borderRadius: BorderRadius.circular(prominent ? 18 : 12),
-        border: Border.all(color: accent.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              inFreeWindow ? Icons.timer_outlined : Icons.hourglass_bottom,
-              color: textOnAccent,
-              size: prominent ? 26 : 22,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  inFreeWindow
-                      ? 'Temps d\'attente gratuit'
-                      : 'Temps d\'attente',
-                  style: GoogleFonts.poppins(
-                    fontSize: prominent ? 14 : 12,
-                    fontWeight: FontWeight.w600,
-                    color: textOnAccent,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  inFreeWindow
-                      ? 'Votre chauffeur vous attend au point de prise en charge.'
-                      : 'Rejoignez votre chauffeur dès que possible.',
-                  style: GoogleFonts.poppins(
-                    fontSize: prominent ? 12 : 11,
-                    color: AppTheme.grey600,
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            formatDuration(display),
-            style: GoogleFonts.poppins(
-              fontSize: prominent ? 28 : 22,
-              fontWeight: FontWeight.w800,
-              color: textOnAccent,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
+    return RideTimerStatusBanner.pickupWait(
+      arrivedAt: arrivedAt,
+      freeWaitDuration: freeWaitDuration,
+      prominent: prominent,
     );
   }
 }

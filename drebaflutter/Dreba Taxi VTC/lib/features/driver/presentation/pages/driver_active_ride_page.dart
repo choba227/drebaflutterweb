@@ -101,6 +101,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   /// Lissage local du marqueur chauffeur (dead reckoning).
   final VehicleMotionEngine _motionEngine = VehicleMotionEngine();
   final ValueNotifier<int> _motionTick = ValueNotifier<int>(0);
+  DateTime? _lastMotionUiAt;
 
   /// Throttle setState : évite rebuild à chaque écriture position (réduit lag/plantage).
   DateTime? _lastBookingSetState;
@@ -113,7 +114,15 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       if (!_isDisposed && mounted) setState(() {});
     });
     _motionEngine.bindOnTick(() {
-      if (!_isDisposed) _motionTick.value++;
+      if (_isDisposed) return;
+      final now = DateTime.now();
+      if (_lastMotionUiAt != null &&
+          now.difference(_lastMotionUiAt!) <
+              const Duration(milliseconds: 125)) {
+        return;
+      }
+      _lastMotionUiAt = now;
+      _motionTick.value++;
     });
     _loadDriverPosition();
     _bookingSubscription = _firestore.watchBooking(widget.bookingId).listen((

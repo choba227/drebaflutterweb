@@ -89,6 +89,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   Timer? _resumeFollowTimer;
   DateTime? _lastFollowAt;
   bool _programmaticCamera = false;
+  int _followGeneration = 0;
 
   @override
   void initState() {
@@ -133,18 +134,21 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
 
   Future<void> _followCameraSoft() async {
     if (!widget.followCamera || widget.followTarget == null) return;
-    if (_userPausedFollow || !_mapReady) return;
+    if (_userPausedFollow || !_mapReady || _programmaticCamera) return;
     final now = DateTime.now();
+    // Évite les animations qui se chevauchent (fight caméra).
     if (_lastFollowAt != null &&
-        now.difference(_lastFollowAt!) < const Duration(milliseconds: 700)) {
+        now.difference(_lastFollowAt!) < const Duration(milliseconds: 1200)) {
       return;
     }
     _lastFollowAt = now;
     final controller = _controller;
     if (controller == null) return;
+    final generation = ++_followGeneration;
     _programmaticCamera = true;
     try {
-      await controller.animateCamera(
+      // moveCamera : suivi fluide sans empiler des animateCamera.
+      await controller.moveCamera(
         CameraUpdate.newCameraPosition(
           CameraPosition(
             target: widget.followTarget!,
@@ -156,9 +160,9 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       );
     } catch (_) {
     } finally {
-      Future<void>.delayed(const Duration(milliseconds: 400), () {
+      if (generation == _followGeneration) {
         _programmaticCamera = false;
-      });
+      }
     }
   }
 

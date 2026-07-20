@@ -37,7 +37,11 @@ class RouteProgressHelper {
     for (var i = bestIdx + 1; i < route.length; i++) {
       remaining.add(route[i]);
     }
-    return remaining.length >= 2 ? remaining : route;
+    // Fin de parcours : ne pas ré-étendre à la route complète (flash).
+    if (remaining.length < 2) {
+      return [bestProjection, route.last];
+    }
+    return remaining;
   }
 
   static ({LatLng point, double t}) _projectOnSegment(

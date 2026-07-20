@@ -148,6 +148,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   final DriverMarkerAnimator _driverMarkerAnimator = DriverMarkerAnimator();
   final LocalEtaTracker _etaTracker = LocalEtaTracker();
   String? _lastDriverLocationKey;
+  DateTime? _lastMotionUiAt;
+  final ValueNotifier<int> _motionTick = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -159,7 +161,21 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       if (!_isDisposed && mounted) setState(() {});
     });
     _driverMarkerAnimator.bindOnTick(() {
-      if (!_isDisposed && mounted) setState(() {});
+      if (_isDisposed || !mounted) return;
+      // Ne pas animer ici en pré-pickup (WaitingPage a son propre moteur).
+      final status = _booking?.rideStatus;
+      if (status != null &&
+          BookingNavigationHelper.isPrePickupPhaseFromStatus(status)) {
+        return;
+      }
+      final now = DateTime.now();
+      if (_lastMotionUiAt != null &&
+          now.difference(_lastMotionUiAt!) <
+              const Duration(milliseconds: 150)) {
+        return;
+      }
+      _lastMotionUiAt = now;
+      _motionTick.value++;
     });
     _etaTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       _tickLocalEta();
@@ -353,6 +369,12 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   void _feedDriverMotionFromBooking(Booking booking) {
+    // Évite le double moteur pendant l'embed WaitingPage.
+    if (BookingNavigationHelper.isPrePickupPhaseFromStatus(
+      booking.rideStatus,
+    )) {
+      return;
+    }
     final loc = booking.driverLocation;
     if (loc == null) return;
     final lat = loc['lat'] ?? loc['latitude'];
@@ -458,11 +480,16 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
             );
           }
         }
-        if (mounted)
+        if (mounted) {
+          _etaTracker.reset();
+          _lastEtaApiCallTime = null;
           setState(() {
             _etaApiKm = null;
             _etaApiMinutes = null;
           });
+          // Recalage ETA immédiat sur la nouvelle jambe.
+          unawaited(_refreshEtaFromApi(newStatus));
+        }
       });
     }
     final driverId = booking.driverId;
@@ -497,6 +524,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     _chatListener?.dispose();
     _chatListener = null;
     _driverMarkerAnimator.dispose();
+    _motionTick.dispose();
     _etaTracker.reset();
     _successCommentController.dispose();
     super.dispose();
@@ -1849,8 +1877,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         // (sinon Google Maps web peut rester blank).
         Positioned.fill(
           child: RepaintBoundary(
-            child: _buildMap(
-              gesturesEnabled: _bottomPanelCollapsed,
+            child: ValueListenableBuilder<int>(
+              valueListenable: _motionTick,
+              builder: (context, _, __) => _buildMap(
+                gesturesEnabled: _bottomPanelCollapsed,
+              ),
             ),
           ),
         ),

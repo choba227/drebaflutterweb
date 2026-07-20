@@ -2,7 +2,10 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../services/route_service.dart';
 
-/// ETA fluide entre deux appels API : décompte + ratio distance + hystérésis.
+/// ETA fluide entre deux appels API : décompte temporel + hystérésis.
+///
+/// La distance affichée peut être crow-flies (informative) ; le temps ne doit
+/// PAS être multiplié par un ratio crow/route (métriques incompatibles).
 class LocalEtaTracker {
   int? _baselineSeconds;
   double? _baselineDistanceKm;
@@ -43,8 +46,9 @@ class LocalEtaTracker {
     if (!hasBaseline) return (minutes: null, distanceKm: null);
 
     final elapsed = DateTime.now().difference(_baselineAt!).inSeconds;
-    var etaSeconds = (_baselineSeconds! - elapsed).clamp(1, 999 * 60);
+    final etaSeconds = (_baselineSeconds! - elapsed).clamp(1, 999 * 60);
 
+    // Distance crow-flies pour l'affichage seulement (ne rescale pas l'ETA).
     double? distanceKm;
     if (driver != null) {
       distanceKm = RouteService.calculateDistance(
@@ -54,11 +58,6 @@ class LocalEtaTracker {
             destination.longitude,
           ) /
           1000;
-      final baselineKm = _baselineDistanceKm;
-      if (baselineKm != null && baselineKm > 0.05) {
-        final ratio = (distanceKm / baselineKm).clamp(0.05, 3.0);
-        etaSeconds = (etaSeconds * ratio).round().clamp(1, 999 * 60);
-      }
     } else {
       distanceKm = _baselineDistanceKm;
     }

@@ -121,7 +121,7 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
   }
 
   Future<void> _openExternalNavigation() async {
-    if (!DrebaNavigationService.allowsExternalNavigationFallback) return;
+    // Escape hatch : même sur Android si la nav in-app échoue.
     await showExternalNavigationPicker(
       context,
       target: widget.target,
@@ -213,6 +213,7 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
   }
 
   Widget _buildTopBar(BuildContext context, {required bool allowExternal}) {
+    final showExternal = allowExternal || _errorMessage != null;
     return Material(
       elevation: 4,
       borderRadius: BorderRadius.circular(14),
@@ -249,7 +250,7 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
                 ],
               ),
             ),
-            if (allowExternal)
+            if (showExternal)
               IconButton(
                 tooltip: 'Autre application',
                 onPressed: _openExternalNavigation,
@@ -278,22 +279,28 @@ class _DriverInAppNavigationPageState extends State<DriverInAppNavigationPage> {
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: _isStarting ? null : _startGuidance,
+                    onPressed: _isStarting
+                        ? null
+                        : () {
+                            if (_sessionReady) {
+                              _startGuidance();
+                            } else {
+                              _bootstrap();
+                            }
+                          },
                     child: const Text('Réessayer'),
                   ),
                 ),
-                if (allowExternal) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: _openExternalNavigation,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppTheme.accentGold,
-                      ),
-                      child: const Text('Maps / Waze'),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _openExternalNavigation,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.accentGold,
                     ),
+                    child: const Text('Maps / Waze'),
                   ),
-                ],
+                ),
               ],
             ),
           ],

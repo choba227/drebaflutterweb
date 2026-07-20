@@ -85,6 +85,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
   bool _routeRefreshInFlight = false;
 
   DateTime? _lastRouteRefresh;
+  DateTime? _lastMotionUiAt;
   List<LatLng>? _routePoints;
   double? _etaDistanceKm;
   int? _etaMinutes;
@@ -103,7 +104,16 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     DriverIconHelper.preloadMapIcons();
     MapUberStyleHelper.preload();
     _driverMarkerAnimator.bindOnTick(() {
-      if (!_isDisposed && mounted) setState(() {});
+      if (_isDisposed || !mounted) return;
+      final now = DateTime.now();
+      if (_lastMotionUiAt != null &&
+          now.difference(_lastMotionUiAt!) <
+              const Duration(milliseconds: 150)) {
+        return;
+      }
+      _lastMotionUiAt = now;
+      // Rebuild ciblé via tick (carte + ETA display déjà gérés à 1s).
+      setState(() {});
     });
     _etaTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       _tickLocalEta();
@@ -334,9 +344,9 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
         _etaMinutes = durationS != null
             ? (durationS / 60).ceil().clamp(1, 999)
             : null;
-        if (_etaMinutes != null && _etaDistanceKm != null) {
+        if (durationS != null && _etaDistanceKm != null) {
           _etaTracker.applyApiReading(
-            etaSeconds: _etaMinutes! * 60,
+            etaSeconds: durationS.round().clamp(1, 999 * 60),
             distanceKm: _etaDistanceKm!,
           );
           _displayEtaMinutes = _etaMinutes;
@@ -352,11 +362,13 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
           pickup.latitude,
           pickup.longitude,
         );
+        final fallbackSeconds =
+            ((distanceM / 1000) / 0.45 * 60).round().clamp(1, 999 * 60);
         setState(() {
           _etaDistanceKm = distanceM / 1000;
-          _etaMinutes = ((distanceM / 1000) / 0.45).ceil().clamp(1, 999);
+          _etaMinutes = (fallbackSeconds / 60).ceil().clamp(1, 999);
           _etaTracker.applyApiReading(
-            etaSeconds: _etaMinutes! * 60,
+            etaSeconds: fallbackSeconds,
             distanceKm: _etaDistanceKm!,
           );
           _displayEtaMinutes = _etaMinutes;

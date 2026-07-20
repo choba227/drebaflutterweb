@@ -31,8 +31,11 @@ import '../../../../core/widgets/ride_chat_in_app_listener.dart';
 import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/driver/client_reliability_badge.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
+import '../../../../core/utils/route_progress_helper.dart';
+import '../../../../core/utils/vehicle_motion_engine.dart';
 import '../../../reservation/presentation/widgets/cancel_booking_dialog.dart';
 import '../widgets/driver_ride_dispute_sheet.dart';
+import 'driver_in_app_navigation_page.dart';
 
 /// Seuils de distance pour les boutons (en mètres).
 const double _kNearPickupMeters =
@@ -90,8 +93,14 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   DateTime? _lastRouteUpdate;
   static const Duration _routeUpdateThrottle = Duration(seconds: 25);
 
-  /// Évite mises à jour Firestore si déplacement < 15 m (réduit charge).
+  /// Évite mises à jour Firestore si déplacement trop faible.
   Position? _lastWrittenPosition;
+  static const double _minPublishDistanceMeters = 6;
+  static const double _maxAccuracyMeters = 35;
+
+  /// Lissage local du marqueur chauffeur (dead reckoning).
+  final VehicleMotionEngine _motionEngine = VehicleMotionEngine();
+  final ValueNotifier<int> _motionTick = ValueNotifier<int>(0);
 
   /// Throttle setState : évite rebuild à chaque écriture position (réduit lag/plantage).
   DateTime? _lastBookingSetState;
@@ -102,6 +111,9 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     super.initState();
     DriverIconHelper.preloadMapIcons().then((_) {
       if (!_isDisposed && mounted) setState(() {});
+    });
+    _motionEngine.bindOnTick(() {
+      if (!_isDisposed) _motionTick.value++;
     });
     _loadDriverPosition();
     _bookingSubscription = _firestore.watchBooking(widget.bookingId).listen((
@@ -144,7 +156,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
         Future.microtask(() => _loadClientDetails(clientId));
       }
     });
-    _locationTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _locationTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!_isDisposed) _updateDriverLocation();
     });
     _chatListener = RideChatInAppListener(
@@ -180,6 +192,8 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     _autoCollapsePanelsTimer = null;
     _chatListener?.dispose();
     _chatListener = null;
+    _motionEngine.dispose();
+    _motionTick.dispose();
     _driverPositionNotifier.dispose();
     super.dispose();
   }
@@ -231,9 +245,17 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
 
   Future<void> _loadDriverPosition() async {
     try {
-      final pos = await LocationService.getCurrentPosition();
-      if (_isDisposed || !mounted) return;
+      final pos = await LocationService.getCurrentPosition(
+        mode: LocationPrecisionMode.tracking,
+        lightweight: true,
+      );
+      if (_isDisposed || !mounted || pos == null) return;
       _driverPositionNotifier.value = pos;
+      _motionEngine.onGpsUpdate(
+        LatLng(pos.latitude, pos.longitude),
+        heading: pos.heading >= 0 ? pos.heading : null,
+        speedKmh: pos.speed >= 0 ? pos.speed * 3.6 : null,
+      );
       _updateRoute();
     } catch (_) {}
   }
@@ -273,13 +295,27 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   Future<void> _updateDriverLocation() async {
     if (_isDisposed || _booking == null) return;
     try {
-      final pos = await LocationService.getCurrentPosition();
+      final pos = await LocationService.getCurrentPosition(
+        mode: LocationPrecisionMode.tracking,
+        lightweight: true,
+      );
       if (_isDisposed ||
           !mounted ||
           pos == null ||
           _booking?.driverId == null) {
         return;
       }
+      // Filtre précision : ignorer les fixes trop bruités.
+      if (pos.accuracy > _maxAccuracyMeters) {
+        return;
+      }
+
+      _motionEngine.onGpsUpdate(
+        LatLng(pos.latitude, pos.longitude),
+        heading: pos.heading >= 0 ? pos.heading : null,
+        speedKmh: pos.speed >= 0 ? pos.speed * 3.6 : null,
+      );
+
       final distM = _lastWrittenPosition != null
           ? RouteService.calculateDistance(
               _lastWrittenPosition!.latitude,
@@ -288,13 +324,13 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
               pos.longitude,
             )
           : 999.0;
-      if (distM >= 15) {
+      if (distM >= _minPublishDistanceMeters) {
         _lastWrittenPosition = pos;
         await _firestore.updateDriverLocationOnBooking(
           bookingId: widget.bookingId,
           lat: pos.latitude,
           lng: pos.longitude,
-          heading: pos.heading,
+          heading: pos.heading >= 0 ? pos.heading : null,
           speedKmh: pos.speed >= 0 ? pos.speed * 3.6 : null,
         );
       }
@@ -443,6 +479,31 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
   }
 
   Future<void> _openNavigation(LatLng target) async {
+    final pos = _driverPositionNotifier.value;
+    final origin = pos != null
+        ? LatLng(pos.latitude, pos.longitude)
+        : (_motionEngine.displayPosition ?? _getPickupLatLng());
+    final status = _booking?.rideStatus ?? 'driver_approaching';
+    final label = (status == 'driver_approaching' ||
+            status == 'arrived' ||
+            status == 'driver_arrived')
+        ? 'Prise en charge'
+        : 'Destination';
+
+    if (DrebaNavigationService.isPlatformSupported) {
+      if (!mounted || _isDisposed) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DriverInAppNavigationPage(
+            target: target,
+            destinationLabel: label,
+            bookingId: widget.bookingId,
+            origin: origin,
+          ),
+        ),
+      );
+      return;
+    }
     await _openExternalNavigation(target);
   }
 
@@ -1041,44 +1102,67 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
             ),
             Expanded(
               child: RepaintBoundary(
-                child: ValueListenableBuilder<Position?>(
-                  valueListenable: _driverPositionNotifier,
-                  builder: (context, driverPos, _) {
-                    final driverMarker = driverPos != null
-                        ? Marker(
-                            markerId: const MarkerId('driver'),
-                            position: LatLng(
-                              driverPos.latitude,
-                              driverPos.longitude,
-                            ),
-                            icon:
-                                DriverIconHelper.getCachedMapIcon(
-                                  _booking?.serviceType ??
-                                      _booking?.taxiCategory ??
-                                      '',
-                                ) ??
-                                BitmapDescriptor.defaultMarkerWithHue(
-                                  BitmapDescriptor.hueOrange,
-                                ),
-                            flat: true,
-                            anchor: const Offset(0.5, 0.5),
-                            zIndexInt: 5,
-                          )
-                        : null;
-                    return ModernMapWidget(
-                      pickupLocation: pickup,
-                      destinationLocation: dest,
-                      initialLat: pickup?.latitude ?? 13.5127,
-                      initialLng: pickup?.longitude ?? 2.1124,
-                      showMyLocationButton: true,
-                      showZoomControls: true,
-                      routePointsForAnimation:
-                          (_routePoints != null && _routePoints!.length >= 3)
-                          ? _routePoints
-                          : null,
-                      customMarkers: driverMarker != null
-                          ? [driverMarker]
-                          : null,
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _motionTick,
+                  builder: (context, _, __) {
+                    return ValueListenableBuilder<Position?>(
+                      valueListenable: _driverPositionNotifier,
+                      builder: (context, driverPos, _) {
+                        final smooth = _motionEngine.displayPosition;
+                        final display = smooth ??
+                            (driverPos != null
+                                ? LatLng(
+                                    driverPos.latitude,
+                                    driverPos.longitude,
+                                  )
+                                : null);
+                        final heading = _motionEngine.displayHeading;
+                        final driverMarker = display != null
+                            ? Marker(
+                                markerId: const MarkerId('driver'),
+                                position: display,
+                                icon:
+                                    DriverIconHelper.getCachedMapIcon(
+                                      _booking?.serviceType ??
+                                          _booking?.taxiCategory ??
+                                          '',
+                                    ) ??
+                                    BitmapDescriptor.defaultMarkerWithHue(
+                                      BitmapDescriptor.hueOrange,
+                                    ),
+                                flat: true,
+                                anchor: const Offset(0.5, 0.5),
+                                rotation: heading,
+                                zIndexInt: 5,
+                              )
+                            : null;
+                        final fullRoute =
+                            (_routePoints != null && _routePoints!.length >= 3)
+                                ? _routePoints!
+                                : null;
+                        final progressiveRoute = (fullRoute != null &&
+                                display != null)
+                            ? RouteProgressHelper.remainingPolyline(
+                                fullRoute,
+                                display,
+                              )
+                            : fullRoute;
+                        return ModernMapWidget(
+                          pickupLocation: pickup,
+                          destinationLocation: dest,
+                          initialLat: pickup?.latitude ?? 13.5127,
+                          initialLng: pickup?.longitude ?? 2.1124,
+                          showMyLocationButton: true,
+                          showZoomControls: true,
+                          followCamera: display != null,
+                          followTarget: display,
+                          followBearing: heading,
+                          routePointsForAnimation: progressiveRoute,
+                          customMarkers: driverMarker != null
+                              ? [driverMarker]
+                              : null,
+                        );
+                      },
                     );
                   },
                 ),

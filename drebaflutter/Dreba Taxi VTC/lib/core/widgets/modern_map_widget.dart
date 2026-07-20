@@ -40,6 +40,10 @@ class ModernMapWidget extends StatefulWidget {
   final List<Marker>? customMarkers;
   /// Masque le pin A départ (ex. accueil : position via myLocation bleu).
   final bool showPickupMarker;
+  /// Suivi caméra style navigation (chauffeur) — pause auto si l'utilisateur pan.
+  final LatLng? followTarget;
+  final double? followBearing;
+  final bool followCamera;
 
   const ModernMapWidget({
     super.key,
@@ -62,6 +66,9 @@ class ModernMapWidget extends StatefulWidget {
     this.routePointsForAnimation,
     this.customMarkers,
     this.showPickupMarker = true,
+    this.followTarget,
+    this.followBearing,
+    this.followCamera = false,
   });
 
   @override
@@ -78,6 +85,10 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   bool _mapReady = false;
   bool _mapLoadTimedOut = false;
   Timer? _webMapTimeout;
+  bool _userPausedFollow = false;
+  Timer? _resumeFollowTimer;
+  DateTime? _lastFollowAt;
+  bool _programmaticCamera = false;
 
   @override
   void initState() {
@@ -102,6 +113,64 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
         setState(() => _mapLoadTimedOut = true);
       });
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant ModernMapWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.followCamera &&
+        widget.followTarget != null &&
+        !_userPausedFollow) {
+      final moved = oldWidget.followTarget == null ||
+          oldWidget.followTarget!.latitude != widget.followTarget!.latitude ||
+          oldWidget.followTarget!.longitude != widget.followTarget!.longitude ||
+          oldWidget.followBearing != widget.followBearing;
+      if (moved) {
+        _followCameraSoft();
+      }
+    }
+  }
+
+  Future<void> _followCameraSoft() async {
+    if (!widget.followCamera || widget.followTarget == null) return;
+    if (_userPausedFollow || !_mapReady) return;
+    final now = DateTime.now();
+    if (_lastFollowAt != null &&
+        now.difference(_lastFollowAt!) < const Duration(milliseconds: 700)) {
+      return;
+    }
+    _lastFollowAt = now;
+    final controller = _controller;
+    if (controller == null) return;
+    _programmaticCamera = true;
+    try {
+      await controller.animateCamera(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(
+            target: widget.followTarget!,
+            zoom: _currentZoom < 14 ? 16 : _currentZoom.clamp(15.0, 18.0),
+            tilt: widget.show3DEffect ? 48 : 0,
+            bearing: widget.followBearing ?? 0,
+          ),
+        ),
+      );
+    } catch (_) {
+    } finally {
+      Future<void>.delayed(const Duration(milliseconds: 400), () {
+        _programmaticCamera = false;
+      });
+    }
+  }
+
+  void _onUserCameraGesture() {
+    if (!widget.followCamera || _programmaticCamera) return;
+    _userPausedFollow = true;
+    _resumeFollowTimer?.cancel();
+    _resumeFollowTimer = Timer(const Duration(seconds: 8), () {
+      if (!mounted) return;
+      _userPausedFollow = false;
+      _followCameraSoft();
+    });
   }
 
   Future<void> _centerMap() async {
@@ -271,11 +340,19 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
         }
         if (mounted) {
           setState(() => _mapReady = true);
-          _centerMap();
+          if (widget.followCamera && widget.followTarget != null) {
+            _followCameraSoft();
+          } else {
+            _centerMap();
+          }
         }
       },
       onTap: widget.onMapTap != null ? _onMapTap : null,
       onLongPress: widget.onMapLongPress != null ? _onMapLongPress : null,
+      onCameraMoveStarted: () {
+        // Gesture utilisateur → pause temporaire du follow navigation.
+        if (widget.followCamera) _onUserCameraGesture();
+      },
       onCameraMove: (pos) {
         _currentZoom = pos.zoom;
         _cameraTarget = pos.target;
@@ -576,6 +653,8 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
     _pulseTimer?.cancel();
     _pulseTimer = null;
     _webMapTimeout?.cancel();
+    _resumeFollowTimer?.cancel();
+    _resumeFollowTimer = null;
     super.dispose();
   }
 }

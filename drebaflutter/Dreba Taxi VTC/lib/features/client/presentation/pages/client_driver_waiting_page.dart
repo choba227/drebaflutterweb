@@ -25,6 +25,7 @@ import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_eta_tracker.dart';
 import '../../../../core/utils/locked_price_helper.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
+import '../../../../core/utils/route_progress_helper.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
 import '../../../../core/widgets/ride_chat_fab.dart';
@@ -180,15 +181,22 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       final driverPos = _getDriverLatLng();
       if (driverPos != null) {
         final heading = _readDriverHeading(booking);
-        _driverMarkerAnimator.onGpsUpdate(driverPos, heading: heading);
+        final speed = _readDriverSpeedKmh(booking);
+        _driverMarkerAnimator.onGpsUpdate(
+          driverPos,
+          heading: heading,
+          speedKmh: speed,
+        );
       }
     }
 
     _handleRedirects(booking);
     _ensureDriverDetailsLoaded(booking.driverId);
     _refreshAcceptanceGraceCountdown(silent: true);
-    if (locationChanged) _lastRouteRefresh = null;
-    _refreshRouteAndEtaIfNeeded(force: locationChanged);
+    // Respecte le throttle 12 s (évite flicker ETA) ; le marqueur bouge via MotionEngine.
+    if (locationChanged || statusChanged) {
+      _refreshRouteAndEtaIfNeeded(force: statusChanged);
+    }
   }
 
   bool _markDriverLocationIfChanged(Booking booking) {
@@ -386,7 +394,13 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
 
   double? _readDriverHeading(Booking booking) {
     final heading = booking.driverLocation?['heading'];
-    if (heading is num) return heading.toDouble();
+    if (heading is num && heading >= 0) return heading.toDouble();
+    return null;
+  }
+
+  double? _readDriverSpeedKmh(Booking booking) {
+    final speed = booking.driverLocation?['speedKmh'];
+    if (speed is num && speed >= 0) return speed.toDouble();
     return null;
   }
 
@@ -932,10 +946,16 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
       );
     }
 
+    final progressiveRoute = (_routePoints != null &&
+            _routePoints!.length >= 2 &&
+            driver != null)
+        ? RouteProgressHelper.remainingPolyline(_routePoints!, driver)
+        : _routePoints;
+
     return ModernMapWidget(
       pickupLocation: pickup ?? driver,
       destinationLocation: null,
-      routePointsForAnimation: _routePoints,
+      routePointsForAnimation: progressiveRoute,
       customMarkers: markers.isNotEmpty ? markers : null,
       showMyLocationButton: true,
       animatePulse: true,

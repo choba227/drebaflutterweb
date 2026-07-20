@@ -36,8 +36,11 @@ import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/qr_code_scanner_widget.dart';
 import '../../../../core/utils/driver_icon_helper.dart';
+import '../../../../core/utils/driver_marker_animator.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/local_eta_tracker.dart';
 import '../../../../core/utils/ride_label_helper.dart';
+import '../../../../core/utils/route_progress_helper.dart';
 import '../../../../core/services/payment_service.dart';
 import '../../../../core/services/driver_scoring_service.dart';
 import '../../../../core/widgets/ride_chat_sheet.dart';
@@ -138,7 +141,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   bool _hasSeenBooking = false;
   Timer? _rebuildThrottleTimer;
   Timer? _autoCollapseBottomSheetTimer;
+  Timer? _etaTickTimer;
   static const Duration _rebuildThrottleDuration = Duration(milliseconds: 1500);
+
+  /// Lissage marqueur chauffeur (même moteur que l'approche).
+  final DriverMarkerAnimator _driverMarkerAnimator = DriverMarkerAnimator();
+  final LocalEtaTracker _etaTracker = LocalEtaTracker();
+  String? _lastDriverLocationKey;
 
   @override
   void initState() {
@@ -148,6 +157,12 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     });
     MapUberStyleHelper.preload().then((_) {
       if (!_isDisposed && mounted) setState(() {});
+    });
+    _driverMarkerAnimator.bindOnTick(() {
+      if (!_isDisposed && mounted) setState(() {});
+    });
+    _etaTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _tickLocalEta();
     });
     _loadClientPosition();
     _startSpeedUpdates();
@@ -315,6 +330,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       return;
     }
     _hasSeenBooking = true;
+    // Alimenter le moteur de mouvement immédiatement (hors throttle UI).
+    _feedDriverMotionFromBooking(booking);
     final prevStatus = _booking?.rideStatus ?? '';
     final newStatus = booking.rideStatus ?? 'driver_approaching';
     final statusChanged = prevStatus != newStatus;
@@ -333,6 +350,33 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         }
       });
     }
+  }
+
+  void _feedDriverMotionFromBooking(Booking booking) {
+    final loc = booking.driverLocation;
+    if (loc == null) return;
+    final lat = loc['lat'] ?? loc['latitude'];
+    final lng = loc['lng'] ?? loc['longitude'] ?? loc['lon'];
+    if (lat == null || lng == null) return;
+    final key = '${lat}_$lng';
+    if (key == _lastDriverLocationKey) return;
+    _lastDriverLocationKey = key;
+    final position = LatLng(
+      (lat is num) ? lat.toDouble() : 0,
+      (lng is num) ? lng.toDouble() : 0,
+    );
+    final headingRaw = loc['heading'];
+    final heading = headingRaw is num && headingRaw >= 0
+        ? headingRaw.toDouble()
+        : null;
+    final speedRaw = loc['speedKmh'];
+    final speed =
+        speedRaw is num && speedRaw >= 0 ? speedRaw.toDouble() : null;
+    _driverMarkerAnimator.onGpsUpdate(
+      position,
+      heading: heading,
+      speedKmh: speed,
+    );
   }
 
   void _applyBookingUpdate(Booking booking) {
@@ -446,10 +490,14 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     _rebuildThrottleTimer = null;
     _autoCollapseBottomSheetTimer?.cancel();
     _autoCollapseBottomSheetTimer = null;
+    _etaTickTimer?.cancel();
+    _etaTickTimer = null;
     _speedSubscription?.cancel();
     _speedSubscription = null;
     _chatListener?.dispose();
     _chatListener = null;
+    _driverMarkerAnimator.dispose();
+    _etaTracker.reset();
     _successCommentController.dispose();
     super.dispose();
   }
@@ -582,12 +630,47 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       final dist = (result?['distance'] as num?)?.toDouble();
       final dur = (result?['duration'] as num?)?.toDouble();
       if (dist != null && dur != null) {
+        final minutes = (dur / 60).ceil().clamp(1, 999);
+        final km = dist / 1000;
+        _etaTracker.applyApiReading(
+          etaSeconds: (dur).round().clamp(1, 999 * 60),
+          distanceKm: km,
+        );
         setState(() {
-          _etaApiKm = dist / 1000;
-          _etaApiMinutes = (dur / 60).ceil().clamp(1, 999);
+          _etaApiKm = km;
+          _etaApiMinutes = minutes;
         });
       }
     } catch (_) {}
+  }
+
+  void _tickLocalEta() {
+    if (_isDisposed || !mounted || _booking == null) return;
+    final status = _booking!.rideStatus ?? '';
+    if (status != 'en_route' &&
+        status != 'departed' &&
+        status != 'driver_approaching') {
+      return;
+    }
+    if (!_etaTracker.hasBaseline) return;
+    final dest = status == 'driver_approaching'
+        ? _getPickupLatLng()
+        : _getDestLatLng();
+    if (dest == null) return;
+    final driver =
+        _driverMarkerAnimator.displayPosition ?? _getDriverLatLng();
+    final tick = _etaTracker.tick(driver: driver, destination: dest);
+    if (tick.minutes == null) return;
+    if (tick.minutes == _etaApiMinutes &&
+        tick.distanceKm != null &&
+        _etaApiKm != null &&
+        (tick.distanceKm! - _etaApiKm!).abs() < 0.02) {
+      return;
+    }
+    setState(() {
+      _etaApiMinutes = tick.minutes;
+      if (tick.distanceKm != null) _etaApiKm = tick.distanceKm;
+    });
   }
 
   void _onSOS() async {
@@ -1925,7 +2008,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   }
 
   ({double? displayKm, int? displayEtaMin}) _computeLiveEta(String rideStatus) {
-    final driverLatLng = _getDriverLatLng();
+    final driverLatLng =
+        _driverMarkerAnimator.displayPosition ?? _getDriverLatLng();
     final pickupLatLng = _getPickupLatLng();
     final destLatLng = _getDestLatLng();
     double? distanceMeters;
@@ -1963,7 +2047,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   Widget _buildMap({bool gesturesEnabled = true}) {
     final pickup = _getPickupLatLng();
     final dest = _getDestLatLng();
-    final driver = _getDriverLatLng();
+    final rawDriver = _getDriverLatLng();
+    final driver = _driverMarkerAnimator.displayPosition ?? rawDriver;
     final client = _clientPosition != null
         ? LatLng(_clientPosition!.latitude, _clientPosition!.longitude)
         : null;
@@ -1982,7 +2067,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           icon: icon,
           flat: true,
           anchor: const Offset(0.5, 0.5),
-          rotation: _driverHeadingFromBooking(),
+          rotation: _driverMarkerAnimator.displayHeading,
           zIndex: 5,
         ),
       );
@@ -2002,25 +2087,23 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
     List<Polyline>? polylines;
     final storedCoords = _booking?.routeCoordinates;
+    List<LatLng>? fullRoute;
     if (pickup != null &&
         dest != null &&
         storedCoords != null &&
         storedCoords.length >= 3) {
-      final coords = storedCoords.map((c) => LatLng(c[0], c[1])).toList();
-      polylines = [
-        Polyline(
-          polylineId: const PolylineId('active-route'),
-          points: coords,
-          width: 7,
-          color: ActiveRideTokens.routeLine,
-          geodesic: true,
-        ),
-      ];
+      fullRoute = storedCoords.map((c) => LatLng(c[0], c[1])).toList();
     } else if (_tripRoutePoints != null && _tripRoutePoints!.length >= 2) {
+      fullRoute = _tripRoutePoints;
+    }
+    if (fullRoute != null) {
+      final progressive = driver != null
+          ? RouteProgressHelper.remainingPolyline(fullRoute, driver)
+          : fullRoute;
       polylines = [
         Polyline(
           polylineId: const PolylineId('active-route'),
-          points: _tripRoutePoints!,
+          points: progressive,
           width: 7,
           color: ActiveRideTokens.routeLine,
           geodesic: true,
@@ -2133,16 +2216,6 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       counterpartName: _driverName(),
     );
     if (mounted) setState(() => _chatSheetOpen = false);
-  }
-
-  double _driverHeadingFromBooking() {
-    final heading = _booking?.driverLocation?['heading'];
-    final headingValue = heading is num
-        ? heading.toDouble()
-        : double.tryParse(heading?.toString() ?? '');
-    if (headingValue == null || headingValue.isNaN) return 0;
-    if (headingValue < 0 || headingValue > 360) return 0;
-    return headingValue;
   }
 
   Widget _buildEndOfRideStepIndicator({required int activeStep}) {

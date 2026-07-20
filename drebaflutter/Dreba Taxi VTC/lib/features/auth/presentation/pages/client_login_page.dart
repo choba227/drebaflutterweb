@@ -77,6 +77,14 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
     });
   }
 
+  /// Lien bas « Se connecter » : révèle le champ mot de passe.
+  void _revealPasswordLogin() {
+    if (_isLoading) return;
+    if (!_formKey.currentState!.validate()) return;
+    HapticFeedbackHelper.light();
+    _switchToPinLogin();
+  }
+
   /// Profil client complet = téléphone + nom complet.
   Future<void> _offerBiometricIfAvailable(String phone, String pin) async {
     final available = await BiometricAuthService.isBiometricAvailable();
@@ -642,7 +650,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
                                 ? null
                                 : () {
                                     if (isWelcome) {
-                                      _handleContinue();
+                                      _revealPasswordLogin();
                                     } else {
                                       final phone = _phoneDigits();
                                       if (phone.length == 8) {

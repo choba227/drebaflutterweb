@@ -166,6 +166,14 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
     });
   }
 
+  /// Lien bas « Se connecter » : révèle le champ mot de passe.
+  void _revealPasswordLogin() {
+    if (_isLoading) return;
+    if (!_formKey.currentState!.validate()) return;
+    HapticFeedbackHelper.light();
+    _switchToPinLogin();
+  }
+
   String? _validatePhoneDigits(String? value) {
     final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
     if (digits.isEmpty) return 'Entrez votre numéro';
@@ -788,7 +796,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                 ? null
                                 : () {
                                     if (isWelcome) {
-                                      _handleContinue();
+                                      _revealPasswordLogin();
                                     } else {
                                       final phone = _phoneDigits();
                                       if (phone.length == 8) {

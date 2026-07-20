@@ -69,7 +69,7 @@ class RideTimerStatusBanner extends StatelessWidget {
       title: inGrace ? 'Annulation sans frais' : 'Délai écoulé',
       subtitle: inGrace
           ? 'Frais possibles après ce délai.'
-          : 'Frais d\'annulation possibles (100–300 FCFA).',
+          : 'Frais 100–300 FCFA · 5 annulations = suspension.',
       timeLabel: formatDuration(inGrace ? remaining : Duration.zero),
       urgent: !inGrace,
       prominent: prominent,
@@ -85,9 +85,15 @@ class RideTimerStatusBanner extends StatelessWidget {
 
   /// Compatibilité : ancien nom du widget d'attente pickup.
   static String formatDuration(Duration duration) {
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final totalMinutes = duration.inMinutes;
     final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
+    if (totalMinutes >= 60) {
+      final hours = duration.inHours;
+      final minutes =
+          duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+      return '$hours:$minutes:$seconds';
+    }
+    return '${totalMinutes.toString().padLeft(2, '0')}:$seconds';
   }
 
   static const Color _drebaYellow = Color(0xFFF4C400);
@@ -96,6 +102,7 @@ class RideTimerStatusBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     if (isEmpty || title.isEmpty) return const SizedBox.shrink();
 
+    // Sheets client force le blanc : garder le timer clair pour le contraste.
     final accent = urgent ? AppTheme.errorRed : _drebaYellow;
     final textOnAccent = urgent ? AppTheme.errorRed : AppTheme.primaryBlack;
 

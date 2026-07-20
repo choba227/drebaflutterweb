@@ -2681,7 +2681,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                               decoration: BoxDecoration(
                                 color: cardBg.withValues(alpha: 0.94),
                                 borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: AppTheme.grey200),
+                                border: Border.all(
+                                  color: isDark
+                                      ? AppTheme.darkBorder
+                                      : AppTheme.grey200,
+                                ),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: 0.06),

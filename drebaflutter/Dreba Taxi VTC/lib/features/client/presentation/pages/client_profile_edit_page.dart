@@ -531,67 +531,83 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (widget.requiredCompletion) ...[
-                Container(
-                  width: double.infinity,
-                  margin: EdgeInsets.only(bottom: ResponsiveHelper.spacing(context)),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppTheme.grey200),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.05),
-                        blurRadius: 12,
-                        offset: const Offset(0, 3),
+                Builder(
+                  builder: (context) {
+                    final isDark =
+                        Theme.of(context).brightness == Brightness.dark;
+                    return Container(
+                      width: double.infinity,
+                      margin: EdgeInsets.only(
+                        bottom: ResponsiveHelper.spacing(context),
                       ),
-                    ],
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: const BoxDecoration(
-                          color: AppTheme.primaryBlack,
-                          shape: BoxShape.circle,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isDark ? AppTheme.darkCard : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDark ? AppTheme.darkBorder : AppTheme.grey200,
                         ),
-                        child: const Icon(
-                          Icons.person_outline_rounded,
-                          color: Colors.white,
-                          size: 22,
-                        ),
+                        boxShadow: isDark
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.05),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Complétez votre profil',
-                              style: GoogleFonts.poppins(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: Theme.of(context).colorScheme.onSurface,
-                              ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: const BoxDecoration(
+                              color: AppTheme.primaryBlack,
+                              shape: BoxShape.circle,
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              widget.setupPassword || !_hasPassword
-                                  ? 'Créez un mot de passe, puis renseignez vos informations.'
-                                  : 'Prénom, nom et numéro (8 chiffres) pour utiliser Dréba.',
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                height: 1.35,
-                                color: AppTheme.grey600,
-                              ),
+                            child: const Icon(
+                              Icons.person_outline_rounded,
+                              color: Colors.white,
+                              size: 22,
                             ),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Complétez votre profil',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurface,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  widget.setupPassword || !_hasPassword
+                                      ? 'Créez un mot de passe, puis renseignez vos informations.'
+                                      : 'Prénom, nom et numéro (8 chiffres) pour utiliser Dréba.',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 12,
+                                    height: 1.35,
+                                    color: isDark
+                                        ? AppTheme.darkTextSecondary
+                                        : AppTheme.grey600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ],
               if (!_hasPassword || widget.setupPassword)

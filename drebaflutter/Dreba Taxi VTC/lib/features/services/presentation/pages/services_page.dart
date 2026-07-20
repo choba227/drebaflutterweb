@@ -513,8 +513,10 @@ class _ServicesPageState extends State<ServicesPage> {
                   child: ElevatedButton(
                     onPressed: () => DrebaSupport.call(),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryBlack,
-                      foregroundColor: Colors.white,
+                      backgroundColor:
+                          isDark ? Colors.white : AppTheme.primaryBlack,
+                      foregroundColor:
+                          isDark ? AppTheme.primaryBlack : Colors.white,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(24),
@@ -539,8 +541,12 @@ class _ServicesPageState extends State<ServicesPage> {
                       message: 'Bonjour Dréba, j\'ai une question sur vos services.',
                     ),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.primaryBlack,
-                      side: const BorderSide(color: AppTheme.grey300),
+                      foregroundColor: isDark
+                          ? Colors.white
+                          : AppTheme.primaryBlack,
+                      side: BorderSide(
+                        color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(24),
                       ),

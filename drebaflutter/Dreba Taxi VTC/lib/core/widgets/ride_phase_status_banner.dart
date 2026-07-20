@@ -13,6 +13,8 @@ class RidePhaseStatusBanner extends StatelessWidget {
     this.etaMinutes,
     this.distanceLabel,
     this.compact = false,
+    /// Forcer le thème clair (sheets client blancs même si l'app est en dark).
+    this.forceLight = false,
   });
 
   final String? rideStatus;
@@ -20,6 +22,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
   final int? etaMinutes;
   final String? distanceLabel;
   final bool compact;
+  final bool forceLight;
 
   static String phaseLabel(String? status, {bool forDriver = false}) {
     switch (status ?? '') {
@@ -61,7 +64,8 @@ class RidePhaseStatusBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final isDark =
+        !forceLight && theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
     final br = ResponsiveHelper.borderRadius(context);
     final label = phaseLabel(rideStatus, forDriver: forDriver);
@@ -69,7 +73,10 @@ class RidePhaseStatusBanner extends StatelessWidget {
     final subtitle = _buildSubtitle();
     final surface = isDark ? AppTheme.darkCard : Colors.white;
     final border = isDark ? AppTheme.darkBorder : AppTheme.grey200;
-    final iconBg = isDark ? AppTheme.primaryBlack : AppTheme.primaryBlack;
+    final titleColor =
+        isDark ? theme.colorScheme.onSurface : AppTheme.primaryBlack;
+    final subtitleColor =
+        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
 
     return Container(
       margin: EdgeInsets.symmetric(horizontal: compact ? 0 : hp),
@@ -81,7 +88,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
         color: surface,
         borderRadius: BorderRadius.circular(br + (compact ? 2 : 4)),
         border: Border.all(color: border),
-        boxShadow: isDark
+        boxShadow: isDark || compact
             ? null
             : [
                 BoxShadow(
@@ -96,8 +103,8 @@ class RidePhaseStatusBanner extends StatelessWidget {
           Container(
             width: compact ? 32 : 40,
             height: compact ? 32 : 40,
-            decoration: BoxDecoration(
-              color: iconBg,
+            decoration: const BoxDecoration(
+              color: AppTheme.primaryBlack,
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -117,7 +124,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
                   style: GoogleFonts.poppins(
                     fontSize: compact ? 12 : 15,
                     fontWeight: FontWeight.w700,
-                    color: theme.colorScheme.onSurface,
+                    color: titleColor,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -128,7 +135,7 @@ class RidePhaseStatusBanner extends StatelessWidget {
                     subtitle,
                     style: GoogleFonts.poppins(
                       fontSize: compact ? 10 : 12,
-                      color: isDark ? AppTheme.darkTextSecondary : AppTheme.grey600,
+                      color: subtitleColor,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

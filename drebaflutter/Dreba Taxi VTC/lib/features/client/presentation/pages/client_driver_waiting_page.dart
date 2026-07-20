@@ -108,6 +108,13 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     _etaTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       _tickLocalEta();
       _refreshAcceptanceGraceCountdown();
+      // Garde le compteur d'attente pickup à jour même si le grace est figé à 0.
+      final status = _booking?.rideStatus;
+      final arrived = _booking?.arrivedAt != null &&
+          (status == 'arrived' || status == 'driver_arrived');
+      if (arrived && mounted && !_isDisposed) {
+        setState(() {});
+      }
     });
     _loadClientPosition();
     _bookingSubscription = _firestore

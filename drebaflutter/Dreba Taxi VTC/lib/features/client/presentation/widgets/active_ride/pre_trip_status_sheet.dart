@@ -135,7 +135,7 @@ class PreTripStatusSheet extends StatelessWidget {
                       ),
                       SizedBox(height: gap),
                       Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           Expanded(
                             child: RidePhaseStatusBanner(
@@ -145,6 +145,7 @@ class PreTripStatusSheet extends StatelessWidget {
                                   ? '${distanceKm!.toStringAsFixed(1)} km'
                                   : null,
                               compact: true,
+                              forceLight: true,
                             ),
                           ),
                           const SizedBox(width: 8),

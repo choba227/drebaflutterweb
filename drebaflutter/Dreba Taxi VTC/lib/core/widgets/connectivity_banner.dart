@@ -1,11 +1,10 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../theme/app_theme.dart';
 
-/// Bannière affichée en haut de l'écran lorsque la connexion réseau est perdue.
-/// Affiche « Pas de connexion » et un bouton « Réessayer » pour relancer une vérification.
-/// À placer en premier dans une Column (ou en overlay) sur les écrans principaux.
+/// Bannière système (style Uber) affichée hors ligne en haut de l'écran.
 class ConnectivityBanner extends StatefulWidget {
   const ConnectivityBanner({super.key, this.onRetry});
 
@@ -40,17 +39,22 @@ class _ConnectivityBannerState extends State<ConnectivityBanner> {
             results.every((r) => r == ConnectivityResult.none);
         if (!isOffline) return const SizedBox.shrink();
         return Material(
-          color: AppTheme.primaryOrange.withOpacity(0.95),
+          color: AppTheme.primaryBlack,
           child: SafeArea(
+            bottom: false,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 children: [
-                  const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 22),
+                  const Icon(
+                    Icons.wifi_off_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Pas de connexion. Vérifiez votre réseau ou réessayez.',
+                      'Pas de connexion',
                       style: GoogleFonts.poppins(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -65,17 +69,29 @@ class _ConnectivityBannerState extends State<ConnectivityBanner> {
                       onPressed: _isChecking ? null : _retry,
                       style: TextButton.styleFrom(
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        minimumSize: const Size(48, 48),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(48, 40),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       child: _isChecking
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Text('Réessayer'),
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              'Réessayer',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                     ),
                   ),
                 ],

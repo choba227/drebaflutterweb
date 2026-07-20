@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../../core/utils/haptic_feedback_helper.dart';
-import '../../../../../core/utils/responsive_helper.dart';
+import '../../../../../core/widgets/ride_phase_status_banner.dart';
 import 'active_ride_tokens.dart';
 import 'action_buttons.dart';
 import 'driver_card.dart';
@@ -23,6 +23,8 @@ class BottomRideSheet extends StatelessWidget {
     required this.amountFcfa,
     required this.paymentLabel,
     required this.progress,
+    this.rideStatus,
+    this.etaMinutes,
     this.driverAvatarUrl,
     this.driverRating,
     this.vehicleLabel,
@@ -43,6 +45,8 @@ class BottomRideSheet extends StatelessWidget {
   final String? plate;
   final int unreadCount;
 
+  final String? rideStatus;
+  final int? etaMinutes;
   final double? amountFcfa;
   final String paymentLabel;
   final IconData paymentIcon;
@@ -64,8 +68,6 @@ class BottomRideSheet extends StatelessWidget {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final hp = ActiveRideTokens.sheetHorizontalPadding(context);
     final gap = ActiveRideTokens.sheetSectionGap(context);
-    final titleSize = ActiveRideTokens.heroTitleSize(context);
-    final subtitleSize = ResponsiveHelper.isVerySmallScreen(context) ? 12.0 : 13.0;
     final maxWidth = ActiveRideTokens.sheetMaxWidth(context);
     final maxHeight =
         MediaQuery.sizeOf(context).height *
@@ -116,32 +118,17 @@ class BottomRideSheet extends StatelessWidget {
                       ),
                       SizedBox(height: gap),
                       Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'En course',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: titleSize,
-                                    fontWeight: FontWeight.w700,
-                                    color: ActiveRideTokens.textPrimary,
-                                    height: 1.1,
-                                    letterSpacing: -0.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Vous êtes en route vers votre destination.',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: subtitleSize,
-                                    fontWeight: FontWeight.w400,
-                                    color: ActiveRideTokens.textSecondary,
-                                  ),
-                                ),
-                              ],
+                            child: RidePhaseStatusBanner(
+                              rideStatus: rideStatus ?? 'en_route',
+                              etaMinutes: etaMinutes ?? durationMin,
+                              distanceLabel: distanceKm != null
+                                  ? '${distanceKm!.toStringAsFixed(1)} km'
+                                  : null,
+                              compact: true,
+                              forceLight: true,
                             ),
                           ),
                           const SizedBox(width: 8),

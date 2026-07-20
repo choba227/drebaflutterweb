@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../../core/utils/responsive_helper.dart';
 import '../../../../../core/widgets/pickup_wait_countdown_banner.dart';
+import '../../../../../core/widgets/ride_phase_status_banner.dart';
 import 'active_ride_tokens.dart';
 import 'driver_card.dart';
 import 'safety_card.dart';
@@ -83,21 +84,11 @@ class PreTripStatusSheet extends StatelessWidget {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final hp = ActiveRideTokens.sheetHorizontalPadding(context);
     final gap = ActiveRideTokens.sheetSectionGap(context);
-    final titleSize = ActiveRideTokens.heroTitleSize(context);
-    final subtitleSize =
-        ResponsiveHelper.isVerySmallScreen(context) ? 12.0 : 13.0;
     final maxWidth = ActiveRideTokens.sheetMaxWidth(context);
     final maxHeight = MediaQuery.sizeOf(context).height *
         ActiveRideTokens.sheetMaxHeightFactor(context);
 
-    final title = _isArrived
-        ? 'Votre chauffeur vous attend'
-        : 'Votre chauffeur arrive';
-    final subtitle = _isArrived
-        ? 'Votre chauffeur $driverName vous attend au point de départ.'
-        : (durationMin != null
-            ? 'Arrivée estimée dans $durationMin min.'
-            : 'Suivi en direct jusqu’à votre prise en charge.');
+    final phaseStatus = _isArrived ? 'driver_arrived' : 'driver_approaching';
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -144,32 +135,17 @@ class PreTripStatusSheet extends StatelessWidget {
                       ),
                       SizedBox(height: gap),
                       Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  title,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: titleSize,
-                                    fontWeight: FontWeight.w700,
-                                    color: ActiveRideTokens.textPrimary,
-                                    height: 1.1,
-                                    letterSpacing: -0.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  subtitle,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: subtitleSize,
-                                    fontWeight: FontWeight.w400,
-                                    color: ActiveRideTokens.textSecondary,
-                                  ),
-                                ),
-                              ],
+                            child: RidePhaseStatusBanner(
+                              rideStatus: phaseStatus,
+                              etaMinutes: _isArrived ? null : durationMin,
+                              distanceLabel: distanceKm != null
+                                  ? '${distanceKm!.toStringAsFixed(1)} km'
+                                  : null,
+                              compact: true,
+                              forceLight: true,
                             ),
                           ),
                           const SizedBox(width: 8),

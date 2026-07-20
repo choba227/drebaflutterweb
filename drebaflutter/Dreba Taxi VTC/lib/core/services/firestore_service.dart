@@ -1604,19 +1604,6 @@ class FirestoreService {
     return keys;
   }
 
-  static int _notificationUrgencyRank(String? urgency) {
-    switch ((urgency ?? '').trim().toLowerCase()) {
-      case 'critical':
-        return 3;
-      case 'high':
-        return 2;
-      case 'normal':
-        return 1;
-      default:
-        return 0;
-    }
-  }
-
   /// Inbox : plus récent en premier (comme Uber / Bolt).
   static int _compareNotificationsNewestFirst(
     Map<String, dynamic> a,

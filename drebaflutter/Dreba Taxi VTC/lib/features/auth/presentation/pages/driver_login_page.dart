@@ -200,6 +200,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
       final phone8 = _authService.normalizePhone(_phoneController.text);
       context.push('/driver-register?phone=${Uri.encodeComponent(phone8)}');
     } catch (e) {
+      // Ne jamais envoyer vers l'inscription si la vérif a échoué (réseau/auth).
       if (mounted) {
         _showError(AuthErrorHelper.userFriendlyAuthError(
           e.toString().replaceFirst('Exception: ', ''),

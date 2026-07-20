@@ -135,23 +135,17 @@ class FirebaseAuthService {
   }
 
   /// Vérifie si un compte client existe pour ce numéro (8 chiffres).
+  /// En cas d'erreur réseau/auth, lève une exception (ne renvoie pas `false`).
   Future<bool> clientPhoneAccountExists(String phone) async {
-    try {
-      await _ensureAuthenticated();
-      return _identity.clientPhoneExists(phone);
-    } catch (_) {
-      return false;
-    }
+    await _ensureAuthenticated();
+    return _identity.clientPhoneExists(phone);
   }
 
   /// Vérifie si un compte chauffeur existe pour ce numéro (8 chiffres).
+  /// En cas d'erreur réseau/auth, lève une exception (ne renvoie pas `false`).
   Future<bool> driverPhoneAccountExists(String phone) async {
-    try {
-      await _ensureAuthenticated();
-      return _identity.driverPhoneExists(phone);
-    } catch (_) {
-      return false;
-    }
+    await _ensureAuthenticated();
+    return _identity.driverPhoneExists(phone);
   }
 
   // Client Register

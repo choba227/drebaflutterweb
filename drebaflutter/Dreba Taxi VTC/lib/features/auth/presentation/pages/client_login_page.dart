@@ -167,6 +167,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
       final phone8 = _authService.normalizePhone(_phoneController.text);
       context.push('/client-register?phone=${Uri.encodeComponent(phone8)}');
     } catch (e) {
+      // Ne jamais envoyer vers l'inscription si la vérif a échoué (réseau/auth).
       if (mounted) {
         _showError(
           AuthErrorHelper.userFriendlyAuthError(

@@ -3066,6 +3066,7 @@ class FirestoreService {
   }
 
   /// Retrait autorisé uniquement sur les gains éligibles (paiements via crédit client).
+  /// Hold immédiat sur `withdrawableEarnings` (anti double retrait) ; l'admin finalise.
   /// [withdrawalMethod] : 'nita', 'amana', 'whatsapp' ou null.
   Future<bool> withdrawDriverEligibleEarnings({
     required String driverId,
@@ -3082,25 +3083,34 @@ class FirestoreService {
         final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
         final withdrawableEarnings =
             (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
-        if (amount <= 0 || amount > withdrawableEarnings) {
+        if (amount <= 0 || amount > withdrawableEarnings + 0.001) {
           throw StateError('INSUFFICIENT_CREDIT');
         }
+        final newWithdrawable = withdrawableEarnings - amount;
         final withdrawalRef = _firestore.collection('driverWithdrawals').doc();
+        final transactionRef = _firestore.collection('transactions').doc();
+
+        tx.set(ref, {
+          'driverId': driverId,
+          'withdrawableEarnings': newWithdrawable,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
         tx.set(withdrawalRef, {
           'driverId': driverId,
           'amount': amount,
           'eligibleEarningsRequested': amount,
-          'eligibleEarningsDeducted': 0.0,
+          'eligibleEarningsDeducted': amount,
           'rechargeCreditDeducted': 0.0, // compat historique admin
           'type': 'earnings_credit_only',
           'withdrawalScope': 'wallet_earnings_only',
           'description': description ?? 'Retrait gains éligibles',
           'withdrawalMethod': withdrawalMethod,
           'status': 'pending',
+          'walletHoldApplied': true,
+          'transactionId': transactionRef.id,
           'timestamp': FieldValue.serverTimestamp(),
         });
-        // Enregistrer aussi dans transactions pour l'historique complet (avec soldes pour le reçu)
-        final transactionRef = _firestore.collection('transactions').doc();
         tx.set(transactionRef, {
           'driverId': driverId,
           'type': 'withdrawal',
@@ -3112,10 +3122,11 @@ class FirestoreService {
               'Demande de retrait en attente d\'approbation admin',
           'withdrawalMethod': withdrawalMethod,
           'withdrawalScope': 'wallet_earnings_only',
+          'withdrawalId': withdrawalRef.id,
           'balanceBefore': balance,
           'balanceAfter': balance,
           'withdrawableBefore': withdrawableEarnings,
-          'withdrawableAfter': withdrawableEarnings,
+          'withdrawableAfter': newWithdrawable,
           'createdAt': FieldValue.serverTimestamp(),
           'timestamp': FieldValue.serverTimestamp(),
         });
@@ -3143,7 +3154,8 @@ class FirestoreService {
   }
 
   /// Annule un retrait : uniquement si statut 'pending'. Jamais si déjà approuvé/complété.
-  /// Remet le montant sur le solde et sur les gains retirables.
+  /// Restaure les gains retirables (hold). Ne touche pas au solde opérationnel
+  /// pour les retraits `wallet_earnings_only`.
   Future<bool> cancelDriverWithdrawal({
     required String driverId,
     required String withdrawalId,
@@ -3161,6 +3173,9 @@ class FirestoreService {
         final status = w['status'] as String? ?? 'pending';
         if (status != 'pending') {
           throw StateError('WITHDRAWAL_NOT_PENDING');
+        }
+        if (w['walletSettled'] == true || w['walletRestored'] == true) {
+          throw StateError('WITHDRAWAL_ALREADY_SETTLED');
         }
         final legacyRechargeDeducted = (w['rechargeCreditDeducted'] as num?)
             ?.toDouble();
@@ -3181,10 +3196,6 @@ class FirestoreService {
         if ((w['driverId'] as String?) != driverId) {
           throw StateError('UNAUTHORIZED');
         }
-        tx.update(withdrawalRef, {
-          'status': 'cancelled',
-          'cancelledAt': FieldValue.serverTimestamp(),
-        });
         final creditSnap = await tx.get(creditRef);
         final data = creditSnap.data() ?? {};
         final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
@@ -3192,20 +3203,42 @@ class FirestoreService {
             (data['rechargeCredit'] as num?)?.toDouble() ?? 0.0;
         final withdrawableEarnings =
             (data['withdrawableEarnings'] as num?)?.toDouble() ?? 0.0;
-        final refundedBalance = isLegacyRechargeWithdrawal
-            ? legacyRechargeAmount
-            : eligibleEarningsDeducted;
-        tx.set(creditRef, {
-          'driverId': driverId,
-          'balance': balance + refundedBalance,
-          'withdrawableEarnings': isLegacyRechargeWithdrawal
-              ? withdrawableEarnings
-              : (withdrawableEarnings + eligibleEarningsDeducted),
-          'rechargeCredit': isLegacyRechargeWithdrawal
-              ? (rechargeCredit + legacyRechargeAmount)
-              : rechargeCredit,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+
+        tx.update(withdrawalRef, {
+          'status': 'cancelled',
+          'cancelledAt': FieldValue.serverTimestamp(),
+          'walletRestored': true,
+          'walletSettled': true,
+        });
+
+        if (isLegacyRechargeWithdrawal) {
+          tx.set(creditRef, {
+            'driverId': driverId,
+            'balance': balance + legacyRechargeAmount,
+            'rechargeCredit': rechargeCredit + legacyRechargeAmount,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        } else if (eligibleEarningsDeducted > 0) {
+          // Retrait gains : restaure uniquement withdrawable (pas le solde ops).
+          tx.set(creditRef, {
+            'driverId': driverId,
+            'withdrawableEarnings':
+                withdrawableEarnings + eligibleEarningsDeducted,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
+
+        final linkedTxId = w['transactionId'] as String?;
+        if (linkedTxId != null && linkedTxId.isNotEmpty) {
+          tx.set(
+            _firestore.collection('transactions').doc(linkedTxId),
+            {
+              'status': 'cancelled',
+              'cancelledAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+        }
       });
       return true;
     } catch (e) {

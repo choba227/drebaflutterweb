@@ -150,13 +150,15 @@ class PaymentConfirmationService {
               methodNorm == 'wallet' ||
               methodNorm == 'nita' ||
               methodNorm == 'amana';
+          // Gains digitaux → withdrawable uniquement (pas le solde opérationnel).
+          final newBalance = balance;
           final newWithdrawableEarnings = isWithdrawalEligible
               ? (withdrawableEarnings + creditAmount)
               : withdrawableEarnings;
 
           tx.set(creditsRef, {
             'driverId': driverId,
-            'balance': balance + creditAmount,
+            'balance': newBalance,
             'commissionDue': newCommissionDue > 0 ? newCommissionDue : 0.0,
             'withdrawableEarnings': newWithdrawableEarnings,
             'updatedAt': FieldValue.serverTimestamp(),
@@ -174,6 +176,10 @@ class PaymentConfirmationService {
             'paymentMethod': methodNorm,
             'externalConfirmationCode': confirmationCode,
             'withdrawalEligible': isWithdrawalEligible,
+            'balanceBefore': balance,
+            'balanceAfter': newBalance,
+            'withdrawableEarningsBefore': withdrawableEarnings,
+            'withdrawableEarningsAfter': newWithdrawableEarnings,
             'timestamp': FieldValue.serverTimestamp(),
             'createdAt': FieldValue.serverTimestamp(),
             'source': 'payment_confirmation_service',

@@ -1261,13 +1261,14 @@ exports.notifyAdminOnNotificationCreate = functions.firestore
 
 /**
  * Déclenché à la mise à jour d'un retrait chauffeur.
- * Notifie le chauffeur quand le statut change (approuvé, rejeté).
+ * 1) Règle le wallet de façon idempotente (hold / débit / restauration)
+ * 2) Notifie le chauffeur (approuvé, rejeté, complété)
  */
 exports.notifyDriverOnWithdrawalUpdate = functions.firestore
   .document('driverWithdrawals/{withdrawalId}')
   .onUpdate(async (change, context) => {
-    const before = change.before.data();
-    const after = change.after.data();
+    const before = change.before.data() || {};
+    const after = change.after.data() || {};
     const withdrawalId = context.params.withdrawalId;
 
     const prevStatus = before.status || '';
@@ -1281,13 +1282,128 @@ exports.notifyDriverOnWithdrawalUpdate = functions.firestore
     }
 
     const db = admin.firestore();
+    const withdrawalRef = db.collection('driverWithdrawals').doc(withdrawalId);
+    const creditRef = db.collection('driverCredits').doc(driverId);
+    const amount = Number(after.amount) || 0;
+
+    // --- Règlement wallet (idempotent) ---
+    try {
+      await db.runTransaction(async (tx) => {
+        const wSnap = await tx.get(withdrawalRef);
+        if (!wSnap.exists) return;
+        const w = wSnap.data() || {};
+        if (w.walletSettled === true) return;
+
+        const status = w.status || '';
+        const deducted = Number(w.eligibleEarningsDeducted) || 0;
+        const cSnap = await tx.get(creditRef);
+        const c = cSnap.data() || {};
+        const withdrawable = Number(c.withdrawableEarnings) || 0;
+        const linkedTxId = typeof w.transactionId === 'string' ? w.transactionId : '';
+
+        const markTxStatus = (statusValue) => {
+          if (!linkedTxId) return;
+          tx.set(
+            db.collection('transactions').doc(linkedTxId),
+            {
+              status: statusValue,
+              updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true },
+          );
+        };
+
+        // Approbation / complétion
+        if (
+          (status === 'approved' || status === 'completed') &&
+          prevStatus === 'pending'
+        ) {
+          if (deducted > 0 || w.walletHoldApplied === true) {
+            // Hold déjà appliqué à la demande : ne pas re-débiter.
+            tx.update(withdrawalRef, {
+              walletSettled: true,
+              walletSettledAt: admin.firestore.FieldValue.serverTimestamp(),
+              settlementMode: 'hold_on_request',
+              eligibleEarningsDeducted: deducted > 0 ? deducted : amount,
+            });
+            markTxStatus(status === 'completed' ? 'completed' : 'approved');
+            return;
+          }
+
+          // Legacy pending sans hold : débiter maintenant (une seule fois).
+          if (amount > withdrawable + 0.01) {
+            tx.update(withdrawalRef, {
+              settlementError: 'INSUFFICIENT_WITHDRAWABLE',
+              settlementErrorAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+            console.error(
+              `Withdrawal ${withdrawalId}: solde gains insuffisant (${withdrawable} < ${amount})`,
+            );
+            return;
+          }
+          tx.set(
+            creditRef,
+            {
+              driverId,
+              withdrawableEarnings: withdrawable - amount,
+              updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true },
+          );
+          tx.update(withdrawalRef, {
+            walletSettled: true,
+            walletSettledAt: admin.firestore.FieldValue.serverTimestamp(),
+            settlementMode: 'debit_on_approve',
+            eligibleEarningsDeducted: amount,
+            walletHoldApplied: true,
+          });
+          markTxStatus(status === 'completed' ? 'completed' : 'approved');
+          return;
+        }
+
+        // Rejet / annulation : restaurer le hold si présent
+        if (
+          (status === 'rejected' || status === 'cancelled') &&
+          prevStatus === 'pending'
+        ) {
+          if (w.walletRestored === true) {
+            tx.update(withdrawalRef, {
+              walletSettled: true,
+              walletSettledAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+            return;
+          }
+          const toRestore = deducted > 0 ? deducted : 0;
+          if (toRestore > 0) {
+            tx.set(
+              creditRef,
+              {
+                driverId,
+                withdrawableEarnings: withdrawable + toRestore,
+                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+              },
+              { merge: true },
+            );
+          }
+          tx.update(withdrawalRef, {
+            walletSettled: true,
+            walletRestored: true,
+            walletSettledAt: admin.firestore.FieldValue.serverTimestamp(),
+            settlementMode: 'restore_on_reject',
+          });
+          markTxStatus(status);
+        }
+      });
+    } catch (err) {
+      console.error('Withdrawal wallet settlement error:', err);
+    }
+
     const token = await resolveDriverFcmToken(db, driverId);
     if (!token) {
       console.log(`No driver token found for withdrawal ${driverId}`);
       return null;
     }
 
-    const amount = after.amount || 0;
     const reason = after.rejectionReason || '';
 
     let title = '';
@@ -1329,7 +1445,6 @@ exports.notifyDriverOnWithdrawalUpdate = functions.firestore
         },
       });
 
-      // Créer aussi une notification dans driverNotifications pour l'historique
       await writeInboxNotification({
         db,
         collectionName: 'driverNotifications',

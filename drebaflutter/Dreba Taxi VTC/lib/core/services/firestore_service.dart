@@ -1465,18 +1465,10 @@ class FirestoreService {
       driverId: driverId,
       driverPhoneE164: driverPhoneE164,
     );
-    for (final key in keys) {
-      final snap = await _firestore
-          .collection('driverNotifications')
-          .doc(key)
-          .collection('items')
-          .where('isRead', isEqualTo: false)
-          .limit(100)
-          .get();
-      for (final doc in snap.docs) {
-        await doc.reference.update({'isRead': true});
-      }
-    }
+    await _batchMarkUnreadNotificationsRead(
+      collectionRoot: 'driverNotifications',
+      recipientKeys: keys,
+    );
   }
 
   /// Supprime les notifications inbox expirées (TTL) pour la session chauffeur.
@@ -1968,18 +1960,51 @@ class FirestoreService {
       clientPhoneE164: clientPhoneE164,
       clientId: clientId,
     );
-    for (final key in keys) {
+    await _batchMarkUnreadNotificationsRead(
+      collectionRoot: 'clientNotifications',
+      recipientKeys: keys,
+    );
+  }
+
+  /// Marque toutes les non-lues en **un (ou peu de) batch(es)** Firestore,
+  /// pour que l’inbox bascule d’un coup (pas une par une).
+  Future<void> _batchMarkUnreadNotificationsRead({
+    required String collectionRoot,
+    required Iterable<String> recipientKeys,
+  }) async {
+    if (recipientKeys.isEmpty) return;
+
+    const maxOpsPerBatch = 450;
+    WriteBatch? batch;
+    var opCount = 0;
+
+    Future<void> flush({bool force = false}) async {
+      if (batch == null || opCount == 0) return;
+      if (!force && opCount < maxOpsPerBatch) return;
+      await batch!.commit();
+      batch = null;
+      opCount = 0;
+    }
+
+    for (final key in recipientKeys) {
+      // Récents d’abord : couvre aussi les docs sans champ isRead.
       final snap = await _firestore
-          .collection('clientNotifications')
+          .collection(collectionRoot)
           .doc(key)
           .collection('items')
-          .where('isRead', isEqualTo: false)
+          .orderBy('createdAt', descending: true)
           .limit(100)
           .get();
+
       for (final doc in snap.docs) {
-        await doc.reference.update({'isRead': true});
+        if (doc.data()['isRead'] == true) continue;
+        batch ??= _firestore.batch();
+        batch!.update(doc.reference, {'isRead': true});
+        opCount++;
+        await flush();
       }
     }
+    await flush(force: true);
   }
 
   /// Supprime les notifications inbox expirées (TTL) pour la session client.

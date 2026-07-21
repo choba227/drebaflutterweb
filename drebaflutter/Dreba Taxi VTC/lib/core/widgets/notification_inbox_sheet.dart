@@ -65,6 +65,10 @@ class _NotificationInboxSheetState extends State<_NotificationInboxSheet> {
   bool _markingAll = false;
   bool _purgeStarted = false;
 
+  /// Horodatage du « Tout lire » : les notifs antérieures s’affichent lues
+  /// immédiatement, sans toucher aux nouvelles arrivées ensuite.
+  DateTime? _optimisticReadBefore;
+
   @override
   void initState() {
     super.initState();
@@ -102,9 +106,27 @@ class _NotificationInboxSheetState extends State<_NotificationInboxSheet> {
     );
   }
 
+  List<Map<String, dynamic>> _displayItems(List<Map<String, dynamic>> raw) {
+    final items = NotificationInboxHelper.visibleInboxItems(raw);
+    final cutoff = _optimisticReadBefore;
+    if (cutoff == null) return items;
+    return items
+        .map((n) {
+          final createdAt = n['createdAt'] as DateTime?;
+          final wasPresentAtMarkAll =
+              createdAt == null || !createdAt.isAfter(cutoff);
+          if (!wasPresentAtMarkAll || n['isRead'] == true) return n;
+          return <String, dynamic>{...n, 'isRead': true};
+        })
+        .toList(growable: false);
+  }
+
   Future<void> _markAllRead() async {
     if (_markingAll) return;
-    setState(() => _markingAll = true);
+    setState(() {
+      _markingAll = true;
+      _optimisticReadBefore = DateTime.now();
+    });
     HapticFeedbackHelper.selection();
     try {
       if (widget.role == NotificationInboxRole.client) {
@@ -118,6 +140,8 @@ class _NotificationInboxSheetState extends State<_NotificationInboxSheet> {
           driverPhoneE164: widget.driverPhoneE164,
         );
       }
+    } catch (_) {
+      if (mounted) setState(() => _optimisticReadBefore = null);
     } finally {
       if (mounted) setState(() => _markingAll = false);
     }
@@ -210,9 +234,7 @@ class _NotificationInboxSheetState extends State<_NotificationInboxSheet> {
             child: StreamBuilder<List<Map<String, dynamic>>>(
               stream: _stream,
               builder: (context, snapshot) {
-                final notifications = NotificationInboxHelper.visibleInboxItems(
-                  snapshot.data ?? const [],
-                );
+                final notifications = _displayItems(snapshot.data ?? const []);
                 final unread = notifications
                     .where((n) => n['isRead'] != true)
                     .length;

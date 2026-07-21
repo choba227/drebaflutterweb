@@ -4523,14 +4523,15 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   }
 
   void _showNotifications(BuildContext context) {
-    final driverId = _driverId;
-    if (driverId == null || driverId.isEmpty) return;
+    final hasSession = (_driverId != null && _driverId!.trim().isNotEmpty) ||
+        (_driverPhoneE164 != null && _driverPhoneE164!.trim().isNotEmpty);
+    if (!hasSession) return;
     HapticFeedbackHelper.light();
     showNotificationInboxSheet(
       context: context,
       role: NotificationInboxRole.driver,
       firestore: _firestore,
-      driverId: driverId,
+      driverId: _driverId,
       driverPhoneE164: _driverPhoneE164,
     );
   }

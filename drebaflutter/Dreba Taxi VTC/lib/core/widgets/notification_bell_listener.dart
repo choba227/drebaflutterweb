@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../services/sound_service.dart';
+import '../utils/notification_inbox_helper.dart';
 
 /// Écoute le flux de notifications (client ou chauffeur) :
 /// - met à jour le compteur non lus (badge cloche)
@@ -63,11 +64,12 @@ class NotificationBellListener {
   }
 
   void _onData(List<Map<String, dynamic>> items) {
-    final unread = items.where((n) => n['isRead'] != true).length;
+    final visible = NotificationInboxHelper.visibleInboxItems(items);
+    final unread = visible.where((n) => n['isRead'] != true).length;
     _onUnreadCountChanged(unread);
 
     final ids = <String>{};
-    for (final n in items) {
+    for (final n in visible) {
       final id = _stableId(n);
       if (id != null) ids.add(id);
     }
@@ -80,7 +82,7 @@ class NotificationBellListener {
     }
 
     final newcomers = <Map<String, dynamic>>[];
-    for (final n in items) {
+    for (final n in visible) {
       final id = _stableId(n);
       if (id == null) continue;
       if (!_knownIds.contains(id)) newcomers.add(n);

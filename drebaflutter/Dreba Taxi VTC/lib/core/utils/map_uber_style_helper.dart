@@ -226,24 +226,24 @@ class MapUberStyleHelper {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 30,
-          height: 30,
+          width: 34,
+          height: 34,
           decoration: BoxDecoration(
             color: headColor,
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2.5),
+            border: Border.all(color: Colors.white, width: 3),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.2),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
+                color: Colors.black.withValues(alpha: 0.22),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
               ),
             ],
           ),
           child: Center(
             child: Container(
-              width: 8,
-              height: 8,
+              width: 9,
+              height: 9,
               decoration: BoxDecoration(
                 color: tipColor,
                 shape: BoxShape.circle,
@@ -253,31 +253,46 @@ class MapUberStyleHelper {
         ),
         Container(
           width: 3,
-          height: 18,
+          height: 20,
           decoration: BoxDecoration(
-            color: stemColor,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [stemColor, tipColor],
+            ),
             borderRadius: BorderRadius.circular(1.5),
           ),
         ),
         // Pointe + ombre sol — alignée au centre de la map.
         Stack(
           alignment: Alignment.center,
+          clipBehavior: Clip.none,
           children: [
-            Container(
-              width: 12,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(8),
+            Positioned(
+              bottom: -1,
+              child: Container(
+                width: 14,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.20),
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
             ),
             Container(
-              width: 10,
-              height: 10,
+              width: 11,
+              height: 11,
               decoration: BoxDecoration(
                 color: tipColor,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 1.5),
+                border: Border.all(color: Colors.white, width: 2),
+                boxShadow: [
+                  BoxShadow(
+                    color: tipColor.withValues(alpha: 0.35),
+                    blurRadius: 6,
+                    spreadRadius: 0.5,
+                  ),
+                ],
               ),
             ),
           ],

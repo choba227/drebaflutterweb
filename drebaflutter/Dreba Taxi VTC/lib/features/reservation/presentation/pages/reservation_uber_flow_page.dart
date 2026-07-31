@@ -2655,7 +2655,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       _lastPickupAccuracy != null &&
                       _lastPickupAccuracy! > _goodAccuracyMeters))
                 Positioned(
-                  top: 8,
+                  top: 10,
                   left: 0,
                   right: 0,
                   child: Column(
@@ -2669,28 +2669,25 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                           _lastPickupAccuracy! > _goodAccuracyMeters)
                         Padding(
                           padding: EdgeInsets.only(
-                            left: 12,
-                            top: widget.embeddedInDashboard ? 6 : 0,
+                            left: 14,
+                            top: widget.embeddedInDashboard ? 8 : 0,
                           ),
                           child: IgnorePointer(
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
+                                horizontal: 12,
+                                vertical: 7,
                               ),
                               decoration: BoxDecoration(
-                                color: cardBg.withValues(alpha: 0.94),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: isDark
-                                      ? AppTheme.darkBorder
-                                      : AppTheme.grey200,
-                                ),
+                                color: cardBg.withValues(alpha: 0.96),
+                                borderRadius: BorderRadius.circular(24),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.06),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
+                                    color: Colors.black.withValues(
+                                      alpha: isDark ? 0.28 : 0.10,
+                                    ),
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 3),
                                   ),
                                 ],
                               ),
@@ -2698,8 +2695,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
-                                    Icons.gps_fixed,
-                                    size: 14,
+                                    Icons.gps_fixed_rounded,
+                                    size: 13,
                                     color: isDark
                                         ? AppTheme.darkTextSecondary
                                         : AppTheme.grey600,
@@ -2708,8 +2705,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                   Text(
                                     'Précision ±${_lastPickupAccuracy!.round()} m',
                                     style: GoogleFonts.poppins(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.1,
                                       color: theme.colorScheme.onSurface,
                                     ),
                                   ),
@@ -2740,75 +2738,92 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 ),
               ),
               Positioned(
-                right: 12,
-                bottom: 12,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Material(
-                      elevation: 3,
-                      shadowColor: Colors.black26,
-                      borderRadius: BorderRadius.circular(12),
-                      color: cardBg,
-                      child: InkWell(
-                        onTap: () async {
-                          HapticFeedbackHelper.light();
-                          final ctrl = await _mapCompleter.future;
-                          final target =
-                              _lastCameraTarget ?? _centerDestination;
-                          final nextZoom = ((_lastCameraZoom ?? 13.0) + 1)
-                              .clamp(10.0, 19.0);
-                          ctrl.animateCamera(
-                            CameraUpdate.newCameraPosition(
-                              CameraPosition(target: target, zoom: nextZoom),
+                right: 14,
+                bottom: 16,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(28),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.35 : 0.14,
+                        ),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () async {
+                            HapticFeedbackHelper.light();
+                            final ctrl = await _mapCompleter.future;
+                            final target =
+                                _lastCameraTarget ?? _centerDestination;
+                            final nextZoom = ((_lastCameraZoom ?? 13.0) + 1)
+                                .clamp(10.0, 19.0);
+                            ctrl.animateCamera(
+                              CameraUpdate.newCameraPosition(
+                                CameraPosition(target: target, zoom: nextZoom),
+                              ),
+                            );
+                          },
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(28),
+                          ),
+                          child: SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Icon(
+                              Icons.add_rounded,
+                              color: theme.colorScheme.onSurface,
+                              size: 22,
                             ),
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 40,
-                          height: 40,
-                          child: Icon(
-                            Icons.add,
-                            color: theme.colorScheme.onSurface,
-                            size: 22,
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Material(
-                      elevation: 3,
-                      shadowColor: Colors.black26,
-                      borderRadius: BorderRadius.circular(12),
-                      color: cardBg,
-                      child: InkWell(
-                        onTap: () async {
-                          HapticFeedbackHelper.light();
-                          final ctrl = await _mapCompleter.future;
-                          final target =
-                              _lastCameraTarget ?? _centerDestination;
-                          final nextZoom = ((_lastCameraZoom ?? 13.0) - 1)
-                              .clamp(10.0, 19.0);
-                          ctrl.animateCamera(
-                            CameraUpdate.newCameraPosition(
-                              CameraPosition(target: target, zoom: nextZoom),
+                      Container(
+                        width: 28,
+                        height: 1,
+                        color: isDark ? AppTheme.darkBorder : AppTheme.grey200,
+                      ),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () async {
+                            HapticFeedbackHelper.light();
+                            final ctrl = await _mapCompleter.future;
+                            final target =
+                                _lastCameraTarget ?? _centerDestination;
+                            final nextZoom = ((_lastCameraZoom ?? 13.0) - 1)
+                                .clamp(10.0, 19.0);
+                            ctrl.animateCamera(
+                              CameraUpdate.newCameraPosition(
+                                CameraPosition(target: target, zoom: nextZoom),
+                              ),
+                            );
+                          },
+                          borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(28),
+                          ),
+                          child: SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Icon(
+                              Icons.remove_rounded,
+                              color: theme.colorScheme.onSurface,
+                              size: 22,
                             ),
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 40,
-                          height: 40,
-                          child: Icon(
-                            Icons.remove,
-                            color: theme.colorScheme.onSurface,
-                            size: 22,
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -2828,17 +2843,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             decoration: BoxDecoration(
               color: sheetBg,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(20),
+                top: Radius.circular(28),
               ),
-              boxShadow: isDark
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.08),
-                        blurRadius: 16,
-                        offset: const Offset(0, -4),
-                      ),
-                    ],
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.40 : 0.12),
+                  blurRadius: 24,
+                  offset: const Offset(0, -6),
+                ),
+              ],
             ),
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 280),
@@ -2866,13 +2879,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final secondaryColor = isDark
         ? AppTheme.darkTextSecondary
         : AppTheme.grey600;
+    final fieldBg = isDark ? AppTheme.darkCard : const Color(0xFFF3F3F3);
 
     final hp = ResponsiveHelper.horizontalPadding(context);
     final vp = ResponsiveHelper.verticalPadding(context);
     final bodySize = ResponsiveHelper.bodyFontSize(context);
     final iconSize = ResponsiveHelper.iconSize(context);
-    final br = ResponsiveHelper.borderRadius(context);
     final sp = ResponsiveHelper.spacing(context);
+    final hasDestination =
+        _destinationAddress.isNotEmpty || _destinationLocation != null;
     final dest = _destinationAddress.isNotEmpty
         ? _destinationAddress
         : (_destinationLocation != null
@@ -2881,7 +2896,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     return Padding(
       padding: EdgeInsets.fromLTRB(
         hp,
-        vp,
+        10,
         hp,
         MediaQuery.of(context).padding.bottom + vp,
       ),
@@ -2889,44 +2904,79 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            onTap: () {
-              HapticFeedbackHelper.light();
-              setState(() => _formCollapsed = false);
-            },
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(br * 1.25),
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(
+                color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
+                borderRadius: BorderRadius.circular(4),
+              ),
             ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.place_rounded,
-                  color: AppTheme.accentGold,
-                  size: iconSize,
+          ),
+          Material(
+            color: fieldBg,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              onTap: () {
+                HapticFeedbackHelper.light();
+                setState(() => _formCollapsed = false);
+              },
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: sp + 2,
+                  vertical: sp + 4,
                 ),
-                SizedBox(width: sp),
-                Expanded(
-                  child: Text(
-                    dest,
-                    style: GoogleFonts.poppins(
-                      fontSize: bodySize + 1,
-                      fontWeight: FontWeight.w500,
-                      color: theme.colorScheme.onSurface,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.darkSurfaceContainer
+                            : Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.search_rounded,
+                        color: hasDestination
+                            ? AppTheme.accentGold
+                            : (isDark
+                                  ? AppTheme.darkTextSecondary
+                                  : AppTheme.grey700),
+                        size: iconSize,
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                    SizedBox(width: sp),
+                    Expanded(
+                      child: Text(
+                        dest,
+                        style: GoogleFonts.poppins(
+                          fontSize: bodySize + 2,
+                          fontWeight: FontWeight.w600,
+                          color: hasDestination
+                              ? theme.colorScheme.onSurface
+                              : secondaryColor,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Icon(
+                      Icons.keyboard_arrow_up_rounded,
+                      color: secondaryColor,
+                      size: iconSize + 2,
+                    ),
+                  ],
                 ),
-                Icon(
-                  Icons.keyboard_arrow_up_rounded,
-                  color: secondaryColor,
-                  size: iconSize + 4,
-                ),
-              ],
+              ),
             ),
           ),
           if (_canProceedToStep2) ...[
-            SizedBox(height: sp),
+            SizedBox(height: sp + 2),
             _buildVoirEstimationButton(),
           ],
         ],
@@ -2935,30 +2985,41 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Widget _buildVoirEstimationButton() {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final hp = ResponsiveHelper.horizontalPadding(context);
     final vp = ResponsiveHelper.verticalPadding(context);
     final sp = ResponsiveHelper.spacing(context);
     final bodySize = ResponsiveHelper.bodyFontSize(context);
-    final br = ResponsiveHelper.borderRadius(context);
     final iconSize = ResponsiveHelper.iconSize(context);
+    final enabled =
+        !(_isLoadingAddress || _isCalculatingRoute || !_canProceedToStep2);
+    final bg = isDark ? Colors.white : AppTheme.primaryBlack;
+    final fg = isDark ? AppTheme.primaryBlack : Colors.white;
 
     return SizedBox(
-      height: ResponsiveHelper.primaryButtonHeight(context),
+      height: ResponsiveHelper.primaryButtonHeight(context) + 2,
       width: double.infinity,
       child: ElevatedButton(
-        onPressed:
-            (_isLoadingAddress || _isCalculatingRoute || !_canProceedToStep2)
-            ? null
-            : () {
+        onPressed: enabled
+            ? () {
                 HapticFeedbackHelper.medium();
                 _goToStep2();
-              },
+              }
+            : null,
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppTheme.primaryOrange,
-          foregroundColor: Colors.white,
+          backgroundColor: bg,
+          foregroundColor: fg,
+          disabledBackgroundColor: isDark
+              ? AppTheme.darkBorder
+              : AppTheme.grey300,
+          disabledForegroundColor: isDark
+              ? AppTheme.darkTextTertiary
+              : AppTheme.grey500,
+          elevation: 0,
           padding: EdgeInsets.symmetric(horizontal: hp, vertical: vp),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(br),
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
         child: _isCalculatingRoute
@@ -2969,18 +3030,19 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   SizedBox(
                     width: iconSize,
                     height: iconSize,
-                    child: const CircularProgressIndicator(
+                    child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      valueColor: AlwaysStoppedAnimation<Color>(fg),
                     ),
                   ),
                   SizedBox(width: sp),
                   Text(
                     'Calcul du trajet...',
                     style: GoogleFonts.poppins(
-                      fontSize: bodySize + 2,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
+                      fontSize: bodySize + 1,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                      color: fg,
                     ),
                   ),
                 ],
@@ -2989,8 +3051,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 'Voir l\'estimation',
                 style: GoogleFonts.poppins(
                   fontSize: bodySize + 2,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
+                  color: enabled ? fg : null,
                 ),
               ),
       ),
@@ -3001,23 +3064,24 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
+    final fieldBg = isDark ? const Color(0xFF252525) : const Color(0xFFF3F3F3);
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey200;
     final secondaryColor = isDark
         ? AppTheme.darkTextSecondary
         : AppTheme.grey600;
     final tertiaryColor = isDark ? AppTheme.darkTextTertiary : AppTheme.grey500;
+    final railColor = isDark ? AppTheme.grey600 : AppTheme.grey400;
 
     final hp = ResponsiveHelper.horizontalPadding(context);
     final vp = ResponsiveHelper.verticalPadding(context);
     final sp = ResponsiveHelper.spacing(context);
     final titleSize = ResponsiveHelper.subtitleFontSize(context);
     final bodySize = ResponsiveHelper.bodyFontSize(context);
-    final br = ResponsiveHelper.borderRadius(context);
     final iconSize = ResponsiveHelper.iconSize(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         hp,
-        vp,
+        10,
         hp,
         MediaQuery.of(context).padding.bottom + vp * 1.5,
       ),
@@ -3025,42 +3089,49 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Départ et destination',
-                      style: GoogleFonts.poppins(
-                        fontSize: titleSize,
-                        fontWeight: FontWeight.w700,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                    SizedBox(height: sp * 0.25),
-                    Text(
-                      'Saisissez les adresses ou déplacez le repère sur la carte',
-                      style: GoogleFonts.poppins(
-                        fontSize: bodySize,
-                        color: secondaryColor,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Où allez-vous ?',
+                  style: GoogleFonts.poppins(
+                    fontSize: titleSize + 1,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
                 ),
               ),
-              IconButton(
-                icon: Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: secondaryColor,
-                  size: iconSize + 4,
+              Material(
+                color: fieldBg,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    HapticFeedbackHelper.light();
+                    _formReappearTimer?.cancel();
+                    setState(() => _formCollapsed = true);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: secondaryColor,
+                      size: iconSize + 2,
+                    ),
+                  ),
                 ),
-                onPressed: () {
-                  HapticFeedbackHelper.light();
-                  _formReappearTimer?.cancel();
-                  setState(() => _formCollapsed = true);
-                },
               ),
             ],
           ),
@@ -3072,141 +3143,136 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           SizedBox(height: sp),
           Container(
             decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular(br),
-              border: Border.all(color: borderColor),
-              boxShadow: isDark
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.04),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
+              color: fieldBg,
+              borderRadius: BorderRadius.circular(18),
             ),
-            child: Column(
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(hp, 4, hp * 0.5, 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: iconSize + 2,
-                        child: Center(
-                          child: Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryOrange,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppTheme.primaryOrange.withOpacity(
-                                    0.3,
-                                  ),
-                                  blurRadius: 4,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: sp),
-                      Expanded(
-                        child: TextField(
-                          controller: _pickupController,
-                          focusNode: _pickupFocusNode,
-                          onTap: _onPickupFieldTap,
-                          onChanged: (v) {
-                            if (v.trim() != _pickupAddress.trim()) {
-                              setState(() {
-                                _pickupCoordsLocked = false;
-                                _pickupFromMyPosition = false;
-                                _invalidatePriceQuote();
-                              });
-                            }
-                            _searchPickup(v);
-                          },
-                          decoration: InputDecoration(
-                            hintText: 'Point de départ',
-                            isDense: true,
-                            border: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 0,
-                              vertical: vp,
-                            ),
-                            hintStyle: GoogleFonts.poppins(
-                              fontSize: bodySize + 1,
-                              color: tertiaryColor,
-                            ),
-                          ),
-                          style: GoogleFonts.poppins(
-                            fontSize: bodySize + 1,
-                            fontWeight: FontWeight.w500,
+            padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 18,
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 18),
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
                             color: theme.colorScheme.onSurface,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppTheme.accentGold,
+                              width: 2,
+                            ),
                           ),
                         ),
-                      ),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: sp,
-                            vertical: sp * 0.5,
+                        Expanded(
+                          child: Container(
+                            width: 2,
+                            margin: const EdgeInsets.symmetric(vertical: 4),
+                            decoration: BoxDecoration(
+                              color: railColor.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: _isMyPositionLoading
-                            ? null
-                            : _useMyLocationForPickup,
-                        child: _isMyPositionLoading
-                            ? SizedBox(
-                                width: iconSize,
-                                height: iconSize,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppTheme.primaryOrange,
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: AppTheme.accentGold,
+                            borderRadius: BorderRadius.circular(2.5),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: sp),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _pickupController,
+                                focusNode: _pickupFocusNode,
+                                onTap: _onPickupFieldTap,
+                                onChanged: (v) {
+                                  if (v.trim() != _pickupAddress.trim()) {
+                                    setState(() {
+                                      _pickupCoordsLocked = false;
+                                      _pickupFromMyPosition = false;
+                                      _invalidatePriceQuote();
+                                    });
+                                  }
+                                  _searchPickup(v);
+                                },
+                                decoration: InputDecoration(
+                                  hintText: 'Point de départ',
+                                  isDense: true,
+                                  border: InputBorder.none,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 0,
+                                    vertical: vp + 2,
+                                  ),
+                                  hintStyle: GoogleFonts.poppins(
+                                    fontSize: bodySize + 1,
+                                    fontWeight: FontWeight.w500,
+                                    color: tertiaryColor,
+                                  ),
                                 ),
-                              )
-                            : Text(
-                                'Ma position',
                                 style: GoogleFonts.poppins(
-                                  fontSize: bodySize,
+                                  fontSize: bodySize + 1,
                                   fontWeight: FontWeight.w600,
-                                  color: AppTheme.primaryOrange,
+                                  color: theme.colorScheme.onSurface,
                                 ),
                               ),
-                      ),
-                    ],
-                  ),
-                ),
-                Divider(
-                  height: 1,
-                  thickness: 1,
-                  indent: iconSize + 2 + sp + 8,
-                  endIndent: hp,
-                  color: borderColor,
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(hp, 4, hp, 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: iconSize + 2,
-                        child: Center(
-                          child: Icon(
-                            Icons.place_rounded,
-                            size: iconSize,
-                            color: AppTheme.accentGold,
-                          ),
+                            ),
+                            Tooltip(
+                              message: 'Ma position',
+                              child: Material(
+                                color: isDark
+                                    ? AppTheme.darkSurfaceContainer
+                                    : Colors.white,
+                                shape: const CircleBorder(),
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: _isMyPositionLoading
+                                      ? null
+                                      : _useMyLocationForPickup,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(9),
+                                    child: _isMyPositionLoading
+                                        ? SizedBox(
+                                            width: iconSize - 2,
+                                            height: iconSize - 2,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: AppTheme.primaryOrange,
+                                            ),
+                                          )
+                                        : Icon(
+                                            Icons.my_location_rounded,
+                                            size: iconSize - 1,
+                                            color: AppTheme.primaryOrange,
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      SizedBox(width: sp),
-                      Expanded(
-                        child: TextField(
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: borderColor.withValues(alpha: 0.85),
+                        ),
+                        TextField(
                           controller: _destinationController,
                           focusNode: _destinationFocusNode,
                           textInputAction: TextInputAction.done,
@@ -3227,39 +3293,51 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                           onEditingComplete: () =>
                               _geocodeDestinationFromField(),
                           decoration: InputDecoration(
-                            hintText: 'Où allez-vous ?',
+                            hintText: 'Destination',
                             isDense: true,
                             border: InputBorder.none,
                             contentPadding: EdgeInsets.symmetric(
                               horizontal: 0,
-                              vertical: vp,
+                              vertical: vp + 2,
                             ),
                             hintStyle: GoogleFonts.poppins(
                               fontSize: bodySize + 1,
+                              fontWeight: FontWeight.w500,
                               color: tertiaryColor,
                             ),
                           ),
                           style: GoogleFonts.poppins(
                             fontSize: bodySize + 1,
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w600,
                             color: theme.colorScheme.onSurface,
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           if (_showPickupSuggestions)
             Container(
-              margin: const EdgeInsets.only(top: 8),
+              margin: const EdgeInsets.only(top: 10),
               constraints: const BoxConstraints(maxHeight: 160),
               decoration: BoxDecoration(
                 color: cardBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: borderColor),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: borderColor.withValues(alpha: 0.7),
+                ),
+                boxShadow: isDark
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          blurRadius: 12,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
               ),
               child: _isSearchingPickup
                   ? Padding(
@@ -3279,6 +3357,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                             'Recherche...',
                             style: GoogleFonts.poppins(
                               fontSize: 14,
+                              fontWeight: FontWeight.w500,
                               color: secondaryColor,
                             ),
                           ),
@@ -3296,35 +3375,61 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         ),
                       ),
                     )
-                  : ListView.builder(
+                  : ListView.separated(
                       shrinkWrap: true,
                       itemCount: _pickupSuggestions.length,
+                      separatorBuilder: (_, _) => Divider(
+                        height: 1,
+                        indent: 56,
+                        color: borderColor.withValues(alpha: 0.7),
+                      ),
                       itemBuilder: (_, i) {
                         final s = _pickupSuggestions[i];
-                        return ListTile(
-                          dense: true,
-                          leading: Icon(
-                            Icons.place,
-                            size: 20,
-                            color: secondaryColor,
-                          ),
-                          title: Text(
-                            s.address,
-                            style: GoogleFonts.poppins(
-                              fontSize: 14,
-                              color: theme.colorScheme.onSurface,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        return InkWell(
                           onTap: () => _selectPickupSuggestion(s),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: fieldBg,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.place_outlined,
+                                    size: 18,
+                                    color: secondaryColor,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    s.address,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      color: theme.colorScheme.onSurface,
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         );
                       },
                     ),
             ),
           if (_isLoadingAddress)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(top: 10),
               child: Row(
                 children: [
                   SizedBox(
@@ -3340,6 +3445,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     'Chargement de l\'adresse...',
                     style: GoogleFonts.poppins(
                       fontSize: 12,
+                      fontWeight: FontWeight.w500,
                       color: secondaryColor,
                     ),
                   ),
@@ -3348,36 +3454,77 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             ),
           if (_showDestinationSuggestions && _destinationSuggestions.isNotEmpty)
             Container(
-              margin: const EdgeInsets.only(top: 8),
+              margin: const EdgeInsets.only(top: 10),
               constraints: const BoxConstraints(maxHeight: 200),
               decoration: BoxDecoration(
                 color: cardBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: borderColor),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: borderColor.withValues(alpha: 0.7),
+                ),
+                boxShadow: isDark
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          blurRadius: 12,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
               ),
-              child: ListView.builder(
+              child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: _destinationSuggestions.length,
+                separatorBuilder: (_, _) => Divider(
+                  height: 1,
+                  indent: 56,
+                  color: borderColor.withValues(alpha: 0.7),
+                ),
                 itemBuilder: (_, i) {
                   final s = _destinationSuggestions[i];
-                  return ListTile(
-                    dense: true,
-                    leading: Icon(Icons.place, size: 20, color: secondaryColor),
-                    title: Text(
-                      s.address,
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  return InkWell(
                     onTap: () => _selectDestinationSuggestion(s),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: fieldBg,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.place_outlined,
+                              size: 18,
+                              color: secondaryColor,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              s.address,
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   );
                 },
               ),
             ),
-          SizedBox(height: sp),
+          SizedBox(height: sp + 2),
           _buildVoirEstimationButton(),
         ],
       ),

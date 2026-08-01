@@ -120,6 +120,13 @@ flutter {
     source = "../.."
 }
 
+// Navigation SDK embarque Maps SDK : exclure play-services-maps transitif
+// pour éviter les « Duplicate class » avec google_maps_flutter.
+configurations.all {
+    exclude(group = "com.google.android.gms", module = "play-services-maps")
+}
+
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // Navigation SDK 7.7+ : flavor nio + version >= 2.1.5
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }

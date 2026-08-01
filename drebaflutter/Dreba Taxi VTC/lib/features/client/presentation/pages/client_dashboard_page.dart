@@ -810,6 +810,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                   onNotificationsPressed: () => _showNotifications(context),
                   onFavoritesPressed: () => context.push('/favorites'),
                   profilePhotoUrl: _clientData?.profilePhotoUrl,
+                  userLastName: _clientData?.lastName,
                   onProfilePressed: _openClientProfile,
                 ),
               ),

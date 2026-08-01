@@ -73,6 +73,9 @@ class ReservationUberFlowPage extends StatefulWidget {
   /// Photo de profil (header embarqué).
   final String? profilePhotoUrl;
 
+  /// Nom de famille pour le salut du header étape 1 (« Salut Dupont »).
+  final String? userLastName;
+
   /// Appelé au clic sur le bouton profil dans l'AppBar quand embedded.
   final VoidCallback? onProfilePressed;
 
@@ -89,6 +92,7 @@ class ReservationUberFlowPage extends StatefulWidget {
     this.onLostItemsHistoryPressed,
     this.onLogoutPressed,
     this.profilePhotoUrl,
+    this.userLastName,
     this.onProfilePressed,
   });
 
@@ -2476,6 +2480,22 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
+  /// Titre AppBar étape 1 : « Salut {Nom} » (sans prénom).
+  String get _step1GreetingTitle {
+    final fromWidget = widget.userLastName?.trim() ?? '';
+    if (fromWidget.isNotEmpty) return 'Salut $fromWidget';
+    final fromSession = _lastNameFromFullName(_clientName);
+    if (fromSession.isNotEmpty) return 'Salut $fromSession';
+    return 'Salut';
+  }
+
+  /// Extrait le nom de famille d’un libellé « Prénom Nom … ».
+  static String _lastNameFromFullName(String fullName) {
+    final parts = fullName.trim().split(RegExp(r'\s+'));
+    if (parts.length <= 1) return '';
+    return parts.sublist(1).join(' ').trim();
+  }
+
   @override
   Widget build(BuildContext context) {
     final showBackButton = !widget.embeddedInDashboard || _step > 1;
@@ -2517,7 +2537,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             : null,
         title: Text(
           _step == 1
-              ? 'Où allez-vous ?'
+              ? _step1GreetingTitle
               : _step == 2
               ? 'Ir ma koy no?'
               : 'Confirmer votre course',

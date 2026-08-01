@@ -3146,53 +3146,57 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               color: fieldBg,
               borderRadius: BorderRadius.circular(18),
             ),
-            padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+            clipBehavior: Clip.antiAlias,
+            padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
             child: IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(
-                    width: 18,
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 18),
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.onSurface,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: AppTheme.accentGold,
-                              width: 2,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Container(
-                            width: 2,
-                            margin: const EdgeInsets.symmetric(vertical: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: SizedBox(
+                      width: 18,
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 10,
+                            height: 10,
                             decoration: BoxDecoration(
-                              color: railColor.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(2),
+                              color: theme.colorScheme.onSurface,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppTheme.accentGold,
+                                width: 2,
+                              ),
                             ),
                           ),
-                        ),
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: AppTheme.accentGold,
-                            borderRadius: BorderRadius.circular(2.5),
+                          Expanded(
+                            child: Center(
+                              child: Container(
+                                width: 2,
+                                decoration: BoxDecoration(
+                                  color: railColor.withValues(alpha: 0.55),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 18),
-                      ],
+                          Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: AppTheme.accentGold,
+                              borderRadius: BorderRadius.circular(2.5),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   SizedBox(width: sp),
                   Expanded(
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.center,
@@ -3218,7 +3222,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                   border: InputBorder.none,
                                   contentPadding: EdgeInsets.symmetric(
                                     horizontal: 0,
-                                    vertical: vp + 2,
+                                    vertical: vp,
                                   ),
                                   hintStyle: GoogleFonts.poppins(
                                     fontSize: bodySize + 1,
@@ -3298,7 +3302,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                             border: InputBorder.none,
                             contentPadding: EdgeInsets.symmetric(
                               horizontal: 0,
-                              vertical: vp + 2,
+                              vertical: vp,
                             ),
                             hintStyle: GoogleFonts.poppins(
                               fontSize: bodySize + 1,

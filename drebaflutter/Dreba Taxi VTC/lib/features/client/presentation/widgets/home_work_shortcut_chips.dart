@@ -70,14 +70,16 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
     required PlaceType type,
   }) {
     final hasPlace = place != null;
-    final chipColor = type == PlaceType.home
-        ? const Color(0xFF10B981)
-        : const Color(0xFF3B82F6);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF252525) : const Color(0xFFF3F3F3);
+    final fg = theme.colorScheme.onSurface;
+    final muted = isDark ? const Color(0xFFB0B0B0) : const Color(0xFF616161);
     return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
+      color: bg,
+      borderRadius: BorderRadius.circular(28),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(28),
         onTap: () {
           if (hasPlace) {
             widget.onPlaceSelected(place);
@@ -86,32 +88,23 @@ class _HomeWorkShortcutChipsState extends State<HomeWorkShortcutChips> {
           }
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 1),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: chipColor),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 15, color: chipColor),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    hasPlace ? label : '+ $label',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: chipColor,
-                    ),
-                  ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: hasPlace ? fg : muted),
+              const SizedBox(width: 8),
+              Text(
+                hasPlace ? label : '+ $label',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: hasPlace ? fg : muted,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

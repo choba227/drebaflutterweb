@@ -3146,60 +3146,57 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               color: fieldBg,
               borderRadius: BorderRadius.circular(18),
             ),
-            clipBehavior: Clip.antiAlias,
-            padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: SizedBox(
-                      width: 18,
-                      child: Column(
-                        children: [
-                          Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.onSurface,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: AppTheme.accentGold,
-                                width: 2,
-                              ),
-                            ),
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 96,
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.onSurface,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: AppTheme.accentGold,
+                            width: 2,
                           ),
-                          Expanded(
-                            child: Center(
-                              child: Container(
-                                width: 2,
-                                decoration: BoxDecoration(
-                                  color: railColor.withValues(alpha: 0.55),
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                            ),
-                          ),
-                          Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: AppTheme.accentGold,
-                              borderRadius: BorderRadius.circular(2.5),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      Expanded(
+                        child: Center(
+                          child: Container(
+                            width: 2,
+                            decoration: BoxDecoration(
+                              color: railColor.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: AppTheme.accentGold,
+                          borderRadius: BorderRadius.circular(2.5),
+                        ),
+                      ),
+                    ],
                   ),
-                  SizedBox(width: sp),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
+                ),
+                SizedBox(width: sp),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        height: 48,
+                        child: Row(
                           children: [
                             Expanded(
                               child: TextField(
@@ -3220,10 +3217,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                   hintText: 'Point de départ',
                                   isDense: true,
                                   border: InputBorder.none,
-                                  contentPadding: EdgeInsets.symmetric(
-                                    horizontal: 0,
-                                    vertical: vp,
-                                  ),
+                                  contentPadding: EdgeInsets.zero,
                                   hintStyle: GoogleFonts.poppins(
                                     fontSize: bodySize + 1,
                                     fontWeight: FontWeight.w500,
@@ -3233,6 +3227,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                 style: GoogleFonts.poppins(
                                   fontSize: bodySize + 1,
                                   fontWeight: FontWeight.w600,
+                                  height: 1.2,
                                   color: theme.colorScheme.onSurface,
                                 ),
                               ),
@@ -3250,7 +3245,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                       ? null
                                       : _useMyLocationForPickup,
                                   child: Padding(
-                                    padding: const EdgeInsets.all(9),
+                                    padding: const EdgeInsets.all(8),
                                     child: _isMyPositionLoading
                                         ? SizedBox(
                                             width: iconSize - 2,
@@ -3271,56 +3266,60 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                             ),
                           ],
                         ),
-                        Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: borderColor.withValues(alpha: 0.85),
-                        ),
-                        TextField(
-                          controller: _destinationController,
-                          focusNode: _destinationFocusNode,
-                          textInputAction: TextInputAction.done,
-                          onTap: _onDestinationFieldTap,
-                          onChanged: (v) {
-                            if (v.trim() != _destinationAddress.trim()) {
-                              setState(() {
-                                _destinationCoordsLocked = false;
-                                _invalidatePriceQuote();
-                              });
-                              _searchDestination(v);
-                            }
-                          },
-                          onSubmitted: (_) {
-                            FocusScope.of(context).unfocus();
-                            _geocodeDestinationFromField();
-                          },
-                          onEditingComplete: () =>
-                              _geocodeDestinationFromField(),
-                          decoration: InputDecoration(
-                            hintText: 'Destination',
-                            isDense: true,
-                            border: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 0,
-                              vertical: vp,
+                      ),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: borderColor.withValues(alpha: 0.85),
+                      ),
+                      SizedBox(
+                        height: 48,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextField(
+                            controller: _destinationController,
+                            focusNode: _destinationFocusNode,
+                            textInputAction: TextInputAction.done,
+                            onTap: _onDestinationFieldTap,
+                            onChanged: (v) {
+                              if (v.trim() != _destinationAddress.trim()) {
+                                setState(() {
+                                  _destinationCoordsLocked = false;
+                                  _invalidatePriceQuote();
+                                });
+                                _searchDestination(v);
+                              }
+                            },
+                            onSubmitted: (_) {
+                              FocusScope.of(context).unfocus();
+                              _geocodeDestinationFromField();
+                            },
+                            onEditingComplete: () =>
+                                _geocodeDestinationFromField(),
+                            decoration: InputDecoration(
+                              hintText: 'Destination',
+                              isDense: true,
+                              border: InputBorder.none,
+                              contentPadding: EdgeInsets.zero,
+                              hintStyle: GoogleFonts.poppins(
+                                fontSize: bodySize + 1,
+                                fontWeight: FontWeight.w500,
+                                color: tertiaryColor,
+                              ),
                             ),
-                            hintStyle: GoogleFonts.poppins(
+                            style: GoogleFonts.poppins(
                               fontSize: bodySize + 1,
-                              fontWeight: FontWeight.w500,
-                              color: tertiaryColor,
+                              fontWeight: FontWeight.w600,
+                              height: 1.2,
+                              color: theme.colorScheme.onSurface,
                             ),
                           ),
-                          style: GoogleFonts.poppins(
-                            fontSize: bodySize + 1,
-                            fontWeight: FontWeight.w600,
-                            color: theme.colorScheme.onSurface,
-                          ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           if (_showPickupSuggestions)

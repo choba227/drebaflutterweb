@@ -15,15 +15,15 @@ class GoogleMapsConfig {
   static const String directionsPath = '/maps/api/directions/json';
   static const String geocodePath = '/maps/api/geocode/json';
 
-  /// Style light Uber/Bolt : gris argenté luxe, routes nettes, POI labels ON (Niamey).
-  /// Pins / logique inchangés — style carte uniquement.
+  /// Style light Uber/Bolt (gris argenté).
+  /// Important web Flutter : uniquement `color` / `visibility` — pas de
+  /// weight / lightness / saturation (sinon TypeError et carte blanche).
   static const String mapStyleDrebaLight = '''
 [
   {"elementType":"geometry","stylers":[{"color":"#EDEDED"}]},
-  {"elementType":"labels.icon","stylers":[{"saturation":-100},{"lightness":20}]},
   {"elementType":"labels.text.fill","stylers":[{"color":"#6B6B6B"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#F5F5F5"},{"weight":2.5}]},
-  {"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#C8C8C8"},{"weight":0.6}]},
+  {"elementType":"labels.text.stroke","stylers":[{"color":"#F5F5F5"}]},
+  {"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#C8C8C8"}]},
   {"featureType":"administrative.land_parcel","elementType":"labels","stylers":[{"visibility":"off"}]},
   {"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#8A8A8A"}]},
   {"featureType":"landscape","elementType":"geometry","stylers":[{"color":"#E8E8E8"}]},
@@ -58,7 +58,7 @@ class GoogleMapsConfig {
   /// Alias compatibilité — pointe vers le style light gris Uber/Bolt.
   static const String mapStyleLightGray = mapStyleDrebaLight;
 
-  /// Style économie (réseau faible) : même palette grise, géométrie simplifiée, labels routes ON.
+  /// Style économie (réseau faible) : même palette grise, géométrie simplifiée.
   static const String mapStyleEconomy = '''
 [
   {"elementType":"geometry","stylers":[{"color":"#EEEEEE"}]},
@@ -80,10 +80,9 @@ class GoogleMapsConfig {
   static const String mapStyleDark = '''
 [
   {"elementType":"geometry","stylers":[{"color":"#1C1C1E"}]},
-  {"elementType":"labels.icon","stylers":[{"saturation":-100},{"lightness":-10}]},
   {"elementType":"labels.text.fill","stylers":[{"color":"#A8A8A8"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#1C1C1E"},{"weight":2.5}]},
-  {"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#3A3A3C"},{"weight":0.6}]},
+  {"elementType":"labels.text.stroke","stylers":[{"color":"#1C1C1E"}]},
+  {"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#3A3A3C"}]},
   {"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#8E8E93"}]},
   {"featureType":"landscape","elementType":"geometry","stylers":[{"color":"#1C1C1E"}]},
   {"featureType":"landscape.man_made","elementType":"geometry","stylers":[{"color":"#242426"}]},

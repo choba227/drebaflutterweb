@@ -5091,6 +5091,43 @@ class _FluxSection extends StatelessWidget {
     }
   }
 
+  static String _labelForStatus(String status) {
+    switch (status) {
+      case 'completed':
+        return 'Terminé';
+      case 'pending':
+        return 'En attente';
+      case 'approved':
+        return 'Approuvé';
+      case 'rejected':
+        return 'Refusé';
+      case 'cancelled':
+        return 'Annulé';
+      case 'failed':
+        return 'Échoué';
+      default:
+        return status.isNotEmpty ? status : '—';
+    }
+  }
+
+  /// Affiche le solde ops seulement s'il a bougé, ou s'il n'y a pas de snapshot gains.
+  static bool _shouldShowOperationalBalance(tx_model.Transaction t) {
+    if (t.balanceBefore == null || t.balanceAfter == null) return false;
+    final opsChanged = (t.balanceBefore! - t.balanceAfter!).abs() > 0.009;
+    if (opsChanged) return true;
+    final hasGains =
+        t.withdrawableBefore != null && t.withdrawableAfter != null;
+    // Retrait / gains : ne pas afficher un solde ops plat trompeur.
+    if (t.type == 'withdrawal' || t.type == 'ride_credit') {
+      return !hasGains;
+    }
+    return !hasGains;
+  }
+
+  static bool _shouldShowWithdrawableBalance(tx_model.Transaction t) {
+    return t.withdrawableBefore != null && t.withdrawableAfter != null;
+  }
+
   static String _receiptTitleForType(String type) {
     switch (type) {
       case 'recharge':
@@ -5179,166 +5216,312 @@ class _FluxSection extends StatelessWidget {
     final secondaryColor = isDark
         ? AppTheme.darkTextSecondary
         : AppTheme.grey600;
+    final canCancelWithdrawal = driverId != null &&
+        driverId.isNotEmpty &&
+        t.type == 'withdrawal' &&
+        t.status == 'pending' &&
+        (t.transactionId != null && t.transactionId!.isNotEmpty ||
+            (t.withdrawalId != null && t.withdrawalId!.isNotEmpty));
 
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) => Container(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: MediaQuery.of(ctx).padding.bottom + 24,
-        ),
-        decoration: BoxDecoration(
-          color: sheetBg,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 20),
-                decoration: BoxDecoration(
-                  color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+      builder: (ctx) {
+        var cancelling = false;
+        return StatefulBuilder(
+          builder: (ctx, setModalState) => Container(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 20,
+              bottom: MediaQuery.of(ctx).padding.bottom + 24,
+            ),
+            decoration: BoxDecoration(
+              color: sheetBg,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
               ),
             ),
-            Text(
-              'Détail de l\'opération',
-              style: GoogleFonts.poppins(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: titleColor,
-              ),
-            ),
-            const SizedBox(height: 16),
-            _detailRow(ctx, 'Type', _labelForType(t.type), titleColor),
-            _detailRow(
-              ctx,
-              'Date',
-              t.timestamp != null
-                  ? DateFormat('dd/MM/yyyy à HH:mm', 'fr').format(t.timestamp!)
-                  : (t.createdAt != null
-                        ? DateFormat(
-                            'dd/MM/yyyy à HH:mm',
-                            'fr',
-                          ).format(t.createdAt!)
-                        : '—'),
-              secondaryColor,
-            ),
-            _detailRow(
-              ctx,
-              'Montant',
-              '${displayAmount < 0 ? '' : '+'}${numberFormat.format(displayAmount.round())} FCFA',
-              amountColor,
-              isAmount: true,
-            ),
-            if (t.balanceBefore != null && t.balanceAfter != null) ...[
-              _detailRow(
-                ctx,
-                'Solde avant',
-                '${numberFormat.format(t.balanceBefore!.round())} FCFA',
-                secondaryColor,
-              ),
-              _detailRow(
-                ctx,
-                'Solde après',
-                '${numberFormat.format(t.balanceAfter!.round())} FCFA',
-                amountColor,
-              ),
-            ],
-            if (t.status.isNotEmpty)
-              _detailRow(
-                ctx,
-                'Statut',
-                t.status == 'completed' ? 'Terminé' : t.status,
-                secondaryColor,
-              ),
-            if (t.paymentMethod != null && t.paymentMethod!.isNotEmpty)
-              _detailRow(ctx, 'Moyen', t.paymentMethod!, secondaryColor),
-            const SizedBox(height: 24),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      final statusLabel = t.status == 'completed'
-                          ? 'Terminé'
-                          : t.status == 'pending'
-                          ? 'En attente'
-                          : t.status == 'failed'
-                          ? 'Échoué'
-                          : t.status.isNotEmpty
-                          ? t.status
-                          : '—';
-                      TransactionReceiptWidget.showReceiptDialog(
-                        context,
-                        data: TransactionReceiptData(
-                          receiptTitle: _receiptTitleForType(t.type),
-                          operationType: _labelForType(t.type),
-                          amount: displayAmount,
-                          dateTime:
-                              t.timestamp ?? t.createdAt ?? DateTime.now(),
-                          statusLabel: statusLabel,
-                          paymentMethod: t.paymentMethod,
-                          reference: t.transactionId,
-                          bookingId: t.bookingId,
-                          beneficiaryName: null,
-                          isDebit: isDeduction,
-                          balanceBefore: t.balanceBefore,
-                          balanceAfter: t.balanceAfter,
-                          withdrawableBefore: t.withdrawableBefore,
-                          withdrawableAfter: t.withdrawableAfter,
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.receipt_long, size: 20),
-                    label: const Text('Télécharger le reçu'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: theme.colorScheme.primary,
-                      foregroundColor: theme.colorScheme.onPrimary,
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 20),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 ),
-                if (driverId != null &&
-                    (t.type == 'withdrawal' ||
-                        t.type == 'recharge' ||
-                        t.type == 'ride_credit'))
-                  SizedBox(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        context.go('/driver-dashboard?tab=2&financesSegment=1');
-                      },
-                      icon: const Icon(Icons.account_balance_wallet, size: 20),
-                      label: const Text('Portefeuille'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: theme.colorScheme.primary,
-                        side: BorderSide(color: theme.colorScheme.primary),
+                Text(
+                  'Détail de l\'opération',
+                  style: GoogleFonts.poppins(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: titleColor,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _detailRow(ctx, 'Type', _labelForType(t.type), titleColor),
+                _detailRow(
+                  ctx,
+                  'Date',
+                  t.timestamp != null
+                      ? DateFormat(
+                          'dd/MM/yyyy à HH:mm',
+                          'fr',
+                        ).format(t.timestamp!)
+                      : (t.createdAt != null
+                            ? DateFormat(
+                                'dd/MM/yyyy à HH:mm',
+                                'fr',
+                              ).format(t.createdAt!)
+                            : '—'),
+                  secondaryColor,
+                ),
+                _detailRow(
+                  ctx,
+                  'Montant',
+                  '${displayAmount < 0 ? '' : '+'}${numberFormat.format(displayAmount.round())} FCFA',
+                  amountColor,
+                  isAmount: true,
+                ),
+                if (_shouldShowWithdrawableBalance(t)) ...[
+                  _detailRow(
+                    ctx,
+                    'Gains retirables avant',
+                    '${numberFormat.format(t.withdrawableBefore!.round())} FCFA',
+                    secondaryColor,
+                  ),
+                  _detailRow(
+                    ctx,
+                    'Gains retirables après',
+                    '${numberFormat.format(t.withdrawableAfter!.round())} FCFA',
+                    amountColor,
+                  ),
+                ],
+                if (_shouldShowOperationalBalance(t)) ...[
+                  _detailRow(
+                    ctx,
+                    'Solde op. avant',
+                    '${numberFormat.format(t.balanceBefore!.round())} FCFA',
+                    secondaryColor,
+                  ),
+                  _detailRow(
+                    ctx,
+                    'Solde op. après',
+                    '${numberFormat.format(t.balanceAfter!.round())} FCFA',
+                    amountColor,
+                  ),
+                ],
+                if (t.status.isNotEmpty)
+                  _detailRow(
+                    ctx,
+                    'Statut',
+                    _labelForStatus(t.status),
+                    secondaryColor,
+                  ),
+                if (t.paymentMethod != null && t.paymentMethod!.isNotEmpty)
+                  _detailRow(ctx, 'Moyen', t.paymentMethod!, secondaryColor),
+                if (canCancelWithdrawal) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Vous pouvez annuler tant que le retrait n\'est pas approuvé. Les gains seront remis dans « Argent retirables ».',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: secondaryColor,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    if (canCancelWithdrawal)
+                      SizedBox(
+                        child: OutlinedButton.icon(
+                          onPressed: cancelling
+                              ? null
+                              : () async {
+                                  final confirmed = await showDialog<bool>(
+                                    context: ctx,
+                                    builder: (dCtx) => AlertDialog(
+                                      title: Text(
+                                        'Annuler le retrait ?',
+                                        style: GoogleFonts.poppins(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      content: Text(
+                                        'La demande de ${numberFormat.format(t.amount.round())} FCFA sera annulée et les gains seront de nouveau disponibles.',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(dCtx, false),
+                                          child: const Text('Non'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () =>
+                                              Navigator.pop(dCtx, true),
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: AppTheme.errorRed,
+                                          ),
+                                          child: const Text('Oui, annuler'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                  if (confirmed != true || !ctx.mounted) {
+                                    return;
+                                  }
+                                  setModalState(() => cancelling = true);
+                                  HapticFeedbackHelper.medium();
+                                  final ok = await FirestoreService()
+                                      .cancelDriverWithdrawalForTransaction(
+                                    driverId: driverId,
+                                    transactionId: t.transactionId ?? '',
+                                    withdrawalId: t.withdrawalId,
+                                  );
+                                  if (!ctx.mounted) return;
+                                  if (ok) {
+                                    Navigator.pop(ctx);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Retrait annulé. Gains remis dans Argent retirables.',
+                                          style: GoogleFonts.poppins(),
+                                        ),
+                                        backgroundColor:
+                                            AppTheme.primaryGreen,
+                                      ),
+                                    );
+                                  } else {
+                                    setModalState(() => cancelling = false);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Impossible d\'annuler ce retrait (déjà traité ou introuvable).',
+                                          style: GoogleFonts.poppins(),
+                                        ),
+                                        backgroundColor: AppTheme.errorRed,
+                                      ),
+                                    );
+                                  }
+                                },
+                          icon: cancelling
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.cancel_outlined, size: 20),
+                          label: Text(
+                            cancelling
+                                ? 'Annulation…'
+                                : 'Annuler la demande',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.errorRed,
+                            side: const BorderSide(color: AppTheme.errorRed),
+                          ),
+                        ),
+                      ),
+                    SizedBox(
+                      child: FilledButton.icon(
+                        onPressed: () {
+                          final statusLabel = _labelForStatus(t.status);
+                          TransactionReceiptWidget.showReceiptDialog(
+                            context,
+                            data: TransactionReceiptData(
+                              receiptTitle: _receiptTitleForType(t.type),
+                              operationType: _labelForType(t.type),
+                              amount: displayAmount,
+                              dateTime: t.timestamp ??
+                                  t.createdAt ??
+                                  DateTime.now(),
+                              statusLabel: statusLabel,
+                              paymentMethod: t.paymentMethod,
+                              reference: t.transactionId,
+                              bookingId: t.bookingId,
+                              beneficiaryName: null,
+                              isDebit: isDeduction,
+                              balanceBefore: _shouldShowOperationalBalance(t)
+                                  ? t.balanceBefore
+                                  : null,
+                              balanceAfter: _shouldShowOperationalBalance(t)
+                                  ? t.balanceAfter
+                                  : null,
+                              withdrawableBefore:
+                                  _shouldShowWithdrawableBalance(t)
+                                  ? t.withdrawableBefore
+                                  : null,
+                              withdrawableAfter:
+                                  _shouldShowWithdrawableBalance(t)
+                                  ? t.withdrawableAfter
+                                  : null,
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.receipt_long, size: 20),
+                        label: const Text('Télécharger le reçu'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: theme.colorScheme.primary,
+                          foregroundColor: theme.colorScheme.onPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text(
-                    'Fermer',
-                    style: GoogleFonts.poppins(color: secondaryColor),
-                  ),
+                    if (driverId != null &&
+                        (t.type == 'withdrawal' ||
+                            t.type == 'recharge' ||
+                            t.type == 'ride_credit'))
+                      SizedBox(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            context.go(
+                              '/driver-dashboard?tab=2&financesSegment=1',
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.account_balance_wallet,
+                            size: 20,
+                          ),
+                          label: const Text('Portefeuille'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: theme.colorScheme.primary,
+                            side: BorderSide(
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(
+                        'Fermer',
+                        style: GoogleFonts.poppins(color: secondaryColor),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -5355,7 +5538,7 @@ class _FluxSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 100,
+            width: 140,
             child: Text(
               '$label :',
               style: GoogleFonts.poppins(
@@ -5419,6 +5602,23 @@ class _FluxSection extends StatelessWidget {
                       color: colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  if (t.type == 'withdrawal' &&
+                      t.status.isNotEmpty &&
+                      t.status != 'completed') ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      _labelForStatus(t.status),
+                      style: GoogleFonts.poppins(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: t.status == 'pending'
+                            ? AppTheme.warningOrange
+                            : t.status == 'cancelled' || t.status == 'rejected'
+                            ? AppTheme.errorRed
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                   if (t.paymentMethod != null &&
                       t.paymentMethod!.trim().isNotEmpty) ...[
                     const SizedBox(height: 2),

@@ -27,6 +27,8 @@ class Transaction {
   final double? withdrawableAfter;
   /// Identifiant course liée.
   final String? bookingId;
+  /// Lien vers `driverWithdrawals/{id}` (retraits).
+  final String? withdrawalId;
 
   Transaction({
     this.transactionId,
@@ -49,6 +51,7 @@ class Transaction {
     this.withdrawableBefore,
     this.withdrawableAfter,
     this.bookingId,
+    this.withdrawalId,
   });
 
   factory Transaction.fromFirestore(DocumentSnapshot doc) {
@@ -86,6 +89,7 @@ class Transaction {
               ? (data['withdrawableEarningsAfter'] as num).toDouble()
               : null,
       bookingId: data['bookingId']?.toString(),
+      withdrawalId: data['withdrawalId']?.toString(),
     );
   }
 
@@ -111,6 +115,7 @@ class Transaction {
       if (withdrawableBefore != null) 'withdrawableBefore': withdrawableBefore,
       if (withdrawableAfter != null) 'withdrawableAfter': withdrawableAfter,
       if (bookingId != null) 'bookingId': bookingId,
+      if (withdrawalId != null) 'withdrawalId': withdrawalId,
     };
   }
 }

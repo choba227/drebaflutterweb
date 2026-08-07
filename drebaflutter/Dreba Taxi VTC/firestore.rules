@@ -170,11 +170,12 @@ service cloud.firestore {
     match /driverWithdrawals/{id} {
       allow create: if isAuthenticated();
       allow read: if isAuthenticated();
-      // Le chauffeur peut annuler uniquement un retrait en attente (pending), jamais un retrait déjà approuvé
+      // Annulation chauffeur : pending → cancelled uniquement (driverId inchangé).
+      // Pas de check auth.uid == driverId : l'ID wallet est souvent phone/canonique ≠ UID.
       allow update: if isAuthenticated()
-        && resource.data.driverId == request.auth.uid
         && resource.data.status == 'pending'
-        && request.resource.data.status == 'cancelled';
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.driverId == resource.data.driverId;
       allow delete: if false;
     }
 

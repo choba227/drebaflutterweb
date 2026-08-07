@@ -3247,6 +3247,36 @@ class FirestoreService {
     }
   }
 
+  /// Résout l'id de retrait depuis une transaction, puis annule si pending.
+  Future<bool> cancelDriverWithdrawalForTransaction({
+    required String driverId,
+    required String transactionId,
+    String? withdrawalId,
+  }) async {
+    await _ensureAuth();
+    var resolvedId = withdrawalId?.trim() ?? '';
+    if (resolvedId.isEmpty) {
+      try {
+        final byField = await _firestore
+            .collection('driverWithdrawals')
+            .where('driverId', isEqualTo: driverId)
+            .where('transactionId', isEqualTo: transactionId)
+            .limit(1)
+            .get();
+        if (byField.docs.isNotEmpty) {
+          resolvedId = byField.docs.first.id;
+        }
+      } catch (e) {
+        debugPrint('cancelDriverWithdrawalForTransaction lookup: $e');
+      }
+    }
+    if (resolvedId.isEmpty) return false;
+    return cancelDriverWithdrawal(
+      driverId: driverId,
+      withdrawalId: resolvedId,
+    );
+  }
+
   /// Stream des retraits de crédit d'un chauffeur.
   Stream<List<Map<String, dynamic>>> watchDriverWithdrawals(String driverId) {
     return Stream.fromFuture(_ensureAuth()).asyncExpand((_) {

@@ -988,7 +988,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           context,
                           icon: Icons.receipt_outlined,
                           activeIcon: Icons.receipt_rounded,
-                          label: 'Activité',
+                          label: 'Historiques',
                           isActive: currentIndex == 2,
                           onTap: () => _onTabTap(2),
                         ),
@@ -1008,7 +1008,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           context,
                           icon: Icons.person_outline_rounded,
                           activeIcon: Icons.person_rounded,
-                          label: 'Compte',
+                          label: 'Mon Compte',
                           isActive: currentIndex == 3,
                           onTap: () => _onTabTap(3),
                         ),
@@ -1873,7 +1873,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Impossible de générer le reçu : $e')),
+        SnackBar(content: Text('Erreur lors de la génération Réessayez SVP!: $e')),
       );
     }
   }
@@ -2282,7 +2282,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     children: [
                       Expanded(
                         child: Text(
-                          'Historique',
+                          'Historiques',
                           style: GoogleFonts.poppins(
                             fontSize: 24,
                             fontWeight: FontWeight.w700,
@@ -2294,7 +2294,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       TextButton.icon(
                         onPressed: () => LostItemsPage.showReportSheet(context),
                         icon: const Icon(Icons.inventory_2_outlined, size: 20),
-                        label: const Text('Objet perdu'),
+                        label: const Text('Objets perdus'),
                         style: TextButton.styleFrom(
                           foregroundColor: AppTheme.primaryOrange,
                         ),
@@ -2872,7 +2872,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Text(
-                                  'DREBA',
+                                  'Taxi DREBA',
                                   style: GoogleFonts.poppins(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
@@ -2886,7 +2886,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                       ),
                       const SizedBox(height: 24),
                       Text(
-                        isNegative ? 'Solde déficitaire' : 'Solde disponible',
+                        isNegative ? 'Solde Insuffisant' : 'Solde disponible',
                         style: GoogleFonts.poppins(
                           fontSize: 14,
                           color: Colors.white.withOpacity(0.9),
@@ -2935,7 +2935,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Utilisez votre portefeuille pour payer vos courses (Wallet, NITA, AMANA).',
+                  'Utilisez votre portefeuille pour payer vos courses.',
                   style: GoogleFonts.poppins(
                     fontSize: 14,
                     color: AppTheme.grey600,

@@ -38,22 +38,6 @@
           }
         },
         {
-          "client_id": "586452104652-pbp9iqfjv0elq72o4f96kguf2g6jnp33.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.dreba.taxivtc",
-            "certificate_hash": "6bf5b7033de5dfc1bf75dde97d1ebc0f718c0401"
-          }
-        },
-        {
-          "client_id": "586452104652-qonktes49fi6dmounqr06av6sn8k3evi.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.dreba.taxivtc",
-            "certificate_hash": "fff68d3019f0b74b09d183ced15285fbdd25b453"
-          }
-        },
-        {
           "client_id": "586452104652-5r2rrcr4c3ncj8bpj21smg8c6rmb58k7.apps.googleusercontent.com",
           "client_type": 3
         }

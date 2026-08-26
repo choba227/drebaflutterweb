@@ -1,5 +1,12 @@
 # Configuration SHA et Google Sign-In pour Dréba VTC
 
+## Clé Play actuelle (upload)
+
+- **Alias** : `dreba`
+- **SHA-1** : `6B:F5:B7:03:3D:E5:DF:C1:BF:75:DD:E9:7D:1E:BC:0F:71:8C:04:01`
+- Cette empreinte est déjà dans `android/app/google-services.json` (`certificate_hash` `6bf5b703…`).
+- Ajoutez aussi le **SHA-256** du même keystore dans Firebase (Paramètres du projet → app Android `com.dreba.taxivtc`) pour Play Integrity / OTP.
+
 ## 1. Obtenir les empreintes SHA
 
 ### Keystore de debug (pour les tests)
@@ -10,12 +17,10 @@ Ouvrez PowerShell ou l'invite de commandes et exécutez :
 keytool -list -v -keystore "%USERPROFILE%\.android\debug.keystore" -alias androiddebugkey -storepass android -keypass android
 ```
 
-### Keystore de release (pour l'APK de production)
-
-Remplacez `C:\chemin\vers\votre-keystore.jks` et `votre-alias` par vos valeurs :
+### Keystore de release (Play)
 
 ```powershell
-keytool -list -v -keystore "C:\chemin\vers\votre-keystore.jks" -alias votre-alias
+keytool -list -v -keystore "/opt/cursor/artifacts/play-store-release/upload-keystore.jks" -alias dreba
 ```
 
 **Copiez** les valeurs `SHA1:` et `SHA-256:` affichées.

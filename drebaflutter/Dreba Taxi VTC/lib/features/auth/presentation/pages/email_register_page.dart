@@ -2,8 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/providers/session_provider.dart';
+import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
+import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/auth_error_helper.dart';
+import '../../../../core/utils/auth_navigation_helper.dart';
+import '../../../../core/utils/client_session_helper.dart';
 import '../../../../core/utils/oauth_account_resolution_helper.dart';
 
 /// Inscription par email + mot de passe (Firebase Auth). Crée automatiquement le compte client.
@@ -53,24 +59,33 @@ class _EmailRegisterPageState extends State<EmailRegisterPage> {
       );
       if (!mounted) return;
       if (widget.isClient) {
-        await OAuthAccountResolutionHelper.handleUnlinkedClientSession(
-          context: context,
-          auth: _authService,
-          providerLabel: 'email',
+        final client = await _authService.createClientFromEmailUser(
+          email: _emailController.text.trim(),
+          firstName: _firstNameController.text.trim(),
+          lastName: _lastNameController.text.trim(),
         );
-      } else {
-        await OAuthAccountResolutionHelper.handleUnlinkedDriverSession(
-          context: context,
-          auth: _authService,
-          providerLabel: 'email',
+        if (!mounted) return;
+        await AppAnalyticsService.logSignUp(method: 'email');
+        await AppAnalyticsService.setUserRole('client');
+        await SessionService.setClientSession(
+          phoneE164: ClientSessionHelper.phoneE164ForSession(client),
+          name: client.fullName,
+          clientId: client.clientId,
         );
+        notifySessionChanged();
+        AuthNavigationHelper.navigateAfterClientLogin(context, client);
+        return;
       }
+      await OAuthAccountResolutionHelper.handleUnlinkedDriverSession(
+        context: context,
+        auth: _authService,
+        providerLabel: 'email',
+      );
     } catch (e) {
       if (mounted) {
         String msg = e.toString();
         if (msg.contains('Exception: ')) msg = msg.replaceFirst('Exception: ', '');
-        if (msg.contains('email-already-in-use')) msg = 'Cet email est déjà utilisé. Connectez-vous.';
-        _showError(msg);
+        _showError(AuthErrorHelper.userFriendlyAuthError(msg));
       }
     } finally {
       if (mounted) setState(() => _loading = false);

@@ -354,6 +354,7 @@ class FirebaseAuthService {
     }
 
     if (kIsWeb) {
+      await _signOutAnonymousIfNeeded();
       return _sendPhoneOtpWeb(e164);
     }
 
@@ -391,7 +392,13 @@ class FirebaseAuthService {
       timeout: const Duration(seconds: 120),
     );
 
-    return completer.future;
+    try {
+      return await completer.future.timeout(const Duration(seconds: 100));
+    } on TimeoutException {
+      throw Exception(
+        'La vérification SMS a pris trop de temps. Vérifiez le réseau et réessayez.',
+      );
+    }
   }
 
   /// Web : reCAPTCHA **visible** dans `#recaptcha-container` (évite l'échec
@@ -608,11 +615,28 @@ class FirebaseAuthService {
   /// Connexion avec Google. Retourne (client, driver) : un des deux peut être non null selon le compte lié.
   Future<({Client? client, Driver? driver})> signInWithGoogle() async {
     try {
+      await _signOutAnonymousIfNeeded();
       if (kIsWeb) {
         final provider = GoogleAuthProvider();
         provider.addScope('email');
         provider.addScope('profile');
-        await _auth.signInWithPopup(provider);
+        provider.setCustomParameters({'prompt': 'select_account'});
+        try {
+          await _auth.signInWithPopup(provider);
+        } on FirebaseAuthException catch (e) {
+          if (e.code == 'popup-closed-by-user' ||
+              e.code == 'cancelled-popup-request') {
+            throw Exception('Connexion Google annulée.');
+          }
+          if (e.code == 'popup-blocked') {
+            throw Exception(
+              'La fenêtre Google a été bloquée. Autorisez les pop-ups pour ce site, puis réessayez.',
+            );
+          }
+          throw Exception(
+            _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code),
+          );
+        }
         return _lookupLinkedOAuthAccounts();
       }
 
@@ -680,10 +704,35 @@ class FirebaseAuthService {
   /// Connexion avec Apple (Firebase OAuth). Même résolution compte que Google.
   Future<({Client? client, Driver? driver})> signInWithApple() async {
     try {
+      await _signOutAnonymousIfNeeded();
       final provider = AppleAuthProvider();
       provider.addScope('email');
       provider.addScope('name');
-      await _auth.signInWithProvider(provider);
+      if (kIsWeb) {
+        try {
+          await _auth.signInWithPopup(provider);
+        } on FirebaseAuthException catch (e) {
+          if (e.code == 'popup-closed-by-user' ||
+              e.code == 'cancelled-popup-request') {
+            throw Exception('Connexion Apple annulée.');
+          }
+          if (e.code == 'popup-blocked') {
+            throw Exception(
+              'La fenêtre Apple a été bloquée. Autorisez les pop-ups pour ce site, puis réessayez.',
+            );
+          }
+          if (e.code == 'operation-not-allowed') {
+            throw Exception(
+              'La connexion Apple n\'est pas encore activée. Utilisez Google, e-mail ou le numéro.',
+            );
+          }
+          throw Exception(
+            _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code),
+          );
+        }
+      } else {
+        await _auth.signInWithProvider(provider);
+      }
       return _lookupLinkedOAuthAccounts();
     } catch (e) {
       debugPrint('signInWithApple error: $e');
@@ -931,6 +980,7 @@ class FirebaseAuthService {
   Future<({Client? client, Driver? driver})> signInWithEmailPassword(
       String email, String password) async {
     try {
+      await _signOutAnonymousIfNeeded();
       final cred = await _auth.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
@@ -998,6 +1048,8 @@ class FirebaseAuthService {
         debugPrint('signInWithEmailPassword: driver parse error $e');
       }
       return (client: client, driver: driver);
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_emailAuthErrorMessage(e));
     } catch (e) {
       debugPrint('signInWithEmailPassword error: $e');
       final msg = e is Exception
@@ -1162,15 +1214,46 @@ class FirebaseAuthService {
   /// Création d'un compte Firebase (email + mot de passe). Ensuite lier au compte client/chauffeur existant via linkFirebaseUserToClient/Driver.
   Future<User> registerWithEmailPassword(
       String email, String password, String displayName) async {
-    final cred = await _auth.createUserWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
-    );
-    if (cred.user == null) throw Exception('Création de compte échouée.');
-    if (displayName.trim().isNotEmpty) {
-      await cred.user!.updateDisplayName(displayName.trim());
+    await _signOutAnonymousIfNeeded();
+    try {
+      final cred = await _auth.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      if (cred.user == null) throw Exception('Création de compte échouée.');
+      if (displayName.trim().isNotEmpty) {
+        await cred.user!.updateDisplayName(displayName.trim());
+      }
+      return cred.user!;
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_emailAuthErrorMessage(e));
     }
-    return cred.user!;
+  }
+
+  static String _emailAuthErrorMessage(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'email-already-in-use':
+        return 'Cet email est déjà utilisé. Connectez-vous.';
+      case 'invalid-email':
+        return 'Adresse email invalide.';
+      case 'weak-password':
+        return 'Mot de passe trop faible (6 caractères minimum).';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+      case 'invalid-login-credentials':
+        return 'Email ou mot de passe incorrect.';
+      case 'user-disabled':
+        return 'Ce compte est désactivé. Contactez Dréba.';
+      case 'too-many-requests':
+        return 'Trop de tentatives. Réessayez dans quelques minutes.';
+      case 'network-request-failed':
+        return 'Connexion internet indisponible. Réessayez.';
+      case 'operation-not-allowed':
+        return 'Cette méthode de connexion n\'est pas activée. Utilisez le numéro ou Google.';
+      default:
+        return _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code);
+    }
   }
 
   /// Lie l'utilisateur Firebase courant à un compte client (vérification par téléphone + PIN).

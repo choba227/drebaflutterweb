@@ -7,13 +7,42 @@ class AuthErrorHelper {
       return 'Une erreur inattendue s\'est produite. Veuillez réessayer.';
     }
     final lower = rawMessage.toLowerCase();
+
+    if (lower.contains('email ou mot de passe') ||
+        lower.contains('déjà utilisé') ||
+        lower.contains('trop de tentatives') ||
+        lower.contains('annulée') ||
+        lower.contains('pop-up') ||
+        lower.contains('popup') ||
+        lower.contains('je ne suis pas un robot') ||
+        lower.contains('domaines autorisés') ||
+        lower.contains('reCAPTCHA'.toLowerCase()) ||
+        lower.contains('recaptcha')) {
+      return rawMessage
+          .replaceFirst('Exception: ', '')
+          .trim();
+    }
+
+    if (lower.contains('email-already-in-use')) {
+      return 'Cet email est déjà utilisé. Connectez-vous.';
+    }
+    if (lower.contains('user-not-found') ||
+        lower.contains('wrong-password') ||
+        lower.contains('invalid-credential') ||
+        lower.contains('invalid-login-credentials')) {
+      return 'Email ou mot de passe incorrect.';
+    }
+    if (lower.contains('invalid-verification-code') ||
+        lower.contains('code incorrect')) {
+      return 'Code incorrect ou expiré. Vérifiez le SMS et réessayez.';
+    }
+
     final isAssertion =
         lower.contains('assertion') || lower.contains('argumenterror');
     final isFailedAssertion =
         lower.contains('failed') && lower.contains('assertion');
     final isPlaySigningConfigError = lower.contains('app identifier') ||
         lower.contains('play integrity') ||
-        lower.contains('recaptcha') ||
         lower.contains('valid app identifier') ||
         lower.contains('api exception: 10') ||
         lower.contains('developer_error') ||
@@ -23,33 +52,27 @@ class AuthErrorHelper {
         lower.contains('timeout') ||
         lower.contains('unavailable') ||
         lower.contains('networkrequestfailed');
-    // Erreurs internes / assertions techniques → message simple.
     if (isAssertion || isFailedAssertion) {
       return 'Connexion impossible pour le moment. Réessayez ou utilisez votre numéro et mot de passe.';
     }
-    // Erreurs de configuration Play / Firebase → message générique pour l'utilisateur.
     if (isPlaySigningConfigError) {
       return 'Connexion impossible sur cette version de l\'application. Réessayez plus tard ou contactez Dreba.';
     }
-    // Erreurs de modèle de données (clientId/driverId manquants, etc.).
     if ((lower.contains('clientid') || lower.contains('driverid')) &&
         (lower.contains('null') ||
             lower.contains('empty') ||
             lower.contains('failed'))) {
       return 'Connexion impossible pour le moment. Réessayez ou utilisez un autre mode de connexion.';
     }
-    // Problèmes réseau courants.
     if (isNetworkError) {
       return 'Connexion impossible. Vérifiez votre connexion internet et réessayez.';
     }
-    // Par défaut, si le message ressemble déjà à une phrase utilisateur (court, sans mots techniques), on le garde.
     if (!lower.contains('firebase') &&
         !lower.contains('platformexception') &&
-        rawMessage.trim().length <= 120 &&
+        rawMessage.trim().length <= 160 &&
         !lower.contains('exception')) {
       return rawMessage.trim();
     }
-    // Fallback ultra simple pour les autres cas.
     return 'Une erreur est survenue. Réessayez plus tard.';
   }
 }

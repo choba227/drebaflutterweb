@@ -11,6 +11,15 @@ void _clearChildren(web.HTMLElement el) {
   el.innerHTML = ''.toJS;
 }
 
+void _setFlutterPointerEvents(String value) {
+  for (final tag in ['flt-glass-pane', 'flutter-view', 'flt-scene-host']) {
+    final list = web.document.getElementsByTagName(tag);
+    for (var i = 0; i < list.length; i++) {
+      _asHtml(list.item(i))?.style.pointerEvents = value;
+    }
+  }
+}
+
 /// Prépare le conteneur DOM `#recaptcha-container` pour un widget visible.
 void prepareWebRecaptchaContainer(String elementId) {
   final doc = web.document;
@@ -21,17 +30,19 @@ void prepareWebRecaptchaContainer(String elementId) {
     doc.body?.append(created);
     el = created;
   }
-  // Conteneur doit être vide avant de rendre le widget Firebase.
   _clearChildren(el);
   final style = el.style;
   style.display = 'block';
   style.visibility = 'visible';
   style.pointerEvents = 'auto';
   style.zIndex = '2147483647';
+  // Le canvas Flutter intercepte sinon les clics reCAPTCHA.
+  _setFlutterPointerEvents('none');
   ensureWebRecaptchaContainerOnTop(elementId);
 }
 
 void hideWebRecaptchaContainer(String elementId) {
+  _setFlutterPointerEvents('auto');
   final el = _asHtml(web.document.getElementById(elementId));
   if (el == null) return;
   _clearChildren(el);

@@ -124,7 +124,7 @@ class StorageService {
     try {
       final filePath = (file as dynamic).path as String?;
       if (filePath != null && filePath.isNotEmpty) {
-        return uploadNativeFile(
+        return await uploadNativeFile(
           filePath,
           path,
           maxSizeBytes: maxSizeBytes,
@@ -145,7 +145,7 @@ class StorageService {
         imageQuality: 85,
       );
       if (image == null) return null;
-      return uploadXFile(image, path);
+      return await uploadXFile(image, path);
     } catch (e) {
       throw Exception('Erreur lors de la sélection/upload: ${e.toString()}');
     }

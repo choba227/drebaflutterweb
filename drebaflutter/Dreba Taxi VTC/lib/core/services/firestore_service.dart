@@ -1053,7 +1053,7 @@ class FirestoreService {
     await _ensureAuth();
     try {
       final identity = AccountIdentityService();
-      return identity.findDriver(driverId: driverId, phone: driverId);
+      return await identity.findDriver(driverId: driverId, phone: driverId);
     } catch (e) {
       debugPrint('Erreur récupération chauffeur: $e');
       return null;

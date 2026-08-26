@@ -27,7 +27,7 @@ class ClientScoringService {
       if (cached != null) return cached;
 
       final existing = _inflight[id];
-      if (existing != null) return existing;
+      if (existing != null) return await existing;
 
       final future = _computeClientScore(id);
       _inflight[id] = future;

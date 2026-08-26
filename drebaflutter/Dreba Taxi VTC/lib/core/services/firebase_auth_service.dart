@@ -688,7 +688,7 @@ class FirebaseAuthService {
         idToken: idToken,
       );
       await _auth.signInWithCredential(cred);
-      return _lookupLinkedOAuthAccounts();
+      return await _lookupLinkedOAuthAccounts();
     } catch (e) {
       debugPrint('signInWithGoogle error: $e');
       await _auth.signOut();
@@ -743,7 +743,7 @@ class FirebaseAuthService {
       } else {
         await _auth.signInWithProvider(provider);
       }
-      return _lookupLinkedOAuthAccounts();
+      return await _lookupLinkedOAuthAccounts();
     } catch (e) {
       debugPrint('signInWithApple error: $e');
       await _auth.signOut();

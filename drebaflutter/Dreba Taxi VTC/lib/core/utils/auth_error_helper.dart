@@ -8,6 +8,15 @@ class AuthErrorHelper {
     }
     final lower = rawMessage.toLowerCase();
 
+    if (lower.contains('sms unable') ||
+        lower.contains('region enabled') ||
+        lower.contains('niger') && lower.contains('sms') ||
+        lower.contains('sms region')) {
+      return 'L\'envoi de SMS vers le Niger n\'est pas encore autorisé dans Firebase. '
+          'Ouvrez Firebase Console → Authentication → Settings → SMS region policy, '
+          'puis autorisez le pays Niger (NE). En attendant, connectez-vous avec Google ou e-mail.';
+    }
+
     if (lower.contains('email ou mot de passe') ||
         lower.contains('déjà utilisé') ||
         lower.contains('trop de tentatives') ||

@@ -513,6 +513,16 @@ class FirebaseAuthService {
     final lower = message.toLowerCase();
     final normalizedCode = (code ?? '').toLowerCase();
 
+    if (lower.contains('sms unable to be sent') ||
+        lower.contains('region enabled') ||
+        lower.contains('region is enabled') ||
+        lower.contains('sms_region') ||
+        normalizedCode.contains('17006')) {
+      return 'L\'envoi de SMS vers le Niger n\'est pas encore autorisé dans Firebase. '
+          'Dans Firebase Console → Authentication → Settings → SMS region policy, '
+          'choisissez Allow et ajoutez le pays Niger (NE / +227). '
+          'Ensuite réessayez. En attendant, utilisez Google ou e-mail.';
+    }
     if (normalizedCode == 'captcha-check-failed' ||
         normalizedCode == 'auth/invalid-app-credential' ||
         normalizedCode == 'invalid-app-credential' ||
@@ -637,7 +647,7 @@ class FirebaseAuthService {
             _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code),
           );
         }
-        return _lookupLinkedOAuthAccounts();
+        return await _lookupLinkedOAuthAccounts();
       }
 
       await _ensureGoogleSignInInit();

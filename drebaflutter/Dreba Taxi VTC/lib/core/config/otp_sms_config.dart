@@ -3,6 +3,10 @@
 /// Le texte réel du SMS est défini dans Firebase Console :
 /// Authentication → Modèles → Vérification par SMS
 ///
+/// Obligatoire pour le Niger (+227) :
+/// Authentication → Settings → SMS region policy → Allow → Niger (NE).
+/// Sans ça, Firebase renvoie « SMS unable to be sent until this region enabled ».
+///
 /// Modèle recommandé (français) :
 /// « Taxi Dreba — Votre code : %LOGIN_CODE%. Bienvenue !
 /// Réservez votre course en quelques secondes. Ne partagez jamais ce code. »

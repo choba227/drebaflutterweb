@@ -1,23 +1,16 @@
 # Déploiement Dréba VTC sur Google Play
 
-## 1. Créer le keystore de release
+## 1. Keystore de release (clé actuelle)
 
-Si vous n'avez pas encore de keystore, créez-en un :
+La signature Play utilise :
 
-**Option A – Script (recommandé)**  
-À la racine du projet :
-```powershell
-.\android\create_keystore.ps1
-```
-Puis copiez `android/key.properties.example` en `android/key.properties` et renseignez les mots de passe.
+- **Fichier** : `/opt/cursor/artifacts/play-store-release/upload-keystore.jks` (prioritaire)
+- **Alias** : `dreba`
+- **SHA-1** : `6B:F5:B7:03:3D:E5:DF:C1:BF:75:DD:E9:7D:1E:BC:0F:71:8C:04:01`
 
-**Option B – Commande manuelle**
-```powershell
-keytool -genkey -v -keystore android/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias dreba
-```
+`android/key.properties` (non versionné) doit contenir `storePassword` / `keyPassword` / `keyAlias=dreba` et `storeFile` vers ce `.jks`. En local Windows, copiez le `.jks` vers `android/upload-keystore.jks` et pointez `storeFile` dessus.
 
-- **Ne perdez jamais ce fichier ni les mots de passe** – sans eux, vous ne pourrez plus mettre à jour l'app sur le Play Store.
-- Sauvegardez le keystore et les mots de passe en lieu sûr.
+Ne générez **pas** un nouveau keystore (`setup_play_signing.ps1`) : une nouvelle clé ne pourra pas mettre à jour l’app Play existante.
 
 ---
 
@@ -33,7 +26,7 @@ keytool -genkey -v -keystore android/upload-keystore.jks -keyalg RSA -keysize 20
    storePassword=votre_mot_de_passe_keystore
    keyPassword=votre_mot_de_passe_cle
    keyAlias=dreba
-   storeFile=../upload-keystore.jks
+   storeFile=/opt/cursor/artifacts/play-store-release/upload-keystore.jks
    ```
 
 3. Placez `upload-keystore.jks` dans le dossier `android/` (ou utilisez le script `android/create_keystore.ps1` qui le crée au bon endroit). (ou ajustez le chemin `storeFile`).
@@ -46,7 +39,9 @@ keytool -genkey -v -keystore android/upload-keystore.jks -keyalg RSA -keysize 20
 
 L’app utilise le package **`com.dreba.taxivtc`**. Les fichiers `android/app/google-services.json` et `android/google-services.json` ont été mis à jour avec ce package pour que le build release réussisse.
 
-- **Si vous utilisez Google Sign-In** : dans [Firebase Console](https://console.firebase.google.com) → votre projet → Paramètres du projet → **Vos applications**, ajoutez une application Android avec le package **`com.dreba.taxivtc`** (ou modifiez l’app existante). Ajoutez l’empreinte **SHA-1** de votre keystore release (commande : `keytool -list -v -keystore android/upload-keystore.jks -alias dreba`), puis téléchargez à nouveau **google-services.json** et remplacez celui dans `android/app/` si besoin.
+- **Si vous utilisez Google Sign-In** : dans [Firebase Console](https://console.firebase.google.com) → votre projet → Paramètres du projet → **Vos applications**, app Android **`com.dreba.taxivtc`**. Ajoutez l’empreinte **SHA-1** de la clé de téléversement :
+  `6B:F5:B7:03:3D:E5:DF:C1:BF:75:DD:E9:7D:1E:BC:0F:71:8C:04:01`
+  puis, si Firebase le régénère, remplacez `android/app/google-services.json`.
 
 ---
 

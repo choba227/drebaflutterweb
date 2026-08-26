@@ -91,6 +91,11 @@ dependencies:
   sentry_flutter: ^9.13.0
   google_navigation_flutter: ^0.10.0
 
+dependency_overrides:
+  # 2.4.20 tire androidx.datastore 1.2.0 (libdatastore_shared_counter.so mal aligné 16 ko).
+  # 2.4.21 rétablit DataStore 1.1.7, version validée 16 ko par l'équipe Flutter.
+  shared_preferences_android: 2.4.21
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

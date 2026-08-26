@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 import java.util.Base64
 
@@ -16,9 +17,36 @@ val keystoreProperties = Properties()
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(keystorePropertiesFile.inputStream())
 }
-val hasReleaseSigningConfig = keystorePropertiesFile.exists() &&
-    listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
-        .all { !keystoreProperties.getProperty(it).isNullOrBlank() }
+
+fun resolvePlayKeystoreFile(): File? {
+    val candidates = listOfNotNull(
+        System.getenv("PLAY_UPLOAD_KEYSTORE"),
+        "/opt/cursor/artifacts/play-store-release/upload-keystore.jks",
+        keystoreProperties.getProperty("storeFile"),
+        "upload-keystore.jks",
+    )
+    for (raw in candidates) {
+        if (raw.isBlank()) continue
+        val asFile = File(raw)
+        val resolved = if (asFile.isAbsolute) asFile else rootProject.file(raw)
+        if (resolved.isFile) return resolved
+    }
+    return null
+}
+
+val playKeystoreFile = resolvePlayKeystoreFile()
+val playStorePassword = System.getenv("PLAY_UPLOAD_KEYSTORE_PASSWORD")
+    ?.takeIf { it.isNotBlank() }
+    ?: keystoreProperties.getProperty("storePassword")
+val playKeyPassword = System.getenv("PLAY_UPLOAD_KEYSTORE_PASSWORD")
+    ?.takeIf { it.isNotBlank() }
+    ?: keystoreProperties.getProperty("keyPassword")
+    ?: playStorePassword
+val playKeyAlias = keystoreProperties.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+    ?: "dreba"
+val hasReleaseSigningConfig = playKeystoreFile != null &&
+    !playStorePassword.isNullOrBlank() &&
+    !playKeyPassword.isNullOrBlank()
 
 val isPlayStoreBundleTask = gradle.startParameter.taskNames.any { task ->
     task.contains("bundle", ignoreCase = true)
@@ -53,7 +81,8 @@ val mapsApiKey = dartDefines["GOOGLE_MAPS_API_KEY"]
 android {
     namespace = "com.dreba.taxivtc"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // NDK r28+ : alignement 16 ko des .so compilés (exigence Play / Android 15).
+    ndkVersion = maxOf(flutter.ndkVersion, "28.2.13676358")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -80,10 +109,10 @@ android {
     signingConfigs {
         create("release") {
             if (hasReleaseSigningConfig) {
-                keyAlias = keystoreProperties["keyAlias"] as String?
-                keyPassword = keystoreProperties["keyPassword"] as String?
-                storeFile = keystoreProperties["storeFile"]?.let { file(it) }
-                storePassword = keystoreProperties["storePassword"] as String?
+                keyAlias = playKeyAlias
+                keyPassword = playKeyPassword
+                storeFile = playKeystoreFile
+                storePassword = playStorePassword
             }
         }
     }
@@ -124,9 +153,17 @@ flutter {
 // pour éviter les « Duplicate class » avec google_maps_flutter.
 configurations.all {
     exclude(group = "com.google.android.gms", module = "play-services-maps")
+    resolutionStrategy.eachDependency {
+        if (requested.group == "androidx.datastore") {
+            useVersion("1.1.7")
+            because("16 KB page size: datastore 1.2.0 ships a misaligned libdatastore_shared_counter.so")
+        }
+    }
 }
 
 dependencies {
     // Navigation SDK 7.7+ : flavor nio + version >= 2.1.5
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    // enableEdgeToEdge() (Play Console / Android 15, rétrocompatibilité).
+    implementation("androidx.activity:activity-ktx:1.9.3")
 }

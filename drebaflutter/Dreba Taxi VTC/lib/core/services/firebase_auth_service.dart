@@ -32,15 +32,29 @@ class FirebaseAuthService {
 
   static bool _googleSignInInitialized = false;
 
+  /// Client OAuth Web du projet Firebase testvtc-3ba2b (google-services.json, type 3).
+  /// `serverClientId` est obligatoire sur Android pour Google Sign-In 7 et Play Integrity.
   static const String _googleWebClientId =
-      '1093446155626-8g6seha91ouevsvqh5u6n68o960hbc3c.apps.googleusercontent.com';
+      '586452104652-5r2rrcr4c3ncj8bpj21smg8c6rmb58k7.apps.googleusercontent.com';
 
   Future<void> _ensureGoogleSignInInit() async {
     if (_googleSignInInitialized) return;
     await GoogleSignIn.instance.initialize(
       clientId: kIsWeb ? _googleWebClientId : null,
+      serverClientId: _googleWebClientId,
     );
     _googleSignInInitialized = true;
+  }
+
+  /// L'auth anonyme (utilisée pour lire Firestore) casse Phone Auth / reCAPTCHA.
+  Future<void> _signOutAnonymousIfNeeded() async {
+    final user = _auth.currentUser;
+    if (user == null || !user.isAnonymous) return;
+    try {
+      await user.delete();
+    } catch (_) {
+      await _auth.signOut();
+    }
   }
 
   /// Hash du mot de passe local (SHA-256). Ne jamais logger ni persister en clair.
@@ -342,6 +356,8 @@ class FirebaseAuthService {
     if (kIsWeb) {
       return _sendPhoneOtpWeb(e164);
     }
+
+    await _signOutAnonymousIfNeeded();
 
     final completer = Completer<PhoneOtpResult>();
     String? verificationId;

@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icons/Icon-192.png"/>
   <meta name="theme-color" content="#EFB556"/>
 
-  <meta name="google-signin-client_id" content="1093446155626-8g6seha91ouevsvqh5u6n68o960hbc3c.apps.googleusercontent.com"/>
+  <meta name="google-signin-client_id" content="586452104652-5r2rrcr4c3ncj8bpj21smg8c6rmb58k7.apps.googleusercontent.com"/>
 
   <meta property="og:title" content="Taxi Dreba"/>
   <meta property="og:description" content="Votre chauffeur en quelques minutes."/>
@@ -36,7 +36,7 @@
     /* reCAPTCHA Phone Auth — au-dessus du canvas Flutter, cliquable */
     #recaptcha-container {
       position: fixed !important;
-      bottom: 20px !important;
+      bottom: max(20px, env(safe-area-inset-bottom, 0px)) !important;
       left: 50% !important;
       transform: translateX(-50%) !important;
       z-index: 2147483647 !important;
@@ -48,6 +48,7 @@
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
       min-height: 78px;
       min-width: 304px;
+      max-width: calc(100vw - 24px);
     }
     #recaptcha-container iframe,
     #recaptcha-container > div {

@@ -26,9 +26,21 @@ if (-not (Test-Path $flutterBat)) {
 }
 
 $keyProps = Join-Path $ProjectRoot "android\key.properties"
-$keystore = Join-Path $ProjectRoot "android\upload-keystore.jks"
+$localKeystore = Join-Path $ProjectRoot "android\upload-keystore.jks"
+$cloudKeystore = "/opt/cursor/artifacts/play-store-release/upload-keystore.jks"
+if (-not [string]::IsNullOrWhiteSpace($env:PLAY_UPLOAD_KEYSTORE)) {
+    $cloudKeystore = $env:PLAY_UPLOAD_KEYSTORE
+}
 
-if ($SetupSigning -or (-not (Test-Path $keyProps)) -or (-not (Test-Path $keystore))) {
+$keystore = $null
+foreach ($candidate in @($cloudKeystore, $localKeystore)) {
+    if (Test-Path $candidate) {
+        $keystore = $candidate
+        break
+    }
+}
+
+if ($SetupSigning) {
     Write-Host ">> Configuration signature release..." -ForegroundColor Cyan
     $setupArgs = @("-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot "setup_play_signing.ps1"))
     if ($GeneratePassword) { $setupArgs += "-GeneratePassword" }
@@ -38,16 +50,18 @@ if ($SetupSigning -or (-not (Test-Path $keyProps)) -or (-not (Test-Path $keystor
     }
     & powershell -NoProfile @setupArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if (Test-Path $localKeystore) { $keystore = $localKeystore }
 }
 
-if (-not (Test-Path $keyProps) -or -not (Test-Path $keystore)) {
+if (-not (Test-Path $keyProps) -or [string]::IsNullOrWhiteSpace($keystore) -or -not (Test-Path $keystore)) {
     Write-Host ""
-    Write-Host "Signature manquante. Lancez :" -ForegroundColor Red
-    Write-Host "  .\scripts\setup_play_signing.ps1" -ForegroundColor Yellow
-    Write-Host "ou :" -ForegroundColor Yellow
-    Write-Host "  .\scripts\build_play_store.ps1 -SetupSigning -GeneratePassword" -ForegroundColor Yellow
+    Write-Host "Signature manquante (keystore Play ou android/key.properties)." -ForegroundColor Red
+    Write-Host "Attendu : /opt/cursor/artifacts/play-store-release/upload-keystore.jks" -ForegroundColor Yellow
+    Write-Host "ou copie locale android/upload-keystore.jks + android/key.properties" -ForegroundColor Yellow
     exit 1
 }
+
+Write-Host ">> Keystore release : $keystore" -ForegroundColor Cyan
 
 if ([string]::IsNullOrWhiteSpace($AndroidSdk)) {
     $candidates = @(

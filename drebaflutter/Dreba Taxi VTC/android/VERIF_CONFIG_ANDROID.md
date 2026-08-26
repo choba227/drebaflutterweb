@@ -29,9 +29,14 @@ Une seule clé Android pour Maps et Firebase, déjà configurée. Pas besoin de 
 Dans ton `google-services.json`, une empreinte est déjà enregistrée :
 - **certificate_hash** (SHA-1) : `cda57cb9fbbf47f7bde8b3135bd1857f36333063`
 
+**Clé de téléversement Play (release actuelle)** :
+- Fichier : `/opt/cursor/artifacts/play-store-release/upload-keystore.jks`
+- Alias : `dreba`
+- SHA-1 : `6B:F5:B7:03:3D:E5:DF:C1:BF:75:DD:E9:7D:1E:BC:0F:71:8C:04:01`
+
 Tu dois avoir **au moins** :
 - le SHA-1 du **keystore debug** (pour les builds `flutter run` / debug),
-- et si tu signes en release avec un keystore perso, le SHA-1 du **keystore release**.
+- le SHA-1 de cette **clé release** dans Firebase (app Android `com.dreba.taxivtc`) pour Google Sign-In et Phone Auth.
 
 ### Récupérer les SHA-1
 

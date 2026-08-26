@@ -79,7 +79,10 @@ class DefaultFirebaseOptions {
   static FirebaseOptions get web => const FirebaseOptions(
         apiKey: String.fromEnvironment(
           'FIREBASE_WEB_API_KEY',
-          defaultValue: 'AIzaSyD0FvBUixogC6vcvobigUBmd2JS5fuQECw',
+          // Clé Identity Toolkit du projet (getProjectConfig OK).
+          // L’ancienne AIzaSyD0FvBU… est restreinte par HTTP referrer : le
+          // handler Google (__/auth/handler) reçoit 403 → « requested action is invalid ».
+          defaultValue: 'AIzaSyBavvSTTFFCODF8_YLVVsfKaXgJXhbv3PA',
         ),
         appId: String.fromEnvironment(
           'FIREBASE_WEB_APP_ID',

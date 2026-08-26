@@ -1,5 +1,3 @@
-import 'dart:js_interop';
-
 import 'package:web/web.dart' as web;
 
 web.HTMLElement? _asHtml(web.Element? el) {
@@ -8,7 +6,10 @@ web.HTMLElement? _asHtml(web.Element? el) {
 }
 
 void _clearChildren(web.HTMLElement el) {
-  el.innerHTML = ''.toJS;
+  // Éviter innerHTML : bloqué par Trusted Types sur Flutter web.
+  while (el.firstChild != null) {
+    el.removeChild(el.firstChild!);
+  }
 }
 
 void _setFlutterPointerEvents(String value) {
@@ -32,10 +33,14 @@ void prepareWebRecaptchaContainer(String elementId) {
   }
   _clearChildren(el);
   final style = el.style;
-  style.display = 'block';
-  style.visibility = 'visible';
-  style.pointerEvents = 'auto';
-  style.zIndex = '2147483647';
+  style.setProperty('display', 'block', 'important');
+  style.setProperty('visibility', 'visible', 'important');
+  style.setProperty('pointer-events', 'auto', 'important');
+  style.setProperty('z-index', '2147483647', 'important');
+  style.setProperty('position', 'fixed', 'important');
+  style.setProperty('bottom', '24px', 'important');
+  style.setProperty('left', '50%', 'important');
+  style.setProperty('transform', 'translateX(-50%)', 'important');
   // Le canvas Flutter intercepte sinon les clics reCAPTCHA.
   _setFlutterPointerEvents('none');
   ensureWebRecaptchaContainerOnTop(elementId);

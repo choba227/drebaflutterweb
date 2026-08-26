@@ -8,7 +8,9 @@ import 'package:crypto/crypto.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../models/driver_model.dart';
 import '../models/client_model.dart';
+import '../utils/auth_error_helper.dart';
 import '../utils/profile_completion_helper.dart';
+import '../utils/web_oauth_redirect.dart';
 import '../utils/web_recaptcha_dom.dart';
 import 'account_identity_service.dart';
 import 'client_account_guard_service.dart';
@@ -372,8 +374,12 @@ class FirebaseAuthService {
         }
       },
       verificationFailed: (FirebaseAuthException e) {
+        debugPrint('sendPhoneOtp verificationFailed: ${e.code} ${e.message}');
         if (!completer.isCompleted) {
-          final msg = _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code);
+          final msg = AuthErrorHelper.userFriendlyAuthError(
+            e.message ?? e.code,
+            e.code,
+          );
           completer.completeError(Exception(msg));
         }
       },
@@ -388,6 +394,9 @@ class FirebaseAuthService {
       },
       codeAutoRetrievalTimeout: (String vid) {
         verificationId ??= vid;
+        if (!completer.isCompleted && vid.isNotEmpty) {
+          completer.complete(PhoneOtpResult(verificationId: vid));
+        }
       },
       timeout: const Duration(seconds: 120),
     );
@@ -429,27 +438,27 @@ class FirebaseAuthService {
 
       final confirmation = await _auth.signInWithPhoneNumber(e164, verifier);
       _webConfirmationResult = confirmation;
-      // Masquer le widget après succès (le SMS part).
       hideWebRecaptchaContainer(_webRecaptchaContainerId);
       return PhoneOtpResult(verificationId: confirmation.verificationId);
     } on FirebaseAuthException catch (e) {
+      debugPrint(
+        'sendPhoneOtp web FirebaseAuthException: ${e.code} ${e.message}',
+      );
       _clearWebPhoneSession();
       throw Exception(
-        _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code),
+        AuthErrorHelper.userFriendlyAuthError(e.message ?? e.code, e.code),
       );
     } catch (e) {
+      debugPrint('sendPhoneOtp web error: $e');
       _clearWebPhoneSession();
-      final msg = e.toString().toLowerCase();
-      if (msg.contains('recaptcha') ||
-          msg.contains('captcha') ||
-          msg.contains('callback')) {
-        throw Exception(
+      throw Exception(
+        AuthErrorHelper.fromException(
+          e,
           'Vérification reCAPTCHA impossible. Cochez « Je ne suis pas un robot » '
           'en bas de l\'écran, vérifiez que le domaine est autorisé dans Firebase '
           '(Authentication → Domaines autorisés), puis réessayez.',
-        );
-      }
-      rethrow;
+        ),
+      );
     }
   }
 
@@ -508,55 +517,39 @@ class FirebaseAuthService {
     }
   }
 
-  /// Message utilisateur pour erreurs Play Integrity / reCAPTCHA / app identifier (SMS et Google).
   static String _userFriendlyAuthErrorMessage(String message, [String? code]) {
-    final lower = message.toLowerCase();
-    final normalizedCode = (code ?? '').toLowerCase();
+    return AuthErrorHelper.userFriendlyAuthError(message, code);
+  }
 
-    if (lower.contains('sms unable to be sent') ||
-        lower.contains('region enabled') ||
-        lower.contains('region is enabled') ||
-        lower.contains('sms_region') ||
-        normalizedCode.contains('17006')) {
-      return 'L\'envoi de SMS vers le Niger n\'est pas encore autorisé dans Firebase. '
-          'Dans Firebase Console → Authentication → Settings → SMS region policy, '
-          'choisissez Allow et ajoutez le pays Niger (NE / +227). '
-          'Ensuite réessayez. En attendant, utilisez Google ou e-mail.';
+  static bool _googleRedirectConsumed = false;
+
+  Future<void> _googlePluginSignOut() async {
+    if (kIsWeb) return;
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
+  }
+
+  /// Termine une connexion Google web après `signInWithRedirect` (rechargement de page).
+  Future<({Client? client, Driver? driver})?> consumeGoogleRedirectResult() async {
+    if (!kIsWeb || _googleRedirectConsumed) return null;
+    _googleRedirectConsumed = true;
+    try {
+      final cred = await _auth.getRedirectResult();
+      if (cred.user == null) return null;
+      takeGoogleRedirectIntent();
+      return await _lookupLinkedOAuthAccounts();
+    } on FirebaseAuthException catch (e) {
+      debugPrint('consumeGoogleRedirectResult: ${e.code} ${e.message}');
+      if (e.code == 'popup-closed-by-user' ||
+          e.code == 'cancelled-popup-request' ||
+          e.code == 'null-user') {
+        return null;
+      }
+      throw Exception(
+        AuthErrorHelper.userFriendlyAuthError(e.message ?? e.code, e.code),
+      );
     }
-    if (normalizedCode == 'captcha-check-failed' ||
-        normalizedCode == 'auth/invalid-app-credential' ||
-        normalizedCode == 'invalid-app-credential' ||
-        lower.contains('captcha-check-failed') ||
-        lower.contains('invalid-app-credential')) {
-      return 'Vérification de sécurité (reCAPTCHA) échouée. '
-          'Cochez « Je ne suis pas un robot » en bas de l\'écran, '
-          'vérifiez que ce domaine est dans Firebase → Authentication → Domaines autorisés, '
-          'puis réessayez.';
-    }
-    if (normalizedCode == 'auth/unauthorized-domain' ||
-        normalizedCode == 'unauthorized-domain' ||
-        lower.contains('unauthorized domain') ||
-        lower.contains('unauthorized-domain')) {
-      return 'Ce site n\'est pas autorisé pour l\'envoi de SMS. '
-          'Ajoutez le domaine (ex. dreba.vercel.app) dans Firebase Console → '
-          'Authentication → Settings → Authorized domains.';
-    }
-    if (lower.contains('app identifier') ||
-        lower.contains('play integrity') ||
-        lower.contains('valid app identifier') ||
-        lower.contains('api exception: 10') ||
-        lower.contains('developer_error') ||
-        lower.contains('12500') ||
-        lower.contains('sign_in_failed')) {
-      return 'Vérification de sécurité échouée. Assurez-vous que l\'application est correctement configurée '
-          '(package com.dreba.taxivtc + empreintes SHA-1/SHA-256 de la clé de signature dans Firebase). '
-          'Réessayez ou utilisez une autre méthode de connexion.';
-    }
-    if (lower.contains('recaptcha')) {
-      return 'Vérification reCAPTCHA impossible. Cochez la case en bas de l\'écran '
-          'et vérifiez les domaines autorisés Firebase, puis réessayez.';
-    }
-    return message;
   }
 
   /// Connexion avec credential (ex: auto-vérification). Utiliser après sendPhoneOtp si autoCredential != null.
@@ -623,28 +616,41 @@ class FirebaseAuthService {
   // ---------- Google Sign-In ----------
 
   /// Connexion avec Google. Retourne (client, driver) : un des deux peut être non null selon le compte lié.
-  Future<({Client? client, Driver? driver})> signInWithGoogle() async {
+  Future<({Client? client, Driver? driver})> signInWithGoogle({
+    String? webRole,
+  }) async {
     try {
       await _signOutAnonymousIfNeeded();
       if (kIsWeb) {
+        final pending = await consumeGoogleRedirectResult();
+        if (pending != null) return pending;
+
         final provider = GoogleAuthProvider();
         provider.addScope('email');
         provider.addScope('profile');
-        provider.setCustomParameters({'prompt': 'select_account'});
         try {
           await _auth.signInWithPopup(provider);
         } on FirebaseAuthException catch (e) {
+          debugPrint('signInWithGoogle popup: ${e.code} ${e.message}');
           if (e.code == 'popup-closed-by-user' ||
               e.code == 'cancelled-popup-request') {
             throw Exception('Connexion Google annulée.');
           }
-          if (e.code == 'popup-blocked') {
+          final raw = '${e.code} ${e.message ?? ''}';
+          final shouldRedirect = e.code == 'popup-blocked' ||
+              e.code == 'web-storage-unsupported' ||
+              raw.toLowerCase().contains('requested action is invalid') ||
+              raw.toLowerCase().contains('unauthorized-domain');
+          if (shouldRedirect) {
+            if (webRole != null) saveGoogleRedirectIntent(webRole);
+            await _auth.signInWithRedirect(provider);
             throw Exception(
-              'La fenêtre Google a été bloquée. Autorisez les pop-ups pour ce site, puis réessayez.',
+              'Redirection Google en cours. Si rien ne se passe, autorisez ce domaine '
+              'dans Firebase (Authentication → Authorized domains).',
             );
           }
           throw Exception(
-            _userFriendlyAuthErrorMessage(e.message ?? e.code, e.code),
+            AuthErrorHelper.userFriendlyAuthError(e.message ?? e.code, e.code),
           );
         }
         return await _lookupLinkedOAuthAccounts();
@@ -1487,11 +1493,7 @@ class FirebaseAuthService {
   Future<void> signOut() async {
     final uid = _auth.currentUser?.uid;
     _clearWebPhoneSession();
-    try {
-      await GoogleSignIn.instance.signOut();
-    } catch (_) {
-      // Utilisateur non connecté via Google (ex. SMS) — ignorer.
-    }
+    await _googlePluginSignOut();
     await _auth.signOut();
     if (uid != null) {
       await _identity.cleanupAbandonedPlaceholderClientsForUid(uid);

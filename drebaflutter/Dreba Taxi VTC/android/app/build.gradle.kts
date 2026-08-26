@@ -85,13 +85,13 @@ android {
     ndkVersion = maxOf(flutter.ndkVersion, "28.2.13676358")
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
+        jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
     defaultConfig {
@@ -165,5 +165,5 @@ dependencies {
     // Navigation SDK 7.7+ : flavor nio + version >= 2.1.5
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     // enableEdgeToEdge() (Play Console / Android 15, rétrocompatibilité).
-    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.activity:activity-ktx:1.13.0")
 }

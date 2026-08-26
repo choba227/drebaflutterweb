@@ -19,12 +19,12 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    // Navigation SDK 7.7+ requiert AGP >= 8.13.2
-    id("com.android.application") version "8.13.2" apply false
+    // Template Flutter 3.44 : AGP 9.0.1 (Navigation SDK 7.7+ requiert AGP >= 8.13.2)
+    id("com.android.application") version "9.0.1" apply false
     // START: FlutterFire Configuration
-    id("com.google.gms.google-services") version("4.4.2") apply false
+    id("com.google.gms.google-services") version("4.4.4") apply false
     // END: FlutterFire Configuration
-    id("org.jetbrains.kotlin.android") version "2.2.20" apply false
+    id("org.jetbrains.kotlin.android") version "2.3.20" apply false
 }
 
 include(":app")

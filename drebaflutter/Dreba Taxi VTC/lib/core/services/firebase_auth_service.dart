@@ -41,10 +41,15 @@ class FirebaseAuthService {
 
   Future<void> _ensureGoogleSignInInit() async {
     if (_googleSignInInitialized) return;
-    await GoogleSignIn.instance.initialize(
-      clientId: kIsWeb ? _googleWebClientId : null,
-      serverClientId: _googleWebClientId,
-    );
+    // Web : `serverClientId` n'est pas supporté (assert google_sign_in_web).
+    // Android : `serverClientId` (client OAuth web) est obligatoire.
+    if (kIsWeb) {
+      await GoogleSignIn.instance.initialize(clientId: _googleWebClientId);
+    } else {
+      await GoogleSignIn.instance.initialize(
+        serverClientId: _googleWebClientId,
+      );
+    }
     _googleSignInInitialized = true;
   }
 
@@ -412,6 +417,9 @@ class FirebaseAuthService {
 
   /// Web : reCAPTCHA **visible** dans `#recaptcha-container` (évite l'échec
   /// du captcha invisible masqué par le canvas Flutter).
+  ///
+  /// Ne pas appeler [RecaptchaVerifier.render] avant [signInWithPhoneNumber] :
+  /// le SDK rend déjà le widget, un double render casse l'envoi SMS.
   Future<PhoneOtpResult> _sendPhoneOtpWeb(String e164) async {
     _clearWebPhoneSession();
     prepareWebRecaptchaContainer(_webRecaptchaContainerId);
@@ -431,15 +439,20 @@ class FirebaseAuthService {
         },
       );
       _webRecaptchaVerifier = verifier;
-
-      // Affiche la case « Je ne suis pas un robot » avant l'envoi SMS.
-      await verifier.render();
       ensureWebRecaptchaContainerOnTop(_webRecaptchaContainerId);
 
-      final confirmation = await _auth.signInWithPhoneNumber(e164, verifier);
+      final confirmation = await _auth
+          .signInWithPhoneNumber(e164, verifier)
+          .timeout(const Duration(seconds: 120));
       _webConfirmationResult = confirmation;
       hideWebRecaptchaContainer(_webRecaptchaContainerId);
       return PhoneOtpResult(verificationId: confirmation.verificationId);
+    } on TimeoutException {
+      _clearWebPhoneSession();
+      throw Exception(
+        'La vérification reCAPTCHA a pris trop de temps. '
+        'Cochez « Je ne suis pas un robot » en bas de l\'écran, puis réessayez.',
+      );
     } on FirebaseAuthException catch (e) {
       debugPrint(
         'sendPhoneOtp web FirebaseAuthException: ${e.code} ${e.message}',
@@ -524,7 +537,6 @@ class FirebaseAuthService {
   static bool _googleRedirectConsumed = false;
 
   Future<void> _googlePluginSignOut() async {
-    if (kIsWeb) return;
     try {
       await GoogleSignIn.instance.signOut();
     } catch (_) {}

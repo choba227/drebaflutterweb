@@ -1585,7 +1585,7 @@ class FirebaseAuthService {
     if (user == null) return null;
     final factors = await user.multiFactor.getEnrolledFactors();
     for (final f in factors) {
-      if (f is PhoneMultiFactorInfo && (f.phoneNumber ?? '').isNotEmpty) {
+      if (f is PhoneMultiFactorInfo && f.phoneNumber.isNotEmpty) {
         return f.phoneNumber;
       }
     }

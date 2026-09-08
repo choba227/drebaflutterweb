@@ -149,11 +149,15 @@ flutter {
     source = "../.."
 }
 
-// Navigation SDK embarque Maps SDK : exclure play-services-maps transitif
-// pour éviter les « Duplicate class » avec google_maps_flutter.
+// Unifier Maps SDK : ne PAS exclure play-services-maps (sinon GoogleMap reste vide).
+// google_maps_flutter et google_navigation_flutter doivent partager la même version.
 configurations.all {
-    exclude(group = "com.google.android.gms", module = "play-services-maps")
     resolutionStrategy.eachDependency {
+        if (requested.group == "com.google.android.gms" &&
+            requested.name == "play-services-maps") {
+            useVersion("19.2.0")
+            because("Une seule version Maps SDK pour google_maps_flutter + Navigation SDK")
+        }
         if (requested.group == "androidx.datastore") {
             useVersion("1.1.7")
             because("16 KB page size: datastore 1.2.0 ships a misaligned libdatastore_shared_counter.so")
@@ -166,4 +170,5 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     // enableEdgeToEdge() (Play Console / Android 15, rétrocompatibilité).
     implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation("com.google.android.gms:play-services-maps:19.2.0")
 }

@@ -70,9 +70,9 @@
 	<key>NSContactsUsageDescription</key>
 	<string>Cette application a besoin d'accéder à vos contacts pour choisir le passager de la course.</string>
 	
-	<!-- Google Maps API Key -->
+	<!-- Google Maps SDK iOS — même clé que Android / GoogleMapsConfig -->
 	<key>GMSApiKey</key>
-	<string>AIzaSyDf7XK_2hY2gFu1jp6-RwCDc0jZZ7KFYLg</string>
+	<string>AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU</string>
 	
 	<!-- Deep links : dreba://dreba.vtc/ride/{id} et dreba://dreba.vtc/booking/{id} -->
 	<key>CFBundleURLTypes</key>

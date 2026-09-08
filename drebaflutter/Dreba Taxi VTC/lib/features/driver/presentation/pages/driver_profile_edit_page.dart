@@ -67,6 +67,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
   String? _selectedServiceType = 'simple';
   bool _isLoading = false;
   bool _isSaving = false;
+  bool _profileLoadReady = false;
   Timer? _autoSaveDebounce;
 
   final List<String> _serviceTypes = ['simple', 'standard', 'vip'];
@@ -83,7 +84,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
   }
 
   void _scheduleAutoSave() {
-    if (widget.requiredCompletion || _isSaving) return;
+    if (!_profileLoadReady || widget.requiredCompletion || _isSaving) return;
     _autoSaveDebounce?.cancel();
     _autoSaveDebounce = Timer(const Duration(milliseconds: 1500), () {
       if (mounted && _driverId != null) _saveProfile(silent: true);
@@ -177,6 +178,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
             _loadSessionData();
           }
           _isLoading = false;
+          _profileLoadReady = true;
         });
       }
     } catch (e) {
@@ -184,7 +186,10 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
       if (mounted) {
         // En cas d'erreur, utiliser les données de session
         _loadSessionData();
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _profileLoadReady = true;
+        });
 
         // Afficher un avertissement mais permettre l'édition
         ScaffoldMessenger.of(context).showSnackBar(
@@ -217,7 +222,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
       }
       if (phone != null && phone.trim().isNotEmpty) {
         _phoneController.text =
-            phone.replaceAll('+227', '').replaceAll(RegExp(r'\D'), '');
+            ProfileCompletionHelper.editableLocalPhone(phone);
       }
       if (serviceType != null && serviceType.trim().isNotEmpty) {
         final raw = serviceType.trim().toLowerCase();
@@ -510,7 +515,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
         name: '$firstName $lastName'.trim(),
         serviceType: serviceType,
       );
-      notifySessionChanged();
+      if (!silent) notifySessionChanged();
 
       if (mounted) {
         if (!silent) {

@@ -129,7 +129,6 @@ flutter:
     - sonneries/dreba_destination_arrived.mp3
     - sonneries/dreba_notification.mp3
     - sonneries/recharge_successful.mp3
-    - exemple UBER/Ecran accueil.jpeg
 
 flutter_launcher_icons:
   android: true

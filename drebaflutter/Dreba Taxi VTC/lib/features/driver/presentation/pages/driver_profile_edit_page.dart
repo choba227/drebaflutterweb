@@ -83,6 +83,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
   }
 
   void _scheduleAutoSave() {
+    if (widget.requiredCompletion || _isSaving) return;
     _autoSaveDebounce?.cancel();
     _autoSaveDebounce = Timer(const Duration(milliseconds: 1500), () {
       if (mounted && _driverId != null) _saveProfile(silent: true);
@@ -158,7 +159,8 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
             _firstNameController.text = driver.firstName;
             _lastNameController.text = driver.lastName;
             _emailController.text = driver.email ?? '';
-            _phoneController.text = driver.phone;
+            _phoneController.text =
+                ProfileCompletionHelper.editableLocalPhone(driver.phone);
             _licenseController.text = driver.license ?? '';
             _plateController.text = driver.plate ?? '';
             _vehicleBrandController.text = driver.vehicleBrand ?? '';
@@ -318,39 +320,47 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
     final vehicleColor = _vehicleColorController.text.trim();
 
     if (firstName.isEmpty || lastName.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Nom et prénom sont obligatoires pour compléter votre profil.')),
-      );
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Nom et prénom sont obligatoires pour compléter votre profil.')),
+        );
+      }
       return;
     }
 
-    if (phone.length != 8) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Le numéro de téléphone doit contenir 8 chiffres')),
-      );
+    if (phone.length != 8 || ProfileCompletionHelper.isPlaceholderPhone(phone)) {
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Saisissez votre vrai numéro (8 chiffres).')),
+        );
+      }
       return;
     }
 
     if (widget.requiredCompletion) {
       if (license.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Veuillez renseigner votre numéro de permis de conduire')),
-        );
+        if (!silent) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('Veuillez renseigner votre numéro de permis de conduire')),
+          );
+        }
         return;
       }
       if (plate.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Veuillez renseigner votre plaque d\'immatriculation')),
-        );
+        if (!silent) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('Veuillez renseigner votre plaque d\'immatriculation')),
+          );
+        }
         return;
       }
     }
     if (!mounted) return;
-    setState(() => _isSaving = true);
+    if (!silent) setState(() => _isSaving = true);
 
     try {
       final serviceType = _selectedServiceType ?? 'simple';
@@ -515,13 +525,13 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
         }
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Erreur: $e')),
         );
       }
     } finally {
-      if (mounted) {
+      if (mounted && !silent) {
         setState(() => _isSaving = false);
       }
     }

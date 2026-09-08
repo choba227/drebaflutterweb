@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../models/growth_config_model.dart';
@@ -24,6 +25,7 @@ class GrowthConfigService {
         DateTime.now().difference(_cacheTime!) < _cacheDuration) {
       return _config;
     }
+    if (FirebaseAuth.instance.currentUser == null) return _config;
     try {
       final doc = await FirebaseFirestore.instance.doc(_docPath).get();
       _config = GrowthConfig.fromMap(doc.data());

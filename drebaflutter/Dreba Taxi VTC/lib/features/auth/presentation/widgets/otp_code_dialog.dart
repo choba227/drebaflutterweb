@@ -1,45 +1,47 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/config/otp_sms_config.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/recaptcha_web_hint.dart';
+import 'otp_pin_input.dart';
 
-/// Dialog pour saisir le code SMS reçu (Phone Auth).
+/// Dialog pour saisir le code SMS reçu (Phone Auth / MFA).
 class OtpCodeDialog extends StatefulWidget {
   const OtpCodeDialog({
     super.key,
     required this.phoneNumber,
     required this.onSubmit,
     this.onCancel,
+    this.title,
   });
 
   final String phoneNumber;
   final Future<void> Function(String code) onSubmit;
   final VoidCallback? onCancel;
+  final String? title;
 
   @override
   State<OtpCodeDialog> createState() => _OtpCodeDialogState();
 }
 
 class _OtpCodeDialogState extends State<OtpCodeDialog> {
-  final _controller = TextEditingController();
+  final _otpKey = GlobalKey<OtpPinInputState>();
+  String _code = '';
   bool _loading = false;
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final code = _controller.text.trim();
-    if (code.length < 4) return;
+  Future<void> _submit([String? fromPin]) async {
+    final code = (fromPin ?? _code).trim();
+    if (code.length < 6) return;
     setState(() => _loading = true);
     try {
       await widget.onSubmit(code);
       if (mounted) Navigator.of(context).pop(true);
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        _otpKey.currentState?.clear();
+        _otpKey.currentState?.requestFocus();
+      }
       rethrow;
     }
   }
@@ -49,17 +51,16 @@ class _OtpCodeDialogState extends State<OtpCodeDialog> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
-    final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-    final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
-    final fillColor = isDark ? AppTheme.darkCard : null;
-    final maxW = MediaQuery.sizeOf(context).width * 0.9;
+    final secondaryColor =
+        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
+    final maxW = MediaQuery.sizeOf(context).width * 0.92;
 
     return AlertDialog(
-      backgroundColor: isDark ? AppTheme.darkSurfaceContainer : null,
+      backgroundColor: isDark ? AppTheme.darkSurfaceContainer : Colors.white,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16),
-      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       title: Text(
-        OtpSmsConfig.senderDisplayName,
+        widget.title ?? OtpSmsConfig.senderDisplayName,
         style: GoogleFonts.poppins(
           fontWeight: FontWeight.w700,
           color: onSurface,
@@ -73,57 +74,21 @@ class _OtpCodeDialogState extends State<OtpCodeDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Code de vérification',
-                style: GoogleFonts.poppins(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: onSurface,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Entrez le code à 6 chiffres envoyé par ${OtpSmsConfig.senderDisplayName} '
-                'au ${widget.phoneNumber}',
+                'Entrez le code à 6 chiffres envoyé au ${widget.phoneNumber}',
                 style: GoogleFonts.poppins(
                   fontSize: 14,
                   color: secondaryColor,
+                  height: 1.4,
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _controller,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                  hintText: '123456',
-                  counterText: '',
-                  fillColor: fillColor,
-                  filled: isDark,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: borderColor),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: borderColor),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(
-                      color: AppTheme.accentGold,
-                      width: 2,
-                    ),
-                  ),
-                ),
-                style: GoogleFonts.poppins(
-                  fontSize: 18,
-                  letterSpacing: 4,
-                  color: onSurface,
-                ),
-                onSubmitted: (_) => _submit(),
+              const SizedBox(height: 8),
+              const RecaptchaWebHint(),
+              const SizedBox(height: 8),
+              OtpPinInput(
+                key: _otpKey,
+                enabled: !_loading,
+                onChanged: (v) => _code = v,
+                onCompleted: _submit,
               ),
             ],
           ),
@@ -131,7 +96,12 @@ class _OtpCodeDialogState extends State<OtpCodeDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _loading ? null : () => Navigator.of(context).pop(false),
+          onPressed: _loading
+              ? null
+              : () {
+                  widget.onCancel?.call();
+                  Navigator.of(context).pop(false);
+                },
           child: Text(
             'Annuler',
             style: GoogleFonts.poppins(color: secondaryColor),
@@ -140,18 +110,16 @@ class _OtpCodeDialogState extends State<OtpCodeDialog> {
         FilledButton(
           onPressed: _loading ? null : _submit,
           style: FilledButton.styleFrom(
-            backgroundColor: AppTheme.accentGold,
-            foregroundColor: isDark ? Colors.white : AppTheme.primaryBlack,
+            backgroundColor: AppTheme.primaryBlack,
+            foregroundColor: Colors.white,
           ),
           child: _loading
-              ? SizedBox(
+              ? const SizedBox(
                   height: 20,
                   width: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      isDark ? Colors.white : AppTheme.primaryBlack,
-                    ),
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                   ),
                 )
               : Text(
@@ -160,7 +128,7 @@ class _OtpCodeDialogState extends State<OtpCodeDialog> {
                 ),
         ),
       ],
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     );
   }
 }

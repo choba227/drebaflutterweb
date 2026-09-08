@@ -12,13 +12,24 @@ class ProfileCompletionHelper {
     return e.contains('@') && e.length >= 5;
   }
 
-  static bool hasValidClientPhone(Client? c) {
-    if (c == null) return false;
-    final digits = c.phone.replaceAll(RegExp(r'\D'), '');
-    if (digits.isEmpty) return false;
+  static bool isPlaceholderPhone(String? phone) {
+    final digits = (phone ?? '').replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return true;
     final phone8 =
         digits.length >= 8 ? digits.substring(digits.length - 8) : digits;
-    return phone8.length == 8 && phone8 != '00000000';
+    return phone8 != '00000000' ? phone8.length != 8 : true;
+  }
+
+  /// Chiffres locaux à afficher dans le champ (jamais 00000000).
+  static String editableLocalPhone(String? phone) {
+    if (isPlaceholderPhone(phone)) return '';
+    final digits = (phone ?? '').replaceAll(RegExp(r'\D'), '');
+    return digits.length >= 8 ? digits.substring(digits.length - 8) : digits;
+  }
+
+  static bool hasValidClientPhone(Client? c) {
+    if (c == null) return false;
+    return !isPlaceholderPhone(c.phone);
   }
 
   static bool hasClientPassword(Client? c) {

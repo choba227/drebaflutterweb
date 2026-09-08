@@ -152,6 +152,12 @@ class AppRouter {
           debugLabel: 'activeClientBooking$debugPrefix',
         );
         if (activeRoute != null) return activeRoute;
+        if (!ProfileCompletionHelper.isClientAccountReady(client)) {
+          if (!ProfileCompletionHelper.isClientProfileComplete(client)) {
+            return '/client-profile-edit?required=1';
+          }
+          return '/client-profile-edit?required=1&setupPassword=1';
+        }
         return '/client-dashboard';
       }
     }
@@ -181,6 +187,12 @@ class AppRouter {
           debugLabel: 'activeDriverBooking$debugPrefix',
         );
         if (activeRoute != null) return activeRoute;
+        if (!ProfileCompletionHelper.isDriverAccountReady(driver)) {
+          if (!ProfileCompletionHelper.isDriverProfileComplete(driver)) {
+            return '/driver-profile-edit?required=1';
+          }
+          return '/driver-profile-edit?required=1&setupPassword=1';
+        }
         return '/driver-dashboard';
       }
     }

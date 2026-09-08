@@ -9,6 +9,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../models/driver_model.dart';
 import '../models/client_model.dart';
 import '../utils/auth_error_helper.dart';
+import '../utils/mfa_required_exception.dart';
 import '../utils/profile_completion_helper.dart';
 import '../utils/web_oauth_redirect.dart';
 import '../utils/web_recaptcha_dom.dart';
@@ -553,6 +554,7 @@ class FirebaseAuthService {
       return await _lookupLinkedOAuthAccounts();
     } on FirebaseAuthException catch (e) {
       debugPrint('consumeGoogleRedirectResult: ${e.code} ${e.message}');
+      _throwIfMfaRequired(e);
       if (e.code == 'popup-closed-by-user' ||
           e.code == 'cancelled-popup-request' ||
           e.code == 'null-user') {
@@ -644,6 +646,7 @@ class FirebaseAuthService {
           await _auth.signInWithPopup(provider);
         } on FirebaseAuthException catch (e) {
           debugPrint('signInWithGoogle popup: ${e.code} ${e.message}');
+          _throwIfMfaRequired(e);
           if (e.code == 'popup-closed-by-user' ||
               e.code == 'cancelled-popup-request') {
             throw Exception('Connexion Google annulée.');
@@ -705,10 +708,16 @@ class FirebaseAuthService {
         accessToken: null,
         idToken: idToken,
       );
-      await _auth.signInWithCredential(cred);
+      try {
+        await _auth.signInWithCredential(cred);
+      } on FirebaseAuthException catch (e) {
+        _throwIfMfaRequired(e);
+        rethrow;
+      }
       return await _lookupLinkedOAuthAccounts();
     } catch (e) {
       debugPrint('signInWithGoogle error: $e');
+      _throwIfMfaRequired(e);
       await _auth.signOut();
       try {
         await GoogleSignIn.instance.signOut();
@@ -740,6 +749,7 @@ class FirebaseAuthService {
         try {
           await _auth.signInWithPopup(provider);
         } on FirebaseAuthException catch (e) {
+          _throwIfMfaRequired(e);
           if (e.code == 'popup-closed-by-user' ||
               e.code == 'cancelled-popup-request') {
             throw Exception('Connexion Apple annulée.');
@@ -764,6 +774,7 @@ class FirebaseAuthService {
       return await _lookupLinkedOAuthAccounts();
     } catch (e) {
       debugPrint('signInWithApple error: $e');
+      _throwIfMfaRequired(e);
       await _auth.signOut();
       final msg = e is Exception
           ? e.toString().replaceFirst('Exception: ', '')
@@ -1077,9 +1088,11 @@ class FirebaseAuthService {
       }
       return (client: client, driver: driver);
     } on FirebaseAuthException catch (e) {
+      _throwIfMfaRequired(e);
       throw Exception(_emailAuthErrorMessage(e));
     } catch (e) {
       debugPrint('signInWithEmailPassword error: $e');
+      _throwIfMfaRequired(e);
       final msg = e is Exception
           ? e.toString().replaceFirst('Exception: ', '')
           : e.toString();
@@ -1459,6 +1472,106 @@ class FirebaseAuthService {
 
   // ---------- MFA (SMS) ----------
 
+  void _throwIfMfaRequired(Object e) {
+    if (e is MfaRequiredException) throw e;
+    final resolver = _mfaResolverFrom(e);
+    if (resolver != null) throw MfaRequiredException(resolver);
+    final raw = e.toString().toLowerCase();
+    if (raw.contains('multi-factor-auth-required') ||
+        raw.contains('second factor is required') ||
+        raw.contains('proof of ownership of a second factor')) {
+      throw Exception(
+        'Une vérification SMS est requise pour ce compte. '
+        'Si le code n\'apparaît pas, réessayez la connexion Google.',
+      );
+    }
+  }
+
+  static MultiFactorResolver? _mfaResolverFrom(Object e) {
+    if (e is MfaRequiredException) return e.resolver;
+    if (e is FirebaseAuthMultiFactorException) return e.resolver;
+    if (e is FirebaseAuthException) {
+      final code = e.code.toLowerCase();
+      if (code == 'multi-factor-auth-required' ||
+          code == 'second-factor-required') {
+        try {
+          final dynamic dyn = e;
+          final resolver = dyn.resolver;
+          if (resolver is MultiFactorResolver) return resolver;
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
+  PhoneMultiFactorInfo? _phoneHint(MultiFactorResolver resolver) {
+    for (final hint in resolver.hints) {
+      if (hint is PhoneMultiFactorInfo) return hint;
+    }
+    return null;
+  }
+
+  String maskedMfaHint(MultiFactorResolver resolver) {
+    final phone = _phoneHint(resolver)?.phoneNumber;
+    if (phone == null || phone.isEmpty) return 'votre numéro enregistré';
+    final digits = normalizePhone(phone);
+    if (digits.length == 8) {
+      return '+227 ${digits.substring(0, 2)} ** ** ${digits.substring(6)}';
+    }
+    return phone;
+  }
+
+  /// Envoie le SMS du 2e facteur pendant une connexion (Google / email).
+  Future<String> sendMfaSignInOtp(MultiFactorResolver resolver) async {
+    final hint = _phoneHint(resolver);
+    if (hint == null) {
+      throw Exception(
+        'Aucun numéro de vérification n\'est enregistré sur ce compte. '
+        'Contactez le support Taxi Dreba.',
+      );
+    }
+    final completer = Completer<String>();
+    await _auth.verifyPhoneNumber(
+      multiFactorSession: resolver.session,
+      multiFactorInfo: hint,
+      verificationCompleted: (_) {},
+      verificationFailed: (e) {
+        if (!completer.isCompleted) {
+          completer.completeError(
+            Exception(
+              AuthErrorHelper.userFriendlyAuthError(e.message ?? e.code, e.code),
+            ),
+          );
+        }
+      },
+      codeSent: (verificationId, _) {
+        if (!completer.isCompleted) completer.complete(verificationId);
+      },
+      codeAutoRetrievalTimeout: (_) {},
+      timeout: const Duration(seconds: 120),
+    );
+    return completer.future.timeout(
+      const Duration(seconds: 100),
+      onTimeout: () => throw Exception(
+        'La vérification SMS a pris trop de temps. Réessayez.',
+      ),
+    );
+  }
+
+  Future<({Client? client, Driver? driver})> completeMfaSignIn({
+    required MultiFactorResolver resolver,
+    required String verificationId,
+    required String smsCode,
+  }) async {
+    final cred = PhoneAuthProvider.credential(
+      verificationId: verificationId,
+      smsCode: smsCode.trim(),
+    );
+    final assertion = PhoneMultiFactorGenerator.getAssertion(cred);
+    await resolver.resolveSignIn(assertion);
+    return _lookupLinkedOAuthAccounts();
+  }
+
   /// Vérifie si l'utilisateur courant a au moins un facteur MFA enregistré.
   Future<bool> hasMfaEnrolled() async {
     final user = _auth.currentUser;
@@ -1467,17 +1580,37 @@ class FirebaseAuthService {
     return factors.isNotEmpty;
   }
 
+  Future<String?> enrolledMfaPhoneE164() async {
+    final user = _auth.currentUser;
+    if (user == null) return null;
+    final factors = await user.multiFactor.getEnrolledFactors();
+    for (final f in factors) {
+      if (f is PhoneMultiFactorInfo && (f.phoneNumber ?? '').isNotEmpty) {
+        return f.phoneNumber;
+      }
+    }
+    return null;
+  }
+
   /// Envoie un SMS pour enrôlement MFA. Retourne le verificationId à passer à enrollMfaSmsWithCode.
   Future<String> sendMfaEnrollmentOtp(String phoneNumber) async {
     final user = _auth.currentUser;
     if (user == null) throw Exception('Connectez-vous d\'abord.');
     final e164 = phoneToE164(phoneNumber);
+    final session = await user.multiFactor.getSession();
     final completer = Completer<String>();
     await _auth.verifyPhoneNumber(
       phoneNumber: e164,
+      multiFactorSession: session,
       verificationCompleted: (_) {},
       verificationFailed: (e) {
-        if (!completer.isCompleted) completer.completeError(e);
+        if (!completer.isCompleted) {
+          completer.completeError(
+            Exception(
+              AuthErrorHelper.userFriendlyAuthError(e.message ?? e.code, e.code),
+            ),
+          );
+        }
       },
       codeSent: (verificationId, _) {
         if (!completer.isCompleted) completer.complete(verificationId);
@@ -1485,7 +1618,12 @@ class FirebaseAuthService {
       codeAutoRetrievalTimeout: (_) {},
       timeout: const Duration(seconds: 120),
     );
-    return completer.future;
+    return completer.future.timeout(
+      const Duration(seconds: 100),
+      onTimeout: () => throw Exception(
+        'La vérification SMS a pris trop de temps. Réessayez.',
+      ),
+    );
   }
 
   /// Termine l'enrôlement MFA SMS avec le code reçu (après sendMfaEnrollmentOtp).
@@ -1498,17 +1636,21 @@ class FirebaseAuthService {
       smsCode: smsCode.trim(),
     );
     final assertion = PhoneMultiFactorGenerator.getAssertion(cred);
-    await user.multiFactor.enroll(assertion, displayName: null);
+    final e164 = user.phoneNumber;
+    await user.multiFactor.enroll(
+      assertion,
+      displayName: e164 ?? 'Téléphone principal',
+    );
   }
 
   User? getCurrentUser() => _auth.currentUser;
   Future<void> signOut() async {
     final uid = _auth.currentUser?.uid;
     _clearWebPhoneSession();
-    await _googlePluginSignOut();
-    await _auth.signOut();
     if (uid != null) {
       await _identity.cleanupAbandonedPlaceholderClientsForUid(uid);
     }
+    await _googlePluginSignOut();
+    await _auth.signOut();
   }
 }

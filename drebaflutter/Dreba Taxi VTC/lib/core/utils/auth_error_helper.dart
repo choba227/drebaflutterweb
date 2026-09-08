@@ -129,6 +129,14 @@ class AuthErrorHelper {
         lower.contains('code incorrect')) {
       return 'Code incorrect ou expiré. Vérifiez le SMS et réessayez.';
     }
+    if (authCode == 'multi-factor-auth-required' ||
+        authCode == 'second-factor-required' ||
+        lower.contains('multi-factor-auth-required') ||
+        lower.contains('second factor is required') ||
+        lower.contains('proof of ownership of a second factor')) {
+      return 'Une vérification SMS est requise pour terminer la connexion. '
+          'Saisissez le code envoyé sur votre numéro enregistré.';
+    }
 
     final isAssertion =
         lower.contains('assertion') || lower.contains('argumenterror');

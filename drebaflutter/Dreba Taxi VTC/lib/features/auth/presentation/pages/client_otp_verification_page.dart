@@ -17,10 +17,9 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/profile_completion_helper.dart';
 import '../../../../core/utils/auth_navigation_helper.dart';
-import '../../../../core/utils/responsive_helper.dart';
 import '../../domain/client_register_draft.dart';
 import '../widgets/otp_pin_input.dart';
-import '../../../../core/widgets/recaptcha_web_hint.dart';
+import '../widgets/uber_otp_scaffold.dart';
 
 /// Étape OTP inscription client — vérification SMS Firebase (Taxi Dreba).
 class ClientOtpVerificationPage extends StatefulWidget {
@@ -45,8 +44,6 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
   int _resendSeconds = 60;
   Timer? _resendTimer;
   String? _errorText;
-
-  static const Color _ctaColor = Color(0xFFEDAE10);
 
   ClientRegisterDraft get _draft => widget.args.draft;
 
@@ -313,228 +310,42 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final onSurface = theme.colorScheme.onSurface;
-    final secondaryColor =
-        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
-    final hp = ResponsiveHelper.horizontalPadding(context);
-
-    return Scaffold(
-      resizeToAvoidBottomInset: true,
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(context),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(hp),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildStepBadge(isDark),
-                    SizedBox(height: hp * 1.2),
-                    Text(
-                      OtpSmsConfig.registrationHeadline,
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.poppins(
-                        fontSize: ResponsiveHelper.titleFontSize(context),
-                        fontWeight: FontWeight.w700,
-                        color: onSurface,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    SizedBox(height: hp * 0.5),
-                    Text(
-                      OtpSmsConfig.registrationSubtitle,
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.poppins(
-                        fontSize: ResponsiveHelper.bodyFontSize(context),
-                        color: secondaryColor,
-                        height: 1.45,
-                      ),
-                    ),
-                    SizedBox(height: hp * 1.5),
-                    const RecaptchaWebHint(),
-                    _buildSmsCard(isDark, onSurface, secondaryColor),
-                    SizedBox(height: hp * 1.8),
-                    OtpPinInput(
-                      key: _otpKey,
-                      enabled: !_isVerifying && _verificationId != null,
-                      onChanged: (_) {
-                        if (_errorText != null) {
-                          setState(() => _errorText = null);
-                        }
-                      },
-                      onCompleted: _verifyCode,
-                    ),
-                    if (_errorText != null) ...[
-                      SizedBox(height: hp * 0.8),
-                      Text(
-                        _errorText!,
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          color: AppTheme.errorRed,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                    SizedBox(height: hp * 1.2),
-                    if (_isVerifying)
-                      Center(
-                        child: Column(
-                          children: [
-                            const SizedBox(
-                              width: 28,
-                              height: 28,
-                              child: CircularProgressIndicator(strokeWidth: 2.5),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Création de votre compte…',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                color: secondaryColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      _buildResendRow(secondaryColor),
-                    SizedBox(height: hp * 2),
-                    Text(
-                      OtpSmsConfig.marketingTagline,
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppTheme.primaryOrange.withValues(alpha: 0.9),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
+    final secondary = Theme.of(context).brightness == Brightness.dark
+        ? AppTheme.darkTextSecondary
+        : AppTheme.grey600;
+    return UberOtpScaffold(
+      title: OtpSmsConfig.registrationHeadline,
+      maskedPhone: _maskedPhone,
+      errorText: _errorText,
+      isBusy: _isVerifying,
+      busyLabel: 'Création de votre compte…',
+      onBack: _isVerifying ? null : () => context.pop(),
+      otpSlot: OtpPinInput(
+        key: _otpKey,
+        enabled: !_isVerifying && _verificationId != null,
+        onChanged: (_) {
+          if (_errorText != null) setState(() => _errorText = null);
+        },
+        onCompleted: _verifyCode,
       ),
-    );
-  }
-
-  Widget _buildStepBadge(bool isDark) {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: AppTheme.primaryOrange.withValues(alpha: isDark ? 0.18 : 0.12),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: AppTheme.primaryOrange.withValues(alpha: 0.35),
-          ),
-        ),
-        child: Text(
-          'Étape 2 sur 2 — Vérification SMS',
-          style: GoogleFonts.poppins(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: AppTheme.primaryOrange,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSmsCard(bool isDark, Color onSurface, Color secondaryColor) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? [
-                  AppTheme.primaryOrange.withValues(alpha: 0.22),
-                  AppTheme.accentGold.withValues(alpha: 0.12),
-                ]
-              : [
-                  AppTheme.primaryOrange.withValues(alpha: 0.14),
-                  AppTheme.accentGold.withValues(alpha: 0.08),
-                ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: AppTheme.accentGold.withValues(alpha: 0.35),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppTheme.primaryOrange, AppTheme.accentGold],
-              ),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(Icons.sms_rounded, color: Colors.white, size: 26),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  OtpSmsConfig.senderDisplayName,
-                  style: GoogleFonts.poppins(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: onSurface,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Code envoyé au $_maskedPhone',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    color: secondaryColor,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  OtpSmsConfig.smsPreviewHint,
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    color: secondaryColor,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      resendSlot: _buildResendRow(secondary),
     );
   }
 
   Widget _buildResendRow(Color secondaryColor) {
     final canResend = _resendSeconds <= 0 && !_isResending;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(
           'Vous n\'avez rien reçu ? ',
-          style: GoogleFonts.poppins(fontSize: 13, color: secondaryColor),
+          style: GoogleFonts.poppins(fontSize: 14, color: secondaryColor),
         ),
         TextButton(
           onPressed: canResend ? _resendCode : null,
           style: TextButton.styleFrom(
-            foregroundColor: AppTheme.primaryOrange,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            foregroundColor: AppTheme.primaryBlack,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
           ),
           child: _isResending
               ? const SizedBox(
@@ -545,49 +356,15 @@ class _ClientOtpVerificationPageState extends State<ClientOtpVerificationPage> {
               : Text(
                   canResend
                       ? 'Renvoyer le code'
-                      : 'Renvoyer (${_resendSeconds}s)',
+                      : 'Renvoyer dans ${_resendSeconds}s',
                   style: GoogleFonts.poppins(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.underline,
                   ),
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _buildHeader(BuildContext context) {
-    final hp = ResponsiveHelper.horizontalPadding(context);
-    final vp = ResponsiveHelper.verticalPadding(context);
-    return Container(
-      padding: EdgeInsets.fromLTRB(hp, vp * 1.2, hp, vp * 0.8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        boxShadow: ResponsiveHelper.cardShadows(context),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: _isVerifying ? null : () => context.pop(),
-            icon: Icon(
-              Icons.arrow_back,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-          ),
-          Expanded(
-            child: Text(
-              OtpSmsConfig.senderDisplayName,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.poppins(
-                fontSize: ResponsiveHelper.titleFontSize(context) * 1.05,
-                fontWeight: FontWeight.w700,
-                color: _ctaColor,
-              ),
-            ),
-          ),
-          const SizedBox(width: 48),
-        ],
-      ),
     );
   }
 }

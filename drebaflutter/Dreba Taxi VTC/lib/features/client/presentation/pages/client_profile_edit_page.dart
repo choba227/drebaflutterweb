@@ -18,7 +18,11 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/utils/profile_completion_helper.dart';
 import '../../../../core/utils/profile_phone_link_helper.dart';
+import '../../../../core/utils/client_session_helper.dart';
 import '../../../auth/presentation/widgets/profile_password_setup_card.dart';
+import '../../../auth/presentation/widgets/otp_code_dialog.dart';
+import '../../../auth/presentation/widgets/niger_phone_field.dart';
+import '../widgets/emergency_contacts_section.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
@@ -63,6 +67,8 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
   bool _isLoading = false;
   bool _isSaving = false;
   bool _namesAlreadyComplete = false;
+  bool _profileLoadReady = false;
+  bool _phoneOwnershipVerified = false;
   Timer? _autoSaveDebounce;
 
   @override
@@ -72,10 +78,16 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     _firstNameController.addListener(_scheduleAutoSave);
     _lastNameController.addListener(_scheduleAutoSave);
     _emailController.addListener(_scheduleAutoSave);
-    _phoneController.addListener(_scheduleAutoSave);
+    _phoneController.addListener(_onPhoneChanged);
+  }
+
+  void _onPhoneChanged() {
+    _phoneOwnershipVerified = false;
+    _scheduleAutoSave();
   }
 
   void _scheduleAutoSave() {
+    if (!_profileLoadReady || widget.requiredCompletion || _isSaving) return;
     _autoSaveDebounce?.cancel();
     _autoSaveDebounce = Timer(const Duration(milliseconds: 1500), () {
       if (mounted && _clientId != null) _saveProfile(silent: true);
@@ -127,7 +139,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     _firstNameController.removeListener(_scheduleAutoSave);
     _lastNameController.removeListener(_scheduleAutoSave);
     _emailController.removeListener(_scheduleAutoSave);
-    _phoneController.removeListener(_scheduleAutoSave);
+    _phoneController.removeListener(_onPhoneChanged);
     _firstNameController.dispose();
     _lastNameController.dispose();
     _emailController.dispose();
@@ -182,7 +194,8 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
             _firstNameController.text = client.firstName;
             _lastNameController.text = client.lastName;
             _emailController.text = client.email ?? '';
-            _phoneController.text = client.phone;
+            _phoneController.text =
+                ProfileCompletionHelper.editableLocalPhone(client.phone);
             _profilePhotoUrl = client.profilePhotoUrl;
             _hasPassword = ProfileCompletionHelper.hasClientPassword(client);
           } else {
@@ -195,7 +208,8 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
             if (sessionEmail != null && sessionEmail.isNotEmpty) {
               _emailController.text = sessionEmail;
             }
-            _phoneController.text = phone8;
+            _phoneController.text =
+                ProfileCompletionHelper.editableLocalPhone(phone8);
           }
         });
 
@@ -236,11 +250,13 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
               pinHash: '',
             );
         if (widget.requiredCompletion &&
-            ProfileCompletionHelper.isClientAccountReady(loaded)) {
+            ProfileCompletionHelper.isClientAccountReady(loaded) &&
+            !ProfileCompletionHelper.isPlaceholderPhone(loaded.phone)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) context.go('/hello/client');
           });
         }
+        _profileLoadReady = true;
       }
     } catch (e) {
       debugPrint('Erreur chargement données client: $e');
@@ -304,18 +320,25 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
       return;
     }
 
-    if (phone.length != 8) {
+    if (phone.length != 8 || ProfileCompletionHelper.isPlaceholderPhone(phone)) {
       if (!silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Le numéro de téléphone doit contenir 8 chiffres')),
+              content: Text('Saisissez votre vrai numéro (8 chiffres), pas un numéro fictif.')),
         );
       }
       return;
     }
 
+    if (!silent &&
+        widget.requiredCompletion &&
+        !_phoneOwnershipVerified) {
+      final proved = await _confirmPrimaryPhoneOwnership(phone);
+      if (!proved) return;
+    }
+
     if (!mounted) return;
-    setState(() => _isSaving = true);
+    if (!silent) setState(() => _isSaving = true);
 
     try {
       final updateData = <String, dynamic>{
@@ -451,11 +474,19 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
 
       // Mettre à jour la session — clientId = numéro quand valide (connexion téléphone + OAuth)
       await SessionService.setClientSession(
-        phoneE164: '+227$phone',
+        phoneE164: ClientSessionHelper.phoneE164ForSession(
+          Client(
+            clientId: phone,
+            phone: phone,
+            firstName: firstName,
+            lastName: lastName,
+            pinHash: '',
+          ),
+        ),
         name: '$firstName $lastName'.trim(),
         clientId: phone,
       );
-      notifySessionChanged();
+      if (!silent) notifySessionChanged();
 
       if (mounted) {
         if (!silent) {
@@ -485,9 +516,77 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
         );
       }
     } finally {
-      if (mounted) {
+      if (mounted && !silent) {
         setState(() => _isSaving = false);
       }
+    }
+  }
+
+  Future<bool> _confirmPrimaryPhoneOwnership(String phone8) async {
+    final currentPhone = FirebaseAuth.instance.currentUser?.phoneNumber;
+    if (currentPhone != null &&
+        _authService.normalizePhone(currentPhone) == phone8) {
+      _phoneOwnershipVerified = true;
+      if (!await _authService.hasMfaEnrolled()) {
+        try {
+          final vid = await _authService.sendMfaEnrollmentOtp(phone8);
+          if (!mounted) return false;
+          final ok = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => OtpCodeDialog(
+              phoneNumber: _authService.phoneToE164(phone8),
+              title: 'Activez la vérification SMS',
+              onSubmit: (code) async {
+                await _authService.enrollMfaSmsWithCode(vid, code);
+              },
+            ),
+          );
+          return ok == true;
+        } catch (e) {
+          debugPrint('MFA enroll (phone already linked): $e');
+        }
+      }
+      return true;
+    }
+
+    try {
+      final vid = await _authService.sendMfaEnrollmentOtp(phone8);
+      if (!mounted) return false;
+      final ok = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => OtpCodeDialog(
+          phoneNumber: _authService.phoneToE164(phone8),
+          title: 'Confirmez votre numéro',
+          onSubmit: (code) async {
+            await _authService.enrollMfaSmsWithCode(vid, code);
+          },
+        ),
+      );
+      if (ok == true) {
+        _phoneOwnershipVerified = true;
+        return true;
+      }
+      return false;
+    } catch (e) {
+      if (!mounted) return false;
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('already-exists') ||
+          msg.contains('second-factor-already-in-use') ||
+          msg.contains('already enrolled')) {
+        _phoneOwnershipVerified = true;
+        return true;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Vérifiez ce numéro par SMS avant d\'enregistrer. '
+            '${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+        ),
+      );
+      return false;
     }
   }
 
@@ -748,88 +847,23 @@ border: Border.all(color: theme.colorScheme.surface, width: 3),
                 ),
               ),
               const SizedBox(height: 8),
-              TextFormField(
+              NigerPhoneField(
                 controller: _phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: InputDecoration(
-                  hintText: '8 chiffres',
-                  prefixText: '+227 ',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: AppTheme.grey300),
-                  ),
-                  filled: true,
-                  fillColor: theme.colorScheme.surface,
-                ),
-                style: GoogleFonts.poppins(),
+                enabled: !_isSaving,
                 validator: (value) {
                   final digits = value?.replaceAll(RegExp(r'\D'), '') ?? '';
-                  if (digits.length != 8) {
-                    return 'Le numéro doit contenir 8 chiffres';
+                  if (digits.length != 8 || digits == '00000000') {
+                    return 'Saisissez votre numéro (8 chiffres)';
                   }
                   return null;
                 },
               ),
               const SizedBox(height: 24),
-              Text(
-                'Contacts d\'urgence (SOS)',
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Prévenus automatiquement en cas d\'alerte SOS pendant une course.',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.65),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _emergency1NameController,
-                decoration: InputDecoration(
-                  labelText: 'Contact 1 — nom',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  filled: true,
-                  fillColor: theme.colorScheme.surface,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _emergency1PhoneController,
-                keyboardType: TextInputType.phone,
-                decoration: InputDecoration(
-                  labelText: 'Contact 1 — téléphone',
-                  prefixText: '+227 ',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  filled: true,
-                  fillColor: theme.colorScheme.surface,
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _emergency2NameController,
-                decoration: InputDecoration(
-                  labelText: 'Contact 2 — nom (optionnel)',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  filled: true,
-                  fillColor: theme.colorScheme.surface,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _emergency2PhoneController,
-                keyboardType: TextInputType.phone,
-                decoration: InputDecoration(
-                  labelText: 'Contact 2 — téléphone',
-                  prefixText: '+227 ',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  filled: true,
-                  fillColor: theme.colorScheme.surface,
-                ),
+              EmergencyContactsSection(
+                name1: _emergency1NameController,
+                phone1: _emergency1PhoneController,
+                name2: _emergency2NameController,
+                phone2: _emergency2PhoneController,
               ),
               const SizedBox(height: 32),
               // Bouton Enregistrer

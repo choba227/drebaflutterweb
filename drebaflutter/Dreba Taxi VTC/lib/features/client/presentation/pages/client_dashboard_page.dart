@@ -638,7 +638,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                 Expanded(
                   child: _isLoadingSession
                       ? const SkeletonPageLoading(message: 'Chargement...')
-                      : phone == null
+                      : (phone == null &&
+                              (_clientId == null || _clientId!.isEmpty))
                       ? Padding(
                           padding: const EdgeInsets.all(20),
                           child: Column(
@@ -700,10 +701,12 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                           ),
                         )
                       : StreamBuilder<List<Booking>>(
-                          key: ValueKey(phone),
+                          key: ValueKey(phone ?? _clientId ?? 'none'),
                           stream:
                               _bookingsStream ??
-                              _firestore.watchClientBookingsByPhone(phone),
+                              (phone == null
+                                  ? Stream<List<Booking>>.value(const [])
+                                  : _firestore.watchClientBookingsByPhone(phone)),
                           builder: (context, snapshot) {
                             // #region agent log
                             _agentDebugLog(

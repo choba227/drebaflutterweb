@@ -16,6 +16,7 @@ import '../../../../core/utils/auth_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/utils/client_session_helper.dart';
+import '../../../../core/utils/mfa_sign_in_helper.dart';
 import '../../../../core/utils/oauth_account_resolution_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../widgets/niger_phone_field.dart';
@@ -183,8 +184,9 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
   Future<void> _handleLoginWithApple() async {
     setState(() => _isLoading = true);
     try {
-      final result = await _authService.signInWithApple();
+      final result = await MfaSignInHelper.apple(context, _authService);
       if (!mounted) return;
+      if (result == null) return;
       Client? c = result.client;
       if (c == null && result.driver == null) {
         await OAuthAccountResolutionHelper.handleUnlinkedClientSession(
@@ -325,8 +327,9 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
   Future<void> _handleLoginWithGoogle() async {
     setState(() => _isLoading = true);
     try {
-      final result = await _authService.signInWithGoogle();
+      final result = await MfaSignInHelper.google(context, _authService);
       if (!mounted) return;
+      if (result == null) return;
       Client? c = result.client;
       if (c == null && result.driver == null) {
         await OAuthAccountResolutionHelper.handleUnlinkedClientSession(

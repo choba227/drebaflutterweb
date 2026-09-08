@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'growth_config_service.dart';
@@ -366,6 +367,8 @@ class WalletService {
   /// Ne modifie jamais un solde existant (évite d'écraser les recharges).
   static Future<void> ensureClientWallet(String clientId) async {
     if (clientId.trim().isEmpty) return;
+    if (clientId.trim() == '00000000') return;
+    if (FirebaseAuth.instance.currentUser == null) return;
     try {
       final ref = FirebaseFirestore.instance
           .collection(_clientWalletsCollection)

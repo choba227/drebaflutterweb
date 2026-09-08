@@ -19,5 +19,16 @@ void main() {
       const raw = 'Mot de passe incorrect';
       expect(AuthErrorHelper.userFriendlyAuthError(raw), raw);
     });
+
+    test('explique le second facteur SMS sans jargon Firebase', () {
+      const raw =
+          'Proof of ownership of a second factor is required to complete sign-in.';
+      final friendly = AuthErrorHelper.userFriendlyAuthError(
+        raw,
+        'multi-factor-auth-required',
+      );
+      expect(friendly, contains('vérification SMS'));
+      expect(friendly.toLowerCase(), isNot(contains('proof of ownership')));
+    });
   });
 }

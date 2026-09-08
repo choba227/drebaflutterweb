@@ -10,6 +10,7 @@ import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
+import '../../../../core/utils/profile_completion_helper.dart';
 import '../../../../core/providers/theme_provider.dart';
 import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/session_service.dart';
@@ -600,46 +601,76 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       );
       return;
     }
-    final phoneController = TextEditingController();
+    final primaryPhone = await SessionService.getClientPhoneE164() ??
+        await SessionService.getDriverPhoneE164();
+    final primaryDigits = ProfileCompletionHelper.editableLocalPhone(primaryPhone);
+    final phoneController = TextEditingController(text: primaryDigits);
+    var useOtherNumber = false;
     final submitted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          l10n.mfaDialogTitle,
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.mfaPhoneHint,
-              style: GoogleFonts.poppins(fontSize: 14, color: AppTheme.grey600),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: phoneController,
-              keyboardType: TextInputType.phone,
-              decoration: InputDecoration(
-                labelText: l10n.phoneNumber,
-                hintText: '87776776',
-                border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            l10n.mfaDialogTitle,
+            style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                primaryDigits.length == 8
+                    ? 'Le code sera envoyé sur votre numéro principal (+227 $primaryDigits), comme sur Uber.'
+                    : l10n.mfaPhoneHint,
+                style: GoogleFonts.poppins(fontSize: 14, color: AppTheme.grey600),
               ),
-              maxLength: 11,
+              const SizedBox(height: 16),
+              TextField(
+                controller: phoneController,
+                enabled: useOtherNumber || primaryDigits.length != 8,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  labelText: l10n.phoneNumber,
+                  hintText: '87776776',
+                  prefixText: '+227 ',
+                  border: const OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                  ),
+                ),
+                maxLength: 11,
+              ),
+              if (primaryDigits.length == 8)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: useOtherNumber,
+                  onChanged: (v) {
+                    setDialogState(() {
+                      useOtherNumber = v ?? false;
+                      if (!useOtherNumber) {
+                        phoneController.text = primaryDigits;
+                      }
+                    });
+                  },
+                  title: Text(
+                    'Utiliser un autre numéro (volontaire)',
+                    style: GoogleFonts.poppins(fontSize: 13),
+                  ),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(l10n.mfaSendCode),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.mfaSendCode),
-          ),
-        ],
       ),
     );
     if (submitted != true || !context.mounted) return;

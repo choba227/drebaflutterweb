@@ -18,6 +18,7 @@ import '../../../../core/models/driver_model.dart';
 import '../widgets/otp_code_dialog.dart';
 import '../widgets/auth_option_button.dart';
 import '../widgets/niger_phone_field.dart';
+import '../../../../core/utils/mfa_sign_in_helper.dart';
 import '../../../../core/utils/oauth_account_resolution_helper.dart';
 import '../widgets/social_auth_button.dart';
 import '../widgets/connection_status_chip.dart';
@@ -422,8 +423,9 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   Future<void> _handleLoginWithGoogle() async {
     setState(() => _isLoading = true);
     try {
-      final result = await _authService.signInWithGoogle();
+      final result = await MfaSignInHelper.google(context, _authService);
       if (!mounted) return;
+      if (result == null) return;
       if (result.driver != null) {
         final d = result.driver!;
         await SessionService.setDriverSession(
@@ -463,8 +465,9 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   Future<void> _handleLoginWithApple() async {
     setState(() => _isLoading = true);
     try {
-      final result = await _authService.signInWithApple();
+      final result = await MfaSignInHelper.apple(context, _authService);
       if (!mounted) return;
+      if (result == null) return;
       if (result.driver != null) {
         final d = result.driver!;
         await SessionService.setDriverSession(

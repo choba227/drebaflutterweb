@@ -16,6 +16,7 @@ import '../../../../core/services/recharge_ocr_service.dart';
 import '../../../../core/services/sound_service.dart';
 import '../../../../core/services/app_analytics_service.dart';
 import '../../../../core/services/storage_service.dart';
+import '../../../../core/services/universal_media_picker.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
@@ -35,6 +36,7 @@ class ClientRechargePage extends StatefulWidget {
 class _ClientRechargePageState extends State<ClientRechargePage> {
   final _codeController = TextEditingController();
   final _storageService = StorageService();
+  final _mediaPicker = UniversalMediaPicker();
   final _firestore = FirestoreService();
 
   String? _clientId;
@@ -259,21 +261,12 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
 
   Future<void> _pickReceiptImage(ImageSource source) async {
     try {
-      final picker = ImagePicker();
-      final image = await picker.pickImage(
-        source: source,
-        maxWidth: 1920,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
-      if (image == null) return;
-      final name = image.name.isNotEmpty
-          ? image.name
-          : image.path.split('/').last;
+      final picked = await _mediaPicker.pick(source);
+      if (picked == null) return;
       if (!mounted) return;
       setState(() {
-        _receiptFile = image;
-        _receiptFileName = name;
+        _receiptFile = picked.uploadFile;
+        _receiptFileName = picked.displayName;
         _receiptType = 'image';
       });
     } catch (e) {

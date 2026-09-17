@@ -13,6 +13,7 @@ import '../../../../core/providers/session_provider.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/storage_service.dart';
+import '../../../../core/services/universal_media_picker.dart';
 import '../../../../core/services/account_identity_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/firebase_auth_service.dart';
@@ -45,6 +46,7 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
   final _formKey = GlobalKey<FormState>();
   final _firestoreService = FirestoreService();
   final _storageService = StorageService();
+  final _mediaPicker = UniversalMediaPicker();
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
@@ -283,19 +285,10 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
 
   Future<void> _pickImage() async {
     try {
-      final picker = ImagePicker();
-      final pickedFile = await picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 800,
-        maxHeight: 800,
-        imageQuality: 85,
-      );
-
-      if (pickedFile != null) {
-        final bytes = await pickedFile.readAsBytes();
-        if (bytes.isEmpty) {
-          throw Exception('Image vide ou illisible.');
-        }
+      final picked = await _mediaPicker.pick(ImageSource.gallery);
+      if (picked != null) {
+        final pickedFile = picked.uploadFile;
+        final bytes = picked.bytes;
         if (!mounted) return;
         setState(() {
           _profileImage = pickedFile;

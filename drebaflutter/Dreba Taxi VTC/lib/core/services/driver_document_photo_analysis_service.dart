@@ -105,7 +105,7 @@ class DriverDocumentPhotoAnalysisService {
       if (decoded == null) {
         return DriverDocumentPhotoAnalysisResult.unavailable(
           type,
-          'Format image non reconnu.',
+          'Analyse visuelle limitée pour ce format — le fichier est quand même utilisable.',
         );
       }
 

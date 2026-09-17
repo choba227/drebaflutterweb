@@ -5,70 +5,65 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:image_picker/image_picker.dart';
 
+import '../utils/universal_image_normalizer.dart';
 import 'imgbb_service.dart';
 import 'platform_file_io.dart' if (dart.library.html) 'platform_file_stub.dart';
+import 'universal_media_picker.dart';
 
 /// Service de stockage des fichiers.
-/// - Images : ImgBB sur mobile, Firebase Storage sur web (CORS navigateur)
+/// - Images : ImgBB sur mobile (JPEG normalisé), Firebase Storage sur web
 /// - PDF (reçus OCR) → Firebase Storage sur mobile, photo requise sur web
 class StorageService {
   final FirebaseStorage _storage = FirebaseStorage.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final ImgBBService _imgbb = ImgBBService();
+  final UniversalMediaPicker _mediaPicker = UniversalMediaPicker();
 
-  static const _imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
   static const _pdfExtensions = ['pdf'];
-  static const int _maxImageSizeBytes = 5 * 1024 * 1024; // 5 MB
-
-  bool _isImagePath(String path, [String? contentType]) {
-    if (contentType != null && contentType.toLowerCase().startsWith('image/')) {
-      return true;
-    }
-    final ext = path.split('.').last.toLowerCase();
-    return _imageExtensions.contains(ext);
-  }
+  static const int _maxImageSizeBytes = 8 * 1024 * 1024;
+  static const int _maxRawUploadBytes = 32 * 1024 * 1024;
 
   bool _isPdfPath(String path, [String? contentType]) {
     if (contentType != null && contentType.toLowerCase() == 'application/pdf') {
       return true;
     }
-    final ext = path.split('.').last.toLowerCase();
+    final name = path.split('/').last.toLowerCase();
+    final ext = name.contains('.') ? name.split('.').last : '';
     return _pdfExtensions.contains(ext);
   }
 
-  bool _looksLikeImage(XFile file) {
-    final mime = file.mimeType?.toLowerCase() ?? '';
+  bool _isImageUpload(String path, XFile? file, [String? contentType]) {
+    final mime = (contentType ?? file?.mimeType ?? '').toLowerCase();
+    if (mime == 'application/pdf') return false;
     if (mime.startsWith('image/')) return true;
-    final name = file.name.toLowerCase();
-    if (_imageExtensions.any((e) => name.endsWith('.$e'))) return true;
-    final path = file.path.toLowerCase();
-    return _imageExtensions.any((e) => path.endsWith('.$e'));
+    if (_isPdfPath(path, mime.isEmpty ? null : mime)) return false;
+    return true;
   }
 
   String _ensureUploadPath(String path, XFile file) {
     if (_isPdfPath(path, file.mimeType)) return path;
-    if (_isImagePath(path, file.mimeType)) return path;
     final lastSegment = path.split('/').last;
     if (lastSegment.contains('.')) {
-      final ext = lastSegment.split('.').last.toLowerCase();
-      if (_imageExtensions.contains(ext) || _pdfExtensions.contains(ext)) {
-        return path;
-      }
+      return path;
     }
-    if (_looksLikeImage(file) || !lastSegment.contains('.')) {
-      return '$path.jpg';
-    }
-    return path;
+    return '$path.jpg';
   }
 
-  String _contentTypeForPath(String path) {
+  String _contentTypeForPath(String path, [String? explicit]) {
+    if (explicit != null && explicit.isNotEmpty) return explicit;
     final ext = path.split('.').last.toLowerCase();
     return switch (ext) {
       'png' => 'image/png',
       'gif' => 'image/gif',
       'webp' => 'image/webp',
-      'bmp' => 'image/bmp',
+      'bmp' || 'dib' => 'image/bmp',
+      'tif' || 'tiff' => 'image/tiff',
+      'heic' => 'image/heic',
+      'heif' => 'image/heif',
+      'avif' => 'image/avif',
+      'svg' || 'svgz' => 'image/svg+xml',
       'pdf' => 'application/pdf',
+      'jpg' || 'jpeg' || 'jpe' || 'jfif' => 'image/jpeg',
       _ => 'image/jpeg',
     };
   }
@@ -92,37 +87,64 @@ class StorageService {
     return snapshot.ref.getDownloadURL();
   }
 
-  Future<String> uploadImageBytes(Uint8List bytes, String path) async {
+  Future<String> uploadImageBytes(
+    Uint8List bytes,
+    String path, {
+    String? contentType,
+  }) async {
     if (bytes.isEmpty) {
       throw Exception('L\'image est vide.');
     }
-    if (bytes.length > _maxImageSizeBytes) {
-      throw Exception('L\'image est trop grande. Taille maximale: 5MB');
+    final prepared = await UniversalImageNormalizer.prepare(bytes);
+    if (prepared.length > _maxRawUploadBytes) {
+      throw Exception('Le fichier est trop grand. Taille maximale: 32MB');
     }
+    if (prepared.length > _maxImageSizeBytes &&
+        UniversalImageNormalizer.isJpeg(prepared)) {
+      throw Exception('L\'image est trop grande. Taille maximale: 8MB');
+    }
+    final jpeg = UniversalImageNormalizer.isJpeg(prepared);
     final name = path.replaceAll(RegExp(r'[/\\]'), '_');
+    final mime = jpeg ? 'image/jpeg' : _contentTypeForPath(path, contentType);
 
     if (kIsWeb) {
       try {
-        return await _uploadBytesToFirebase(bytes, path);
+        return await _uploadBytesToFirebase(
+          prepared,
+          path,
+          contentType: mime,
+        );
       } catch (e) {
         debugPrint('Firebase Storage web échoué, tentative ImgBB: $e');
-        return _imgbb.uploadImageBytes(bytes, name: name);
+        if (!jpeg) {
+          rethrow;
+        }
+        return _imgbb.uploadImageBytes(prepared, name: name);
       }
     }
 
-    try {
-      return await _imgbb.uploadImageBytes(bytes, name: name);
-    } catch (e) {
-      debugPrint('ImgBB échoué, fallback Firebase Storage: $e');
-      return _uploadBytesToFirebase(bytes, path);
+    if (jpeg) {
+      try {
+        return await _imgbb.uploadImageBytes(prepared, name: name);
+      } catch (e) {
+        debugPrint('ImgBB échoué, fallback Firebase Storage: $e');
+      }
+    } else {
+      debugPrint('Format non décodé en JPEG — upload Firebase sans ImgBB');
     }
+
+    return _uploadBytesToFirebase(prepared, path, contentType: mime);
   }
 
   Future<String> uploadXFile(XFile file, String path) async {
     final bytes = await file.readAsBytes();
     final resolvedPath = _ensureUploadPath(path, file);
-    if (_isImagePath(resolvedPath, file.mimeType) || _looksLikeImage(file)) {
-      return uploadImageBytes(bytes, resolvedPath);
+    if (_isImageUpload(resolvedPath, file)) {
+      return uploadImageBytes(
+        bytes,
+        resolvedPath,
+        contentType: file.mimeType,
+      );
     }
     return uploadFileBytes(
       bytes,
@@ -140,14 +162,10 @@ class StorageService {
     String? fileName,
     int maxSizeBytes = 10 * 1024 * 1024,
   }) async {
-    if (bytes.length > maxSizeBytes) {
+    if (bytes.length > maxSizeBytes && bytes.length > _maxRawUploadBytes) {
       throw Exception(
         'Le fichier est trop grand. Taille maximale: ${(maxSizeBytes / (1024 * 1024)).toStringAsFixed(0)}MB',
       );
-    }
-
-    if (_isImagePath(path, contentType)) {
-      return uploadImageBytes(bytes, path);
     }
 
     if (_isPdfPath(path, contentType)) {
@@ -168,9 +186,7 @@ class StorageService {
       }
     }
 
-    throw Exception(
-      'Type de fichier non accepté. Utilisez une image (JPG, PNG…) ou un PDF.',
-    );
+    return uploadImageBytes(bytes, path, contentType: contentType);
   }
 
   /// Upload depuis le filesystem natif (mobile/desktop uniquement).
@@ -223,20 +239,14 @@ class StorageService {
         );
       }
     } catch (_) {}
-    throw Exception('Type de fichier non supporté pour l\'upload.');
+    throw Exception('Impossible de lire le fichier pour l\'upload.');
   }
 
   Future<String?> pickAndUploadImage(ImageSource source, String path) async {
     try {
-      final picker = ImagePicker();
-      final image = await picker.pickImage(
-        source: source,
-        maxWidth: 1920,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
-      if (image == null) return null;
-      return await uploadXFile(image, path);
+      final picked = await _mediaPicker.pick(source);
+      if (picked == null) return null;
+      return await uploadXFile(picked.uploadFile, path);
     } catch (e) {
       throw Exception('Erreur lors de la sélection/upload: ${e.toString()}');
     }

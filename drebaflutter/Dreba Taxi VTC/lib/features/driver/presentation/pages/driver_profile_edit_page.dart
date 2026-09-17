@@ -11,6 +11,7 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/storage_service.dart';
+import '../../../../core/services/universal_media_picker.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
@@ -40,6 +41,7 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
   final _formKey = GlobalKey<FormState>();
   final _firestoreService = FirestoreService();
   final _storageService = StorageService();
+  final _mediaPicker = UniversalMediaPicker();
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
@@ -238,27 +240,16 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
 
   Future<void> _pickImage({required bool isProfile}) async {
     try {
-      final picker = ImagePicker();
-      final pickedFile = await picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 800,
-        maxHeight: 800,
-        imageQuality: 85,
-      );
-
-      if (pickedFile != null) {
-        final bytes = await pickedFile.readAsBytes();
-        if (bytes.isEmpty) {
-          throw Exception('Image vide ou illisible.');
-        }
+      final picked = await _mediaPicker.pick(ImageSource.gallery);
+      if (picked != null) {
         if (!mounted) return;
         setState(() {
           if (isProfile) {
-            _profileImage = pickedFile;
-            _profileImageBytes = bytes;
+            _profileImage = picked.uploadFile;
+            _profileImageBytes = picked.bytes;
           } else {
-            _vehicleImage = pickedFile;
-            _vehicleImageBytes = bytes;
+            _vehicleImage = picked.uploadFile;
+            _vehicleImageBytes = picked.bytes;
           }
         });
         _scheduleAutoSave();

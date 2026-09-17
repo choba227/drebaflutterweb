@@ -14,6 +14,7 @@ import '../../../../core/services/driver_registration_verification_service.dart'
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/storage_service.dart';
+import '../../../../core/services/universal_media_picker.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/app_error_helper.dart';
@@ -34,6 +35,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
   final _firestoreService = FirestoreService();
   final _authService = FirebaseAuthService();
   final _storageService = StorageService();
+  final _mediaPicker = UniversalMediaPicker();
   final _verificationService = DriverRegistrationVerificationService();
   final _photoAnalysisService = DriverDocumentPhotoAnalysisService();
 
@@ -345,20 +347,11 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
 
   Future<void> _pickAndUploadImage(ImageSource source, String type) async {
     try {
-      final ImagePicker picker = ImagePicker();
-      final XFile? image = await picker.pickImage(
-        source: source,
-        maxWidth: 1920,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
+      final picked = await _mediaPicker.pick(source);
+      if (picked == null) return;
 
-      if (image == null) return;
-
-      final bytes = await image.readAsBytes();
-      if (bytes.isEmpty) {
-        throw Exception('Image vide ou illisible.');
-      }
+      final image = picked.uploadFile;
+      final bytes = picked.bytes;
 
       setState(() {
         _photoAnalysis.remove(type);
@@ -397,7 +390,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
       final analysisFuture = _analyzePhoto(
         bytes,
         type,
-        nativeFilePath: kIsWeb ? null : image.path,
+        nativeFilePath: kIsWeb ? null : picked.nativeFilePath,
       );
       final uploadFuture = _storageService.uploadXFile(image, path);
       final results = await Future.wait([analysisFuture, uploadFuture]);

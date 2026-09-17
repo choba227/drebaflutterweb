@@ -282,22 +282,33 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
   }
 
   Future<void> _pickImage() async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 800,
-      maxHeight: 800,
-      imageQuality: 85,
-    );
+    try {
+      final picker = ImagePicker();
+      final pickedFile = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 85,
+      );
 
-    if (pickedFile != null) {
-      final bytes = await pickedFile.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _profileImage = pickedFile;
-        _profileImageBytes = bytes;
-      });
-      _scheduleAutoSave();
+      if (pickedFile != null) {
+        final bytes = await pickedFile.readAsBytes();
+        if (bytes.isEmpty) {
+          throw Exception('Image vide ou illisible.');
+        }
+        if (!mounted) return;
+        setState(() {
+          _profileImage = pickedFile;
+          _profileImageBytes = bytes;
+        });
+        _scheduleAutoSave();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erreur sélection photo: $e')),
+        );
+      }
     }
   }
 

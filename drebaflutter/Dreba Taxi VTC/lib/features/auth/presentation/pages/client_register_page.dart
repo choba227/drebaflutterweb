@@ -303,8 +303,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Un code ${OtpSmsConfig.senderDisplayName} '
-                                'sera envoyé par SMS pour vérifier votre numéro.',
+                                OtpSmsConfig.smsPreviewHint,
                                 style: GoogleFonts.poppins(
                                   fontSize: 12,
                                   color: secondaryColor,

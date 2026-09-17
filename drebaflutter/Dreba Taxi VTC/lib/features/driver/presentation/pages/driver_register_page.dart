@@ -1,5 +1,7 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
@@ -72,10 +74,14 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
   Timer? _plateDebounce;
 
   // Image upload states
-  File? _profilePhoto;
-  File? _identityCardPhoto;
-  File? _vehiclePhoto;
-  File? _licensePhoto;
+  XFile? _profilePhoto;
+  Uint8List? _profilePhotoBytes;
+  XFile? _identityCardPhoto;
+  Uint8List? _identityCardPhotoBytes;
+  XFile? _vehiclePhoto;
+  Uint8List? _vehiclePhotoBytes;
+  XFile? _licensePhoto;
+  Uint8List? _licensePhotoBytes;
   String? _profilePhotoUrl;
   String? _identityCardPhotoUrl;
   String? _vehiclePhotoUrl;
@@ -273,12 +279,17 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
     }
   }
 
-  Future<void> _analyzePhoto(File file, String type) async {
+  Future<void> _analyzePhoto(
+    Uint8List bytes,
+    String type, {
+    String? nativeFilePath,
+  }) async {
     setState(() => _photoAnalyzing[type] = true);
     try {
       final result = await _photoAnalysisService.analyze(
-        file,
+        bytes,
         _photoTypeFromKey(type),
+        nativeFilePath: nativeFilePath,
       );
       if (mounted) {
         setState(() {
@@ -344,27 +355,33 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
 
       if (image == null) return;
 
-      final file = File(image.path);
+      final bytes = await image.readAsBytes();
+      if (bytes.isEmpty) {
+        throw Exception('Image vide ou illisible.');
+      }
 
       setState(() {
         _photoAnalysis.remove(type);
         _photoAnalyzing[type] = true;
         if (type == 'profile') {
-          _profilePhoto = file;
+          _profilePhoto = image;
+          _profilePhotoBytes = bytes;
           _uploadingProfile = true;
         } else if (type == 'identity') {
-          _identityCardPhoto = file;
+          _identityCardPhoto = image;
+          _identityCardPhotoBytes = bytes;
           _uploadingIdentity = true;
         } else if (type == 'vehicle') {
-          _vehiclePhoto = file;
+          _vehiclePhoto = image;
+          _vehiclePhotoBytes = bytes;
           _uploadingVehicle = true;
         } else if (type == 'license') {
-          _licensePhoto = file;
+          _licensePhoto = image;
+          _licensePhotoBytes = bytes;
           _uploadingLicense = true;
         }
       });
 
-      // Analyse locale (non bloquante) + upload ImgBB en parallèle
       final tempId = DateTime.now().millisecondsSinceEpoch.toString();
       late final String path;
       if (type == 'profile') {
@@ -377,8 +394,12 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
         path = 'drivers/temp/$tempId/license.jpg';
       }
 
-      final analysisFuture = _analyzePhoto(file, type);
-      final uploadFuture = _storageService.uploadFile(file, path);
+      final analysisFuture = _analyzePhoto(
+        bytes,
+        type,
+        nativeFilePath: kIsWeb ? null : image.path,
+      );
+      final uploadFuture = _storageService.uploadXFile(image, path);
       final results = await Future.wait([analysisFuture, uploadFuture]);
       final url = results[1] as String;
 
@@ -417,19 +438,23 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
         setState(() {
           if (type == 'profile') {
             _profilePhoto = null;
+            _profilePhotoBytes = null;
             _uploadingProfile = false;
             _photoAnalyzing[type] = false;
           } else if (type == 'identity') {
             _identityCardPhoto = null;
+            _identityCardPhotoBytes = null;
             _uploadingIdentity = false;
             _photoAnalyzing[type] = false;
           } else if (type == 'vehicle') {
             _uploadingVehicle = false;
             _vehiclePhoto = null;
+            _vehiclePhotoBytes = null;
             _photoAnalyzing[type] = false;
           } else if (type == 'license') {
             _uploadingLicense = false;
             _licensePhoto = null;
+            _licensePhotoBytes = null;
             _photoAnalyzing[type] = false;
           }
           _photoAnalysis.remove(type);
@@ -448,7 +473,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
   Widget _buildImageUploadWidget(
     String type,
     String label, {
-    required File? file,
+    required Uint8List? bytes,
     required String? url,
     required bool uploading,
     bool required = false,
@@ -463,7 +488,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
-        if (file != null || url != null)
+        if (bytes != null || url != null)
           Container(
             height: 150,
             width: double.infinity,
@@ -473,8 +498,8 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: file != null
-                  ? Image.file(file, fit: BoxFit.cover)
+              child: bytes != null
+                  ? Image.memory(bytes, fit: BoxFit.cover)
                   : url != null
                       ? CachedNetworkImage(
                           imageUrl: url,
@@ -636,19 +661,19 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
       String? finalLicenseUrl = _licensePhotoUrl;
 
       if (_profilePhoto != null && _profilePhotoUrl == null) {
-        finalProfileUrl = await _storageService.uploadFile(
+        finalProfileUrl = await _storageService.uploadXFile(
             _profilePhoto!, 'drivers/$tempDriverId/profile.jpg');
       }
       if (_identityCardPhoto != null && _identityCardPhotoUrl == null) {
-        finalIdentityUrl = await _storageService.uploadFile(
+        finalIdentityUrl = await _storageService.uploadXFile(
             _identityCardPhoto!, 'drivers/$tempDriverId/identity_card.jpg');
       }
       if (_vehiclePhoto != null && _vehiclePhotoUrl == null) {
-        finalVehicleUrl = await _storageService.uploadFile(
+        finalVehicleUrl = await _storageService.uploadXFile(
             _vehiclePhoto!, 'drivers/$tempDriverId/vehicle.jpg');
       }
       if (_licensePhoto != null && _licensePhotoUrl == null) {
-        finalLicenseUrl = await _storageService.uploadFile(
+        finalLicenseUrl = await _storageService.uploadXFile(
             _licensePhoto!, 'drivers/$tempDriverId/license.jpg');
       }
 
@@ -1136,8 +1161,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Un code ${OtpSmsConfig.senderDisplayName} '
-                          'sera envoyé par SMS pour vérifier votre numéro.',
+                          OtpSmsConfig.smsPreviewHint,
                           style: GoogleFonts.poppins(
                             fontSize: 12,
                             color: AppTheme.grey600,
@@ -1166,7 +1190,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 _buildImageUploadWidget(
                   'profile',
                   'Photo du chauffeur (visage visible)',
-                  file: _profilePhoto,
+                  bytes: _profilePhotoBytes,
                   url: _profilePhotoUrl,
                   uploading: _uploadingProfile,
                   required: true,
@@ -1175,7 +1199,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 _buildImageUploadWidget(
                   'identity',
                   'Photo de la carte d\'identité nationale',
-                  file: _identityCardPhoto,
+                  bytes: _identityCardPhotoBytes,
                   url: _identityCardPhotoUrl,
                   uploading: _uploadingIdentity,
                   required: true,
@@ -1279,7 +1303,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 _buildImageUploadWidget(
                   'license',
                   'Scan du permis de conduire',
-                  file: _licensePhoto,
+                  bytes: _licensePhotoBytes,
                   url: _licensePhotoUrl,
                   uploading: _uploadingLicense,
                   required: true,
@@ -1425,7 +1449,7 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
                 _buildImageUploadWidget(
                   'vehicle',
                   'Photo du véhicule (plaque visible si possible)',
-                  file: _vehiclePhoto,
+                  bytes: _vehiclePhotoBytes,
                   url: _vehiclePhotoUrl,
                   uploading: _uploadingVehicle,
                   required: true,

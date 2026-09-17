@@ -1,5 +1,5 @@
-import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -89,11 +89,11 @@ class DriverDocumentPhotoAnalysisService {
   }
 
   Future<DriverDocumentPhotoAnalysisResult> analyze(
-    File file,
-    DriverDocumentPhotoType type,
-  ) async {
+    Uint8List bytes,
+    DriverDocumentPhotoType type, {
+    String? nativeFilePath,
+  }) async {
     try {
-      final bytes = await file.readAsBytes();
       if (bytes.isEmpty) {
         return DriverDocumentPhotoAnalysisResult.unavailable(
           type,
@@ -127,9 +127,12 @@ class DriverDocumentPhotoAnalysisService {
       String? ocrText;
       int textLength = 0;
       int digitCount = 0;
-      if (!kIsWeb && _recognizer != null) {
+      if (!kIsWeb &&
+          _recognizer != null &&
+          nativeFilePath != null &&
+          nativeFilePath.isNotEmpty) {
         try {
-          ocrText = await _recognizeText(file);
+          ocrText = await _recognizeText(nativeFilePath);
           textLength = ocrText.replaceAll(RegExp(r'\s'), '').length;
           digitCount = RegExp(r'\d').allMatches(ocrText).length;
         } catch (e) {
@@ -285,8 +288,8 @@ class DriverDocumentPhotoAnalysisService {
     }
   }
 
-  Future<String> _recognizeText(File file) async {
-    final input = InputImage.fromFilePath(file.path);
+  Future<String> _recognizeText(String path) async {
+    final input = InputImage.fromFilePath(path);
     final result = await _recognizer!.processImage(input);
     return result.text;
   }

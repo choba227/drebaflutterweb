@@ -237,27 +237,38 @@ class _DriverProfileEditPageState extends State<DriverProfileEditPage> {
   }
 
   Future<void> _pickImage({required bool isProfile}) async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 800,
-      maxHeight: 800,
-      imageQuality: 85,
-    );
+    try {
+      final picker = ImagePicker();
+      final pickedFile = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 85,
+      );
 
-    if (pickedFile != null) {
-      final bytes = await pickedFile.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        if (isProfile) {
-          _profileImage = pickedFile;
-          _profileImageBytes = bytes;
-        } else {
-          _vehicleImage = pickedFile;
-          _vehicleImageBytes = bytes;
+      if (pickedFile != null) {
+        final bytes = await pickedFile.readAsBytes();
+        if (bytes.isEmpty) {
+          throw Exception('Image vide ou illisible.');
         }
-      });
-      _scheduleAutoSave();
+        if (!mounted) return;
+        setState(() {
+          if (isProfile) {
+            _profileImage = pickedFile;
+            _profileImageBytes = bytes;
+          } else {
+            _vehicleImage = pickedFile;
+            _vehicleImageBytes = bytes;
+          }
+        });
+        _scheduleAutoSave();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erreur sélection photo: $e')),
+        );
+      }
     }
   }
 

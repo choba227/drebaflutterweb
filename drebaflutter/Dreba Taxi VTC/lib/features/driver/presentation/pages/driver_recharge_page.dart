@@ -316,43 +316,58 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
 
     setState(() => _isUploadingReceipt = true);
     try {
-      OcrReceiptResult ocrResult;
+      OcrReceiptResult? ocrResult;
+      double? amount;
       if (kIsWeb) {
-        ocrResult = OcrReceiptResult(
-          amount: null,
-          drebaValid: false,
-          errorMessage:
-              'La lecture automatique du reçu n\'est pas disponible sur le web. Utilisez l\'application mobile.',
-        );
+        amount = _effectiveSelectedAmount;
+        if (amount == null || amount < 500) {
+          if (mounted) {
+            setState(() => _isUploadingReceipt = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Sur le web, indiquez le montant du reçu puis envoyez la photo. Validation manuelle.',
+                ),
+                backgroundColor: AppTheme.errorRed,
+              ),
+            );
+          }
+          return;
+        }
       } else {
         ocrResult = await RechargeOcrService.extractAmountAndValidateFromXFile(
           _receiptFile!,
         );
-      }
-      if (!ocrResult.drebaValid || ocrResult.errorMessage != null) {
-        if (mounted) {
-          setState(() => _isUploadingReceipt = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(ocrResult.errorMessage ?? 'Reçu incorrect ou illisible.'),
-              backgroundColor: AppTheme.errorRed,
-            ),
-          );
+        if (!ocrResult.drebaValid || ocrResult.errorMessage != null) {
+          if (mounted) {
+            setState(() => _isUploadingReceipt = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(ocrResult.errorMessage ?? 'Reçu incorrect ou illisible.'),
+                backgroundColor: AppTheme.errorRed,
+              ),
+            );
+          }
+          return;
         }
-        return;
-      }
-      final amountFromOcr = ocrResult.amount;
-      final amount = amountFromOcr;
-      if (amount == null || amount < 500) {
-        if (mounted) {
-          setState(() => _isUploadingReceipt = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(ocrResult.errorMessage ?? 'Reçu illisible : montant non détecté. Prenez une photo plus lisible.'),
-              backgroundColor: AppTheme.errorRed,
-            ),
-          );
+        amount = ocrResult.amount;
+        if (amount == null || amount < 500) {
+          if (mounted) {
+            setState(() => _isUploadingReceipt = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(ocrResult.errorMessage ?? 'Reçu illisible : montant non détecté. Prenez une photo plus lisible.'),
+                backgroundColor: AppTheme.errorRed,
+              ),
+            );
+          }
+          return;
         }
+      }
+
+      final resolvedAmount = amount;
+      if (resolvedAmount == null || resolvedAmount < 500) {
+        if (mounted) setState(() => _isUploadingReceipt = false);
         return;
       }
 
@@ -377,17 +392,22 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
       if (driverPhoneE164 == null || driverPhoneE164.isEmpty) {
         throw Exception('Numéro chauffeur introuvable');
       }
-      final fileName = _sanitizeFileName(_receiptFileName ?? 'recu');
+      final fileName = _sanitizeFileName(_receiptFileName ?? 'recu.jpg');
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final ext = _receiptType == 'pdf' && !fileName.toLowerCase().endsWith('.pdf')
+      final needsPdfExt =
+          _receiptType == 'pdf' && !fileName.toLowerCase().endsWith('.pdf');
+      final needsImageExt = _receiptType != 'pdf' &&
+          !RegExp(r'\.(jpe?g|png|gif|webp|bmp)$', caseSensitive: false)
+              .hasMatch(fileName);
+      final ext = needsPdfExt
           ? '.pdf'
-          : '';
+          : needsImageExt
+              ? '.jpg'
+              : '';
       final path = 'driverRechargeReceipts/${_driverId!}/${timestamp}_$fileName$ext';
       final receiptUrl = await _storageService.uploadXFile(
         _receiptFile!,
-        path.endsWith('.jpg') || path.endsWith('.jpeg') || path.endsWith('.png')
-            ? path
-            : '${path.split('.').first}.jpg',
+        path,
       );
 
       final driverName = _driverName ?? 'Chauffeur';
@@ -397,7 +417,7 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
         driverName: driverName,
         driverPhone: driverPhone,
         driverPhoneE164: driverPhoneE164,
-        amount: amount,
+        amount: resolvedAmount,
         method: _receiptMethod,
         receiptUrl: receiptUrl,
         receiptFileName: fileName,
@@ -405,12 +425,13 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
         receiptHash: receiptHash,
       );
 
-      final shouldAutoApprove = await _shouldAutoApproveReceipt(amount);
+      final shouldAutoApprove =
+          !kIsWeb && await _shouldAutoApproveReceipt(resolvedAmount);
       if (shouldAutoApprove) {
         final approved = await _firestore.autoApproveDriverRechargeReceipt(
           requestId: requestId,
           driverId: _driverId!,
-          amount: amount,
+          amount: resolvedAmount,
           method: _receiptMethod,
           receiptHash: receiptHash,
         );
@@ -419,16 +440,16 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
           AppAnalyticsService.logPaymentCompleted(
             role: 'driver',
             method: _receiptMethod,
-            value: amount,
+            value: resolvedAmount,
           );
           final balanceAfter = await WalletService.getDriverBalance(_driverId!);
-          final balanceBefore = balanceAfter - amount;
+          final balanceBefore = balanceAfter - resolvedAmount;
           if (mounted) {
             await RechargeReceiptWidget.showReceiptDialog(
               context,
               data: RechargeReceiptData(
                 userName: _driverName ?? 'Chauffeur',
-                amount: amount,
+                amount: resolvedAmount,
                 balanceBefore: balanceBefore,
                 balanceAfter: balanceAfter,
                 paymentMethod: 'Reçu ${_receiptMethod.toUpperCase()}',
@@ -759,6 +780,33 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
             value: _receiptMethod,
             onChanged: (value) => setState(() => _receiptMethod = value),
           ),
+          if (kIsWeb) ...[
+            const SizedBox(height: 10),
+            Text(
+              'OCR indisponible sur le web : indiquez le montant, puis envoyez la photo du reçu.',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+              ),
+            ),
+            const SizedBox(height: 8),
+            RechargeAmountSelector(
+              amounts: _rechargeAmounts,
+              selectedAmount: _selectedAmount,
+              useCustomAmount: _useCustomAmount,
+              customController: _customAmountController,
+              onPresetTap: (value) => setState(() {
+                _useCustomAmount = false;
+                _customAmountController.clear();
+                _selectedAmount = _selectedAmount == value ? null : value;
+              }),
+              onCustomTap: () => setState(() {
+                _useCustomAmount = true;
+                _selectedAmount = null;
+              }),
+              onCustomChanged: (_) => setState(() {}),
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [

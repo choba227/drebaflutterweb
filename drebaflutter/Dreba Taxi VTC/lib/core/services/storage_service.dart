@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:image_picker/image_picker.dart';
@@ -8,10 +9,11 @@ import 'imgbb_service.dart';
 import 'platform_file_io.dart' if (dart.library.html) 'platform_file_stub.dart';
 
 /// Service de stockage des fichiers.
-/// - Images et photos → ImgBB (via bytes / XFile, compatible web)
-/// - PDF (reçus OCR) → Firebase Storage sur mobile, fallback ImgBB sur web
+/// - Images : ImgBB sur mobile, Firebase Storage sur web (CORS navigateur)
+/// - PDF (reçus OCR) → Firebase Storage sur mobile, photo requise sur web
 class StorageService {
   final FirebaseStorage _storage = FirebaseStorage.instance;
+  final FirebaseAuth _auth = FirebaseAuth.instance;
   final ImgBBService _imgbb = ImgBBService();
 
   static const _imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
@@ -34,20 +36,100 @@ class StorageService {
     return _pdfExtensions.contains(ext);
   }
 
+  bool _looksLikeImage(XFile file) {
+    final mime = file.mimeType?.toLowerCase() ?? '';
+    if (mime.startsWith('image/')) return true;
+    final name = file.name.toLowerCase();
+    if (_imageExtensions.any((e) => name.endsWith('.$e'))) return true;
+    final path = file.path.toLowerCase();
+    return _imageExtensions.any((e) => path.endsWith('.$e'));
+  }
+
+  String _ensureUploadPath(String path, XFile file) {
+    if (_isPdfPath(path, file.mimeType)) return path;
+    if (_isImagePath(path, file.mimeType)) return path;
+    final lastSegment = path.split('/').last;
+    if (lastSegment.contains('.')) {
+      final ext = lastSegment.split('.').last.toLowerCase();
+      if (_imageExtensions.contains(ext) || _pdfExtensions.contains(ext)) {
+        return path;
+      }
+    }
+    if (_looksLikeImage(file) || !lastSegment.contains('.')) {
+      return '$path.jpg';
+    }
+    return path;
+  }
+
+  String _contentTypeForPath(String path) {
+    final ext = path.split('.').last.toLowerCase();
+    return switch (ext) {
+      'png' => 'image/png',
+      'gif' => 'image/gif',
+      'webp' => 'image/webp',
+      'bmp' => 'image/bmp',
+      'pdf' => 'application/pdf',
+      _ => 'image/jpeg',
+    };
+  }
+
+  Future<void> _ensureAuthForStorage() async {
+    if (_auth.currentUser != null) return;
+    await _auth.signInAnonymously();
+  }
+
+  Future<String> _uploadBytesToFirebase(
+    Uint8List bytes,
+    String path, {
+    String? contentType,
+  }) async {
+    await _ensureAuthForStorage();
+    final ref = _storage.ref().child(path);
+    final metadata = SettableMetadata(
+      contentType: contentType ?? _contentTypeForPath(path),
+    );
+    final snapshot = await ref.putData(bytes, metadata);
+    return snapshot.ref.getDownloadURL();
+  }
+
   Future<String> uploadImageBytes(Uint8List bytes, String path) async {
+    if (bytes.isEmpty) {
+      throw Exception('L\'image est vide.');
+    }
     if (bytes.length > _maxImageSizeBytes) {
       throw Exception('L\'image est trop grande. Taille maximale: 5MB');
     }
     final name = path.replaceAll(RegExp(r'[/\\]'), '_');
-    return _imgbb.uploadImageBytes(bytes, name: name);
+
+    if (kIsWeb) {
+      try {
+        return await _uploadBytesToFirebase(bytes, path);
+      } catch (e) {
+        debugPrint('Firebase Storage web échoué, tentative ImgBB: $e');
+        return _imgbb.uploadImageBytes(bytes, name: name);
+      }
+    }
+
+    try {
+      return await _imgbb.uploadImageBytes(bytes, name: name);
+    } catch (e) {
+      debugPrint('ImgBB échoué, fallback Firebase Storage: $e');
+      return _uploadBytesToFirebase(bytes, path);
+    }
   }
 
   Future<String> uploadXFile(XFile file, String path) async {
     final bytes = await file.readAsBytes();
-    if (_isImagePath(path)) {
-      return uploadImageBytes(bytes, path);
+    final resolvedPath = _ensureUploadPath(path, file);
+    if (_isImagePath(resolvedPath, file.mimeType) || _looksLikeImage(file)) {
+      return uploadImageBytes(bytes, resolvedPath);
     }
-    return uploadFileBytes(bytes, path, fileName: file.name);
+    return uploadFileBytes(
+      bytes,
+      resolvedPath,
+      fileName: file.name,
+      contentType: file.mimeType,
+    );
   }
 
   /// Upload un fichier image ou PDF depuis des bytes.
@@ -75,10 +157,11 @@ class StorageService {
         );
       }
       try {
-        final ref = _storage.ref().child(path);
-        final metadata = SettableMetadata(contentType: 'application/pdf');
-        final snapshot = await ref.putData(bytes, metadata);
-        return await snapshot.ref.getDownloadURL();
+        return await _uploadBytesToFirebase(
+          bytes,
+          path,
+          contentType: 'application/pdf',
+        );
       } catch (e) {
         debugPrint('Upload PDF Firebase Storage échoué: $e');
         rethrow;
@@ -120,6 +203,14 @@ class StorageService {
   }) async {
     if (file is XFile) {
       return uploadXFile(file, path);
+    }
+    if (file is Uint8List) {
+      return uploadFileBytes(
+        file,
+        path,
+        contentType: contentType,
+        maxSizeBytes: maxSizeBytes,
+      );
     }
     try {
       final filePath = (file as dynamic).path as String?;

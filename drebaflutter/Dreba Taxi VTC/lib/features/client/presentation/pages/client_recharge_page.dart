@@ -344,47 +344,63 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
     if (!mounted) return;
     setState(() => _isUploadingReceipt = true);
     try {
-      OcrReceiptResult ocrResult;
+      OcrReceiptResult? ocrResult;
+      double? amount;
       if (kIsWeb) {
-        ocrResult = OcrReceiptResult(
-          amount: null,
-          drebaValid: false,
-          errorMessage:
-              'La lecture automatique du reçu n\'est pas disponible sur le web. Utilisez l\'application mobile.',
-        );
+        amount = _effectiveSelectedAmount;
+        if (amount == null || amount < 500) {
+          if (mounted) {
+            setState(() => _isUploadingReceipt = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Sur le web, indiquez le montant du reçu puis envoyez la photo. Validation manuelle.',
+                ),
+                backgroundColor: AppTheme.errorRed,
+              ),
+            );
+          }
+          return;
+        }
       } else {
         ocrResult = await RechargeOcrService.extractAmountAndValidateFromXFile(
           _receiptFile!,
         );
-      }
-      if (!ocrResult.drebaValid || ocrResult.errorMessage != null) {
-        if (mounted) {
-          setState(() => _isUploadingReceipt = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                ocrResult.errorMessage ?? 'Reçu incorrect ou illisible.',
+        if (!ocrResult.drebaValid || ocrResult.errorMessage != null) {
+          if (mounted) {
+            setState(() => _isUploadingReceipt = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  ocrResult.errorMessage ?? 'Reçu incorrect ou illisible.',
+                ),
+                backgroundColor: AppTheme.errorRed,
               ),
-              backgroundColor: AppTheme.errorRed,
-            ),
-          );
+            );
+          }
+          return;
         }
-        return;
-      }
-      final amount = ocrResult.amount;
-      if (amount == null || amount < 500) {
-        if (mounted) {
-          setState(() => _isUploadingReceipt = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                ocrResult.errorMessage ??
-                    'Reçu illisible : montant non détecté.',
+        amount = ocrResult.amount;
+        if (amount == null || amount < 500) {
+          if (mounted) {
+            setState(() => _isUploadingReceipt = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  ocrResult.errorMessage ??
+                      'Reçu illisible : montant non détecté.',
+                ),
+                backgroundColor: AppTheme.errorRed,
               ),
-              backgroundColor: AppTheme.errorRed,
-            ),
-          );
+            );
+          }
+          return;
         }
+      }
+
+      final resolvedAmount = amount;
+      if (resolvedAmount == null || resolvedAmount < 500) {
+        if (mounted) setState(() => _isUploadingReceipt = false);
         return;
       }
 
@@ -409,12 +425,18 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
       if (phoneE164 == null || phoneE164.isEmpty) {
         throw Exception('Session client introuvable');
       }
-      final fileName = _sanitizeFileName(_receiptFileName ?? 'recu');
+      final fileName = _sanitizeFileName(_receiptFileName ?? 'recu.jpg');
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final ext =
-          _receiptType == 'pdf' && !fileName.toLowerCase().endsWith('.pdf')
+      final needsPdfExt =
+          _receiptType == 'pdf' && !fileName.toLowerCase().endsWith('.pdf');
+      final needsImageExt = _receiptType != 'pdf' &&
+          !RegExp(r'\.(jpe?g|png|gif|webp|bmp)$', caseSensitive: false)
+              .hasMatch(fileName);
+      final ext = needsPdfExt
           ? '.pdf'
-          : '';
+          : needsImageExt
+              ? '.jpg'
+              : '';
       final path = 'rechargeReceipts/${_clientId!}/${timestamp}_$fileName$ext';
       final receiptUrl = await _storageService.uploadXFile(_receiptFile!, path);
 
@@ -425,7 +447,7 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
         clientName: clientName,
         clientPhone: clientPhone,
         clientPhoneE164: phoneE164,
-        amount: amount,
+        amount: resolvedAmount,
         method: _receiptMethod,
         receiptUrl: receiptUrl,
         receiptFileName: fileName,
@@ -433,7 +455,8 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
         receiptHash: receiptHash,
       );
 
-      final extractedAmount = await _shouldAutoApproveReceipt(amount);
+      final extractedAmount =
+          kIsWeb ? null : await _shouldAutoApproveReceipt(resolvedAmount);
       if (extractedAmount != null) {
         final approved = await _firestore.autoApproveRechargeReceipt(
           requestId: requestId,
@@ -792,6 +815,33 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
             value: _receiptMethod,
             onChanged: (value) => setState(() => _receiptMethod = value),
           ),
+          if (kIsWeb) ...[
+            const SizedBox(height: 10),
+            Text(
+              'OCR indisponible sur le web : indiquez le montant, puis envoyez la photo du reçu.',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+              ),
+            ),
+            const SizedBox(height: 8),
+            RechargeAmountSelector(
+              amounts: _rechargeAmounts,
+              selectedAmount: _selectedAmount,
+              useCustomAmount: _useCustomAmount,
+              customController: _customAmountController,
+              onPresetTap: (value) => setState(() {
+                _useCustomAmount = false;
+                _customAmountController.clear();
+                _selectedAmount = _selectedAmount == value ? null : value;
+              }),
+              onCustomTap: () => setState(() {
+                _useCustomAmount = true;
+                _selectedAmount = null;
+              }),
+              onCustomChanged: (_) => setState(() {}),
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [

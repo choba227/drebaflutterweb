@@ -3099,6 +3099,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 myLocationEnabled: _isMyLocationLayerEnabled && !kIsWeb,
                 myLocationButtonEnabled: false,
                 zoomControlsEnabled: false,
+                webCameraControlEnabled: false,
+                compassEnabled: false,
                 zoomGesturesEnabled: true,
                 scrollGesturesEnabled: true,
                 tiltGesturesEnabled: false,

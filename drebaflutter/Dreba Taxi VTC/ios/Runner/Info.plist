@@ -67,6 +67,12 @@
 	<!-- Contacts Permission -->
 	<key>NSContactsUsageDescription</key>
 	<string>Cette application a besoin d'accéder à vos contacts pour choisir le passager de la course.</string>
+
+	<!-- Dictée d'adresse (prise en charge / destination) -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Taxi Dreba utilise le micro pour que vous puissiez dicter votre adresse de prise en charge ou de destination.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Taxi Dreba utilise la reconnaissance vocale pour remplir automatiquement l'adresse que vous dictez.</string>
 	
 	<!-- Google Maps SDK iOS — même clé que Android (voir AndroidManifest.xml) et
 	     que google-services.json. Lue explicitement dans AppDelegate.swift via

@@ -1453,7 +1453,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   LatLng? _lastCameraTarget;
-  double? _lastCameraZoom;
 
   void _triggerCenterPinDropFeedback() {
     if (!mounted) return;
@@ -1486,7 +1485,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _onCameraMove(CameraPosition position) {
     _lastCameraTarget = position.target;
-    _lastCameraZoom = position.zoom;
     if (_suppressFormCollapse ||
         _suppressCameraIdle ||
         _addressPhaseTransitioning) {

@@ -13,7 +13,7 @@ abstract final class AddressCaptureCopy {
   static String subtitle(AddressCapturePhase phase) {
     return phase == AddressCapturePhase.pickup
         ? 'Confirmez votre point de prise en charge, ou dites-le simplement.'
-        : 'Recherchez une adresse ou dites-la simplement.';
+        : '';
   }
 
   static String fieldHint(AddressCapturePhase phase) {

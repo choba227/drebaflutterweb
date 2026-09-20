@@ -135,6 +135,10 @@ void main() {
         AddressCaptureCopy.pickupSummary('Grand Marché'),
         'Prise en charge · Grand Marché',
       );
+      expect(
+        AddressCaptureCopy.subtitle(AddressCapturePhase.destination),
+        isEmpty,
+      );
     });
   });
 }

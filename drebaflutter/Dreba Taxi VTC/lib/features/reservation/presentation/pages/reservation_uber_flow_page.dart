@@ -1497,8 +1497,28 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _releaseFormCollapseSuppression() {
     Future<void>.delayed(const Duration(milliseconds: 450), () {
-      if (!mounted) return;
+      if (!mounted || _addressPhaseTransitioning) return;
       setState(() => _suppressFormCollapse = false);
+    });
+  }
+
+  void _beginAddressPhaseTransition() {
+    _addressPhaseTransitioning = true;
+    _suppressFormCollapse = true;
+    _userIsPanningMap = false;
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      if (!mounted) return;
+      _addressPhaseTransitioning = false;
+      _ignoreNextCameraMoveStarted = true;
+      _suppressCameraIdle = true;
+      setState(() {
+        _suppressFormCollapse = false;
+        _userIsPanningMap = false;
+      });
+      Future<void>.delayed(const Duration(milliseconds: 220), () {
+        if (!mounted) return;
+        _suppressCameraIdle = false;
+      });
     });
   }
 
@@ -2051,7 +2071,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (!mounted) return;
     FocusScope.of(context).unfocus();
     _formReappearTimer?.cancel();
-    _addressPhaseTransitioning = true;
+    _beginAddressPhaseTransition();
     setState(() {
       _addressPhase = AddressCapturePhase.destination;
       _isVoiceListening = false;
@@ -2076,10 +2096,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (target != null) {
       _moveMapTo(target, programmatic: true);
     }
-    Future<void>.delayed(const Duration(milliseconds: 700), () {
-      if (!mounted) return;
-      _addressPhaseTransitioning = false;
-    });
   }
 
   Future<void> _goToPickupPhase() async {
@@ -2087,6 +2103,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (!mounted) return;
     FocusScope.of(context).unfocus();
     _formReappearTimer?.cancel();
+    _beginAddressPhaseTransition();
     setState(() {
       _addressPhase = AddressCapturePhase.pickup;
       _isVoiceListening = false;
@@ -3104,11 +3121,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 onCameraIdle: _onCameraIdle,
               ),
               // Zone top-map : favoris au-dessus, chip GPS discrète en dessous (sans collision).
-              if (widget.embeddedInDashboard ||
-                  (_lastPickupAccuracy != null &&
-                      (_isPickupPhase ||
-                          (_pickupFromMyPosition &&
-                              _lastPickupAccuracy! > _goodAccuracyMeters))))
+              if (widget.embeddedInDashboard || _lastPickupAccuracy != null)
                 Positioned(
                   top: 10,
                   left: 0,
@@ -3119,11 +3132,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     children: [
                       if (widget.embeddedInDashboard)
                         const FrequentPlaceSuggestionBanner(),
-                      if (_lastPickupAccuracy != null &&
-                          (_isPickupPhase ||
-                              (_pickupFromMyPosition &&
-                                  _lastPickupAccuracy! >
-                                      _goodAccuracyMeters)))
+                      if (_lastPickupAccuracy != null)
                         Padding(
                           padding: EdgeInsets.only(
                             left: 14,
@@ -3597,16 +3606,18 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               ),
             ],
           ),
-          SizedBox(height: sp * 0.35),
-          Text(
-            AddressCaptureCopy.subtitle(_addressPhase),
-            style: GoogleFonts.poppins(
-              fontSize: bodySize,
-              fontWeight: FontWeight.w500,
-              height: 1.35,
-              color: secondaryColor,
+          if (AddressCaptureCopy.subtitle(_addressPhase).isNotEmpty) ...[
+            SizedBox(height: sp * 0.35),
+            Text(
+              AddressCaptureCopy.subtitle(_addressPhase),
+              style: GoogleFonts.poppins(
+                fontSize: bodySize,
+                fontWeight: FontWeight.w500,
+                height: 1.35,
+                color: secondaryColor,
+              ),
             ),
-          ),
+          ],
           if (_isDestinationPhase &&
               (_pickupAddress.isNotEmpty || _pickupLocation != null)) ...[
             SizedBox(height: sp * 0.6),

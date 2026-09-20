@@ -1247,7 +1247,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               _pickupController.text = 'Ma position';
             }
             _pickupLocation = center;
-          } else if (!_addressPhaseTransitioning || _destinationCoordsLocked) {
+          } else if (_destinationCoordsLocked || _hasUserManuallyMovedMap) {
             if (!isEditing) {
               _destinationAddress = address;
               _destinationController.text = address;
@@ -1282,7 +1282,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             if (!_pickupCoordsLocked || _pickupFromMyPosition) {
               _pickupLocation = _centerDestination;
             }
-          } else if (!_addressPhaseTransitioning || _destinationCoordsLocked) {
+          } else if (_destinationCoordsLocked || _hasUserManuallyMovedMap) {
             if (!isEditing) {
               _destinationAddress = fallbackAddress;
               _destinationController.text = fallbackAddress;

@@ -163,8 +163,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _destinationCoordsLocked = false;
   double? _lastPickupAccuracy;
   Timer? _pickupRefinementTimer;
-  /// Raffinement GPS : un peu plus agressif native, plus léger sur web.
-  static int get _maxPickupRefinements => kIsWeb ? 3 : 5;
+  StreamSubscription<Position>? _pickupPositionSub;
+  DateTime? _pickupWatchStartedAt;
+  bool _pickupHasFreshFix = false;
+  /// Filet si le stream GPS n'émet pas : quelques fixes booking.
+  static int get _maxPickupRefinements => kIsWeb ? 8 : 10;
   int _pickupRefinementCount = 0;
   /// Cible idéale : ≤ 8 m ; bande acceptable 5–20 m (skill précision).
   static const double _goodAccuracyMeters =
@@ -1195,6 +1198,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _destinationSearchDebounce?.cancel();
     _routeDebounce?.cancel();
     _pickupRefinementTimer?.cancel();
+    unawaited(_pickupPositionSub?.cancel());
     unawaited(_voiceInput.cancel());
     _connectivitySubscription?.cancel();
     _walletSubscription?.cancel();
@@ -1258,14 +1262,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _isLoadingAddress = false;
         });
         _scheduleRoutePolyline();
-        if (_formCollapsed && !isEditing) {
-          _formReappearTimer?.cancel();
-          _formReappearTimer = Timer(const Duration(seconds: 1), () {
-            if (mounted && _formCollapsed) {
-              setState(() => _formCollapsed = false);
-            }
-          });
-        }
       }
     } catch (_) {
       if (mounted) {
@@ -1411,9 +1407,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       if (_step != 1) {
         await _fitMapToRouteIfNeeded();
       }
-      if (mounted && _canProceedToStep2) {
-        setState(() => _formCollapsed = false);
-      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -1432,6 +1425,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     HapticFeedbackHelper.light();
     FocusScope.of(context).unfocus();
     _geocodeDebounce?.cancel();
+    _formReappearTimer?.cancel();
     final target = _sanitizeCenter(position);
     setState(() {
       _centerDestination = target;
@@ -1449,6 +1443,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationSuggestions = [];
         _showDestinationSuggestions = false;
       }
+      _formCollapsed = true;
     });
     if (_isPickupPhase) _stopPickupRefinement();
     _triggerCenterPinDropFeedback();
@@ -1465,43 +1460,47 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     setState(() => _centerPinDropNonce++);
   }
 
+  void _collapseAddressSheetFromMap() {
+    if (_formCollapsed) return;
+    _formReappearTimer?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _formCollapsed = true;
+      _showPickupSuggestions = false;
+      _showDestinationSuggestions = false;
+    });
+  }
+
   void _onCameraMoveStarted() {
     if (_ignoreNextCameraMoveStarted ||
-        _suppressFormCollapse ||
         _suppressCameraIdle ||
+        _suppressFormCollapse ||
         _addressPhaseTransitioning) {
       _ignoreNextCameraMoveStarted = false;
       return;
     }
     _userIsPanningMap = true;
     _hasUserManuallyMovedMap = true;
+    _collapseAddressSheetFromMap();
   }
 
   void _onCameraMove(CameraPosition position) {
     _lastCameraTarget = position.target;
     _lastCameraZoom = position.zoom;
-    if (_suppressFormCollapse) return;
-    final keepExpanded =
-        _isAddressFieldFocused ||
-        _showPickupSuggestions ||
-        _showDestinationSuggestions ||
-        _isVoiceListening ||
-        (_isDestinationPhase && _canProceedToStep2);
-    if (!_formCollapsed && !keepExpanded) {
-      _formReappearTimer?.cancel();
-      setState(() => _formCollapsed = true);
+    if (_suppressFormCollapse ||
+        _suppressCameraIdle ||
+        _addressPhaseTransitioning) {
+      return;
+    }
+    if (_userIsPanningMap) {
+      _collapseAddressSheetFromMap();
     }
   }
 
   void _releaseFormCollapseSuppression() {
     Future<void>.delayed(const Duration(milliseconds: 450), () {
       if (!mounted) return;
-      setState(() {
-        _suppressFormCollapse = false;
-        if (_isDestinationPhase && _canProceedToStep2) {
-          _formCollapsed = false;
-        }
-      });
+      setState(() => _suppressFormCollapse = false);
     });
   }
 
@@ -2224,37 +2223,115 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   void _stopPickupRefinement() {
     _pickupRefinementTimer?.cancel();
     _pickupRefinementTimer = null;
+    unawaited(_pickupPositionSub?.cancel());
+    _pickupPositionSub = null;
+    _pickupWatchStartedAt = null;
   }
 
-  /// Rafraîchit la position de départ en arrière-plan tant que le client choisit la destination.
-  /// Cible 5–20 m : s'arrête à ≤ 8 m ; accepte ≤ 20 m après les essais max.
+  bool get _isPickupAccuracyRefining =>
+      _pickupFromMyPosition &&
+      _step == 1 &&
+      (_pickupPositionSub != null || _pickupRefinementTimer != null);
+
+  /// Last-known est souvent trop optimiste : on lance toujours un fix frais + stream.
   void _startPickupRefinement(double initialAccuracy) {
     _stopPickupRefinement();
     _lastPickupAccuracy = initialAccuracy;
     _pickupRefinementCount = 0;
-    if (initialAccuracy <= _goodAccuracyMeters) return;
+    _pickupHasFreshFix = false;
+    _pickupWatchStartedAt = DateTime.now();
+    unawaited(_upgradePickupPrecision());
+    _listenPickupPositionStream();
+    _schedulePickupRefinementFallback();
+  }
+
+  void _listenPickupPositionStream() {
+    _pickupPositionSub?.cancel();
+    try {
+      _pickupPositionSub = LocationService.getPositionStream(
+        mode: LocationPrecisionMode.booking,
+      ).listen(
+        (pos) => _applyPickupGpsFix(pos, isFreshFix: true),
+        onError: (_) {},
+      );
+    } catch (_) {}
+  }
+
+  void _schedulePickupRefinementFallback() {
     final interval =
-        kIsWeb ? const Duration(seconds: 6) : const Duration(seconds: 5);
+        kIsWeb ? const Duration(seconds: 4) : const Duration(seconds: 3);
     void scheduleNext() {
       if (!mounted ||
           !_pickupFromMyPosition ||
           _step != 1 ||
-          _pickupRefinementCount >= _maxPickupRefinements ||
+          _pickupRefinementCount >= _maxPickupRefinements) {
+        _pickupRefinementTimer?.cancel();
+        _pickupRefinementTimer = null;
+        return;
+      }
+      if (_pickupHasFreshFix &&
           (_lastPickupAccuracy ?? 999) <= _goodAccuracyMeters) {
-        _stopPickupRefinement();
+        _pickupRefinementTimer?.cancel();
+        _pickupRefinementTimer = null;
         return;
       }
       _pickupRefinementTimer = Timer(interval, () async {
         if (!mounted) return;
-        final shouldContinue = await _refinePickupLocation();
-        if (mounted && shouldContinue) scheduleNext();
+        await _refinePickupLocation();
+        if (mounted) scheduleNext();
       });
     }
 
     scheduleNext();
   }
 
-  /// Remplace un last-known médiocre par un fix booking haute précision.
+  void _applyPickupGpsFix(Position pos, {required bool isFreshFix}) {
+    if (!mounted || !_pickupFromMyPosition || _step != 1) return;
+    if (_pickupWatchStartedAt != null &&
+        DateTime.now().difference(_pickupWatchStartedAt!) >
+            const Duration(seconds: 50) &&
+        _pickupHasFreshFix &&
+        (_lastPickupAccuracy ?? 999) <= _acceptableAccuracyMeters) {
+      _stopPickupRefinement();
+      return;
+    }
+
+    final acc = pos.accuracy;
+    final prevAcc = _lastPickupAccuracy ?? double.infinity;
+    final improved = acc < prevAcc - 0.8;
+    if (!improved && _pickupHasFreshFix && !isFreshFix) return;
+    if (!improved && _pickupHasFreshFix && acc >= prevAcc) return;
+
+    final latLng = LatLng(pos.latitude, pos.longitude);
+    final prev = _pickupLocation;
+    setState(() {
+      _pickupLocation = latLng;
+      _lastPickupAccuracy = acc;
+      _pickupHasFreshFix = _pickupHasFreshFix || isFreshFix;
+    });
+    final moved = prev == null
+        ? 999.0
+        : LocationService.calculateDistance(
+            prev.latitude,
+            prev.longitude,
+            latLng.latitude,
+            latLng.longitude,
+          );
+    if (moved >= 15 &&
+        (_destinationCoordsLocked ||
+            _destinationController.text.trim().isNotEmpty)) {
+      _scheduleRoutePolyline();
+    }
+    _followRefinedPickupOnMap(latLng);
+    if (_pickupHasFreshFix && acc <= _goodAccuracyMeters) {
+      unawaited(_pickupPositionSub?.cancel());
+      _pickupPositionSub = null;
+      _pickupRefinementTimer?.cancel();
+      _pickupRefinementTimer = null;
+    }
+  }
+
+  /// Remplace un last-known (souvent trop « précis ») par un fix booking frais.
   Future<void> _upgradePickupPrecision() async {
     if (!_pickupFromMyPosition || _step != 1) return;
     try {
@@ -2262,31 +2339,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         mode: LocationPrecisionMode.booking,
       );
       if (pos == null || !mounted || !_pickupFromMyPosition) return;
-      if ((_lastPickupAccuracy ?? double.infinity) <= pos.accuracy) return;
-      final prev = _pickupLocation;
-      setState(() {
-        _pickupLocation = LatLng(pos.latitude, pos.longitude);
-        _lastPickupAccuracy = pos.accuracy;
-      });
-      final moved = prev == null
-          ? 999.0
-          : LocationService.calculateDistance(
-              prev.latitude,
-              prev.longitude,
-              pos.latitude,
-              pos.longitude,
-            );
-      if (moved >= 15 &&
-          (_destinationCoordsLocked ||
-              _destinationController.text.trim().isNotEmpty)) {
-        _scheduleRoutePolyline();
-      }
-      _followRefinedPickupOnMap(LatLng(pos.latitude, pos.longitude));
-      _startPickupRefinement(pos.accuracy);
+      _applyPickupGpsFix(pos, isFreshFix: true);
     } catch (_) {}
   }
 
-  /// Retourne true si on doit continuer le raffinement.
   Future<bool> _refinePickupLocation() async {
     if (!_pickupFromMyPosition ||
         _step != 1 ||
@@ -2295,49 +2351,16 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
     _pickupRefinementCount++;
     try {
-      final pos = await LocationService.getCurrentPosition(lightweight: true);
+      final pos = await LocationService.getCurrentPosition(
+        mode: LocationPrecisionMode.booking,
+        lightweight: false,
+      );
       if (pos == null || !mounted) {
         return _pickupRefinementCount < _maxPickupRefinements;
       }
-      final acc = pos.accuracy;
-      final prevAcc = _lastPickupAccuracy ?? double.infinity;
-      // Ignore si pas d'amélioration significative (≥ 3 m) — évite rebuilds inutiles.
-      if (acc > prevAcc - 3) {
-        final stillNeed =
-            prevAcc > _goodAccuracyMeters &&
-            _pickupRefinementCount < _maxPickupRefinements;
-        // Si déjà dans la bande acceptable (≤ 20 m) et plus d'essais utiles → stop.
-        if (prevAcc <= _acceptableAccuracyMeters &&
-            _pickupRefinementCount >= _maxPickupRefinements) {
-          return false;
-        }
-        return stillNeed;
-      }
-      final latLng = LatLng(pos.latitude, pos.longitude);
-      if (!mounted || !_pickupFromMyPosition) return false;
-      final prev = _pickupLocation;
-      // Raffinement silencieux : point bleu + halo, sans bouger la carte.
-      setState(() {
-        _pickupLocation = latLng;
-        _lastPickupAccuracy = acc;
-      });
-      final moved = prev == null
-          ? 999.0
-          : LocationService.calculateDistance(
-              prev.latitude,
-              prev.longitude,
-              latLng.latitude,
-              latLng.longitude,
-            );
-      // Recalcule route seulement si déplacement réel (pas à chaque tick GPS).
-      if (moved >= 15 &&
-          (_destinationCoordsLocked ||
-              _destinationController.text.trim().isNotEmpty)) {
-        _scheduleRoutePolyline();
-      }
-      _followRefinedPickupOnMap(latLng);
-      return acc > _goodAccuracyMeters &&
-          _pickupRefinementCount < _maxPickupRefinements;
+      _applyPickupGpsFix(pos, isFreshFix: true);
+      return !_pickupHasFreshFix ||
+          (_lastPickupAccuracy ?? 999) > _goodAccuracyMeters;
     } catch (_) {
       return _pickupRefinementCount < _maxPickupRefinements;
     }
@@ -3139,7 +3162,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    'Précision ±${_lastPickupAccuracy!.round()} m',
+                                    _isPickupAccuracyRefining &&
+                                            _lastPickupAccuracy! >
+                                                _goodAccuracyMeters
+                                        ? 'Précision ±${_lastPickupAccuracy!.round()} m · affinage…'
+                                        : 'Précision ±${_lastPickupAccuracy!.round()} m',
                                     style: GoogleFonts.poppins(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
@@ -3223,92 +3250,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    Container(
-                  decoration: BoxDecoration(
-                    color: cardBg,
-                    borderRadius: BorderRadius.circular(28),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: isDark ? 0.35 : 0.14,
-                        ),
-                        blurRadius: 16,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: () async {
-                            HapticFeedbackHelper.light();
-                            final ctrl = await _mapCompleter.future;
-                            final target =
-                                _lastCameraTarget ?? _centerDestination;
-                            final nextZoom = ((_lastCameraZoom ?? 13.0) + 1)
-                                .clamp(10.0, 19.0);
-                            ctrl.animateCamera(
-                              CameraUpdate.newCameraPosition(
-                                CameraPosition(target: target, zoom: nextZoom),
-                              ),
-                            );
-                          },
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(28),
-                          ),
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Icon(
-                              Icons.add_rounded,
-                              color: theme.colorScheme.onSurface,
-                              size: 22,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Container(
-                        width: 28,
-                        height: 1,
-                        color: isDark ? AppTheme.darkBorder : AppTheme.grey200,
-                      ),
-                      Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: () async {
-                            HapticFeedbackHelper.light();
-                            final ctrl = await _mapCompleter.future;
-                            final target =
-                                _lastCameraTarget ?? _centerDestination;
-                            final nextZoom = ((_lastCameraZoom ?? 13.0) - 1)
-                                .clamp(10.0, 19.0);
-                            ctrl.animateCamera(
-                              CameraUpdate.newCameraPosition(
-                                CameraPosition(target: target, zoom: nextZoom),
-                              ),
-                            );
-                          },
-                          borderRadius: const BorderRadius.vertical(
-                            bottom: Radius.circular(28),
-                          ),
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Icon(
-                              Icons.remove_rounded,
-                              color: theme.colorScheme.onSurface,
-                              size: 22,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                   ],
                 ),
               ),
@@ -3602,13 +3543,24 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
-                borderRadius: BorderRadius.circular(4),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedbackHelper.light();
+                _formReappearTimer?.cancel();
+                FocusManager.instance.primaryFocus?.unfocus();
+                setState(() => _formCollapsed = true);
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(28, 8, 28, 12),
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
               ),
             ),
           ),

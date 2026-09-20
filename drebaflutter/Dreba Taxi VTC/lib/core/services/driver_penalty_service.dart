@@ -62,7 +62,14 @@ class DriverPenaltyService {
           (bookingData['ridePrice'] as num?)?.toDouble() ??
           (bookingData['price'] as num?)?.toDouble() ??
           0.0;
-      final commission = await PricingService.calculateCommission(ridePrice);
+      final category = PricingService.categoryFromBookingFields(
+        taxiCategory: bookingData['taxiCategory'] as String?,
+        serviceType: bookingData['serviceType'] as String?,
+      );
+      final commission = await PricingService.calculateCommission(
+        ridePrice,
+        serviceCategory: category,
+      );
       final acceptedAt = bookingData['acceptedAt'] as Timestamp?;
       final rideStatus = bookingData['rideStatus'] as String? ?? '';
       final clientId = bookingData['clientId'] as String?;

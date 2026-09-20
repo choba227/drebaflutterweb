@@ -32,6 +32,7 @@ import '../../../../core/services/client_favorite_drivers_service.dart';
 import '../../../../core/services/deep_link_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/booking_estimate_helper.dart';
+import '../../../../core/services/pricing_service.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
 import '../../../../core/widgets/qr_code_scanner_widget.dart';
@@ -861,6 +862,16 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         ? (BookingEstimateHelper.distanceKmFromStored(b.estimatedDistance) ??
               0.0)
         : 0.0;
+    final category = PricingService.categoryFromBookingFields(
+      taxiCategory: b.taxiCategory,
+      serviceType: b.serviceType,
+    );
+    final commissionPercent =
+        PricingService.commissionPercentForCategory(category);
+    final taxesPercent = 5.0.clamp(0.0, commissionPercent);
+    final drebaPercent =
+        (commissionPercent - taxesPercent).clamp(0.0, commissionPercent);
+    final commissionTotal = rideFare * (commissionPercent / 100);
     return RideInvoice(
       bookingId: b.bookingId ?? widget.bookingId,
       clientId: b.clientId,
@@ -872,13 +883,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       subtotal: rideFare,
       promoDiscount: 0,
       totalBeforeCommission: rideFare,
-      commissionTotal: rideFare * 0.2,
-      taxesAmount: rideFare * 0.05,
-      drebaAmount: rideFare * 0.15,
+      commissionTotal: commissionTotal,
+      taxesAmount: rideFare * (taxesPercent / 100),
+      drebaAmount: rideFare * (drebaPercent / 100),
       finalPrice: rideFare,
       rideFareAmount: rideFare,
       clientTotalCharged: rideFare + _outstandingTotal + (_tipAmount ?? 0),
-      driverEarnings: rideFare * 0.8,
+      driverEarnings: rideFare - commissionTotal,
     );
   }
 

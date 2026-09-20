@@ -22,7 +22,13 @@ class DriverBookingEarningsHelper {
     final deducted = booking.commissionDeducted;
     if (deducted != null && deducted > 0) return deducted;
     if (booking.status != 'completed') return 0;
-    return PricingService.commissionOnAmountSync(gross);
+    return PricingService.commissionOnAmountForCategorySync(
+      gross,
+      PricingService.categoryFromBookingFields(
+        taxiCategory: booking.taxiCategory,
+        serviceType: booking.serviceType,
+      ),
+    );
   }
 
   /// Gain net chauffeur (brut − commission).
@@ -43,7 +49,12 @@ class DriverBookingEarningsHelper {
     if (booking.status == 'completed') {
       return netEarnings(booking) ?? gross - commission(booking);
     }
-    final pct = commissionPercent ?? PricingService.commissionPercentCached;
+    final category = PricingService.categoryFromBookingFields(
+      taxiCategory: booking.taxiCategory,
+      serviceType: booking.serviceType,
+    );
+    final pct = commissionPercent ??
+        PricingService.commissionPercentForCategory(category);
     final comm = (booking.commissionDeducted != null &&
             booking.commissionDeducted! > 0)
         ? booking.commissionDeducted!

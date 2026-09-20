@@ -223,6 +223,9 @@ Pour personnaliser les tarifs et le mode promo, créez le document Firestore :
   "pricePerKmVip": 1000,
   "pricePerMinute": 10,
   "commissionPercent": 20,
+  "commissionPercentSimple": 15,
+  "commissionPercentStandard": 15,
+  "commissionPercentVip": 20,
   "taxesPercent": 5,
   "drebaPercent": 15,
   "promoActive": false,
@@ -237,7 +240,10 @@ Pour personnaliser les tarifs et le mode promo, créez le document Firestore :
 - **pricePerKmStandard** : Standard 500 FCFA/km
 - **pricePerKmVip** : VIP 1000 FCFA/km
 - **pricePerMinute** : Prix à la minute - embouteillage/attente (FCFA)
-- **commissionPercent** : 20% total (5% impôts/police + 15% DREBA)
+- **commissionPercent** : fallback legacy (souvent VIP 20 %)
+- **commissionPercentSimple** : 15 % (Taxi Simple)
+- **commissionPercentStandard** : 15 % (Taxi Standard)
+- **commissionPercentVip** : 20 % (Taxi VIP = 5 % impôts/police + 15 % DREBA)
 - **promoActive** : true pour activer les promos
 - **promoDiscountPercent** : Réduction promo (%)
 

@@ -95,7 +95,8 @@ abstract final class DriverTrainingContent {
           title: 'Tiroir A — Solde opérationnel',
           body:
               'C’est le crédit qui te permet d’accepter des courses. '
-              'La commission Dréba (~20 %) est prélevée surtout ici à l’acceptation.',
+              'La commission Dréba (15 % Simple/Standard, 20 % VIP) est prélevée '
+              'surtout ici à l’acceptation.',
           bullets: [
             'Minimum pour travailler : ~2 000 FCFA',
             'Recharge via NITA, AMANA, code Dréba ou WhatsApp',
@@ -120,7 +121,7 @@ abstract final class DriverTrainingContent {
               'Sur Accueil, Revenu net montre ce que tu gagnes après commission. '
               'Filtre : Total, Aujourd\'hui, Cette semaine, Ce mois.',
           bullets: [
-            'Après commission Dréba ≈ 80 % du prix course',
+            'Après commission : ≈ 85 % (Simple/Standard) ou ≈ 80 % (VIP)',
             'Ce n’est pas le bouton de retrait',
           ],
         ),

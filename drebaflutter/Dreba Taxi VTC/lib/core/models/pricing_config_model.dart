@@ -23,8 +23,17 @@ class PricingConfig {
   /// Prix à la minute - desactive (0 FCFA/min)
   final double pricePerMinute;
 
-  /// Commission totale plateforme (%)
+  /// Commission totale plateforme (%) — legacy / fallback (VIP).
   final double commissionPercent;
+
+  /// Commission Taxi Simple (%)
+  final double commissionPercentSimple;
+
+  /// Commission Taxi Standard (%)
+  final double commissionPercentStandard;
+
+  /// Commission Taxi VIP (%)
+  final double commissionPercentVip;
 
   /// Part impôts/police (%)
   final double taxesPercent;
@@ -46,6 +55,9 @@ class PricingConfig {
     this.pricePerKmVip = 500.0,
     this.pricePerMinute = 0.0,
     this.commissionPercent = 20.0,
+    this.commissionPercentSimple = 15.0,
+    this.commissionPercentStandard = 15.0,
+    this.commissionPercentVip = 20.0,
     this.taxesPercent = 5.0,
     this.drebaPercent = 15.0,
     this.promoActive = false,
@@ -60,9 +72,22 @@ class PricingConfig {
     return pricePerKmSimple; // simple
   }
 
+  /// Commission (%) selon la catégorie :
+  /// Simple / Standard → 15 %, VIP → 20 %.
+  double commissionPercentForCategory(String? category) {
+    final c = (category ?? '').trim().toLowerCase();
+    if (c == 'vip') return commissionPercentVip;
+    if (c == 'standard') return commissionPercentStandard;
+    if (c == 'simple') return commissionPercentSimple;
+    // Fallback legacy (souvent VIP / défaut admin).
+    return commissionPercent;
+  }
+
   factory PricingConfig.fromFirestore(Map<String, dynamic>? data) {
     if (data == null) return const PricingConfig();
     final defaultPerKm = (data['pricePerKm'] as num?)?.toDouble() ?? 100.0;
+    final legacyCommission =
+        (data['commissionPercent'] as num?)?.toDouble() ?? 20.0;
     return PricingConfig(
       baseFare: (data['baseFare'] as num?)?.toDouble() ?? 200.0,
       pricePerKm: defaultPerKm,
@@ -72,8 +97,14 @@ class PricingConfig {
           (data['pricePerKmStandard'] as num?)?.toDouble() ?? 200.0,
       pricePerKmVip: (data['pricePerKmVip'] as num?)?.toDouble() ?? 500.0,
       pricePerMinute: (data['pricePerMinute'] as num?)?.toDouble() ?? 0.0,
-      commissionPercent:
-          (data['commissionPercent'] as num?)?.toDouble() ?? 20.0,
+      commissionPercent: legacyCommission,
+      commissionPercentSimple:
+          (data['commissionPercentSimple'] as num?)?.toDouble() ?? 15.0,
+      commissionPercentStandard:
+          (data['commissionPercentStandard'] as num?)?.toDouble() ?? 15.0,
+      commissionPercentVip:
+          (data['commissionPercentVip'] as num?)?.toDouble() ??
+              legacyCommission,
       taxesPercent: (data['taxesPercent'] as num?)?.toDouble() ?? 5.0,
       drebaPercent: (data['drebaPercent'] as num?)?.toDouble() ?? 15.0,
       promoActive: data['promoActive'] as bool? ?? false,
@@ -90,6 +121,9 @@ class PricingConfig {
         'pricePerKmVip': pricePerKmVip,
         'pricePerMinute': pricePerMinute,
         'commissionPercent': commissionPercent,
+        'commissionPercentSimple': commissionPercentSimple,
+        'commissionPercentStandard': commissionPercentStandard,
+        'commissionPercentVip': commissionPercentVip,
         'taxesPercent': taxesPercent,
         'drebaPercent': drebaPercent,
         'promoActive': promoActive,

@@ -173,7 +173,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
   final Set<String> _collapsedFluxDateKeys = <String>{};
   String? _fluxTypeFilter;
   int _nearbyPendingCount = 0;
-  double _commissionPercentOnAccept = PricingService.commissionPercentCached;
   bool _isWithdrawing = false;
   /// Bannière formation Accueil (dismissible, non bloquante).
   bool _trainingBannerDismissed = true;
@@ -192,13 +191,33 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     _initializeLocale();
     _loadSession();
     _loadDriverSettings();
-    _loadPricingCommission();
+    _warmPricingConfig();
   }
 
-  Future<void> _loadPricingCommission() async {
-    final config = await PricingService.getPricingConfig();
-    if (!mounted) return;
-    setState(() => _commissionPercentOnAccept = config.commissionPercent);
+  /// Charge la config tarifaire (commission par catégorie) en cache.
+  Future<void> _warmPricingConfig() async {
+    await PricingService.getPricingConfig();
+  }
+
+  double _commissionPercentForBooking(Booking booking) {
+    return PricingService.commissionPercentForCategory(
+      PricingService.categoryFromBookingFields(
+        taxiCategory: booking.taxiCategory,
+        serviceType: booking.serviceType,
+      ),
+    );
+  }
+
+  double _requiredCommissionForBooking(Booking booking) {
+    final ridePrice =
+        LockedPriceHelper.contractPrice(booking) ??
+        booking.estimatedPrice ??
+        0.0;
+    if (ridePrice <= 0) return 0.0;
+    return PricingService.commissionOnAmountWithPercent(
+      ridePrice,
+      _commissionPercentForBooking(booking),
+    );
   }
 
   Future<void> _initializeLocale() async {
@@ -684,18 +703,6 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
       WalletService.minBalanceToOperateFCFA;
   static const double _kDebtLimitFCFA = WalletService.debtLimitFCFA;
 
-  double _requiredCommissionForBooking(Booking booking) {
-    final ridePrice =
-        LockedPriceHelper.contractPrice(booking) ??
-        booking.estimatedPrice ??
-        0.0;
-    if (ridePrice <= 0) return 0.0;
-    return PricingService.commissionOnAmountWithPercent(
-      ridePrice,
-      _commissionPercentOnAccept,
-    );
-  }
-
   void _syncNearbyPendingCount(int count) {
     if (_nearbyPendingCount == count) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1162,7 +1169,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     await showDriverPendingRequestMapSheet(
       context,
       booking: b,
-      commissionPercent: _commissionPercentOnAccept,
+      commissionPercent: _commissionPercentForBooking(b),
       requiredCommission: _requiredCommissionForBooking(b),
       isProcessing: _isAccepting,
       onAccept: () => _accept(b),
@@ -2336,7 +2343,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         final firstGross = DriverBookingEarningsHelper.grossFare(first);
         final firstNet = DriverBookingEarningsHelper.estimatedNetEarnings(
           first,
-          commissionPercent: _commissionPercentOnAccept,
+          commissionPercent: _commissionPercentForBooking(first),
         );
         final firstCommission = _requiredCommissionForBooking(first);
 
@@ -2921,7 +2928,7 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
     final gross = DriverBookingEarningsHelper.grossFare(b);
     final net = DriverBookingEarningsHelper.estimatedNetEarnings(
       b,
-      commissionPercent: _commissionPercentOnAccept,
+      commissionPercent: _commissionPercentForBooking(b),
     );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(

@@ -751,7 +751,6 @@ class FirestoreService {
     await _ensureAuth();
 
     final pricingConfig = await PricingService.getPricingConfig();
-    final commissionPercent = pricingConfig.commissionPercent;
     String? businessError;
 
     await _firestore.runTransaction((transaction) async {
@@ -821,6 +820,12 @@ class FirestoreService {
           LockedPriceHelper.contractPrice(booking) ??
           booking.estimatedPrice ??
           0.0;
+      final commissionPercent = pricingConfig.commissionPercentForCategory(
+        PricingService.categoryFromBookingFields(
+          taxiCategory: booking.taxiCategory,
+          serviceType: booking.serviceType,
+        ),
+      );
       final commission = PricingService.commissionOnAmountWithPercent(
         ridePrice,
         commissionPercent,
@@ -886,6 +891,7 @@ class FirestoreService {
         'acceptedAt': FieldValue.serverTimestamp(),
         'commission': commission,
         'driverEarnings': driverEarnings,
+        'commissionPercent': commissionPercent,
         'commissionDeducted': commission,
         'commissionDeductedAt': FieldValue.serverTimestamp(),
         if (commission > 0)

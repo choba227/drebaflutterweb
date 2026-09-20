@@ -1506,7 +1506,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _addressPhaseTransitioning = true;
     _suppressFormCollapse = true;
     _userIsPanningMap = false;
-    Future<void>.delayed(const Duration(milliseconds: 900), () {
+    Future<void>.delayed(const Duration(milliseconds: 1600), () {
       if (!mounted) return;
       _addressPhaseTransitioning = false;
       _ignoreNextCameraMoveStarted = true;

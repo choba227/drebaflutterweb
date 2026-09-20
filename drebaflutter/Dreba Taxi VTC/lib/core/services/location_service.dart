@@ -507,11 +507,15 @@ class LocationService {
     return a.clamp(16.0, 90.0);
   }
 
-  /// Stream position : tracking serré (course) ou idle (dashboard).
+  /// Stream position : tracking serré (course), pickup booking, ou idle.
   static Stream<Position> getPositionStream({
     LocationPrecisionMode mode = LocationPrecisionMode.tracking,
   }) {
-    final distanceFilter = mode == LocationPrecisionMode.tracking ? 4 : 10;
+    final distanceFilter = switch (mode) {
+      LocationPrecisionMode.booking => 0,
+      LocationPrecisionMode.tracking => 4,
+      LocationPrecisionMode.quick => 10,
+    };
     return Geolocator.getPositionStream(
       locationSettings: precisionSettings(
         mode: mode,

@@ -29,6 +29,17 @@ void main() {
       expect(settings.distanceFilter, 0);
     });
 
+    test('getPositionStream booking utilise un filtre à 0 m', () {
+      final settings = LocationService.precisionSettings(
+        mode: LocationPrecisionMode.booking,
+        distanceFilter: 0,
+        indefinite: true,
+      );
+      expect(settings.timeLimit, isNull);
+      expect(settings.distanceFilter, 0);
+      expect(settings.accuracy, isNot(LocationAccuracy.lowest));
+    });
+
     test('seuils accuracy documentés (bande 5–20 m)', () {
       expect(LocationService.goodAccuracyMeters, 8.0);
       expect(LocationService.acceptableAccuracyMeters, 20.0);

@@ -90,6 +90,7 @@ dependencies:
   audioplayers: ^6.1.0
   sentry_flutter: ^9.13.0
   google_navigation_flutter: ^0.10.0
+  speech_to_text: ^7.5.0
 
 dependency_overrides:
   # 2.4.20 tire androidx.datastore 1.2.0 (libdatastore_shared_counter.so mal aligné 16 ko).

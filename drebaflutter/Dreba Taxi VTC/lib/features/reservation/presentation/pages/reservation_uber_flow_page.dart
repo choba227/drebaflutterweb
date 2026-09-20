@@ -216,6 +216,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// Évite de géocoder / déplacer la destination lors d'un recentrage programmé (GPS, retour page).
   bool _suppressCameraIdle = false;
   bool _ignoreNextCameraMoveStarted = false;
+  /// Ignore les événements caméra résiduels après le recentrage pickup → destination.
+  bool _addressPhaseTransitioning = false;
 
   /// Empêche le repli du panneau pendant un zoom/recentrage programmé de la carte.
   bool _suppressFormCollapse = false;
@@ -314,7 +316,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _destinationLocation != null && _destinationCoordsLocked;
 
   bool get _canProceedToStep2 =>
-      _isPickupExplicitlyChosen && _isDestinationExplicitlyChosen;
+      _isPickupExplicitlyChosen &&
+      _isDestinationExplicitlyChosen &&
+      !_isPickupSameAsDestination;
 
   void _invalidatePriceQuote() {
     _estimatedPrice = null;
@@ -327,12 +331,28 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _categoryPrices.clear();
   }
 
+  bool get _isPickupSameAsDestination {
+    final pickup = _pickupLocation;
+    final dest = _destinationLocation;
+    if (pickup == null || dest == null) return false;
+    return LocationService.calculateDistance(
+          pickup.latitude,
+          pickup.longitude,
+          dest.latitude,
+          dest.longitude,
+        ) <
+        40;
+  }
+
   String? _addressValidationError() {
     if (!_isPickupExplicitlyChosen) {
       return 'Choisissez un point de départ dans les suggestions ou utilisez « Ma position ».';
     }
     if (!_isDestinationExplicitlyChosen) {
       return 'Choisissez une destination dans les suggestions ou placez le repère sur la carte.';
+    }
+    if (_isPickupSameAsDestination) {
+      return 'Choisissez une destination différente du point de départ.';
     }
     return null;
   }
@@ -1227,7 +1247,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               _pickupController.text = 'Ma position';
             }
             _pickupLocation = center;
-          } else {
+          } else if (!_addressPhaseTransitioning || _destinationCoordsLocked) {
             if (!isEditing) {
               _destinationAddress = address;
               _destinationController.text = address;
@@ -1262,7 +1282,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             if (!_pickupCoordsLocked || _pickupFromMyPosition) {
               _pickupLocation = _centerDestination;
             }
-          } else {
+          } else if (!_addressPhaseTransitioning || _destinationCoordsLocked) {
             if (!isEditing) {
               _destinationAddress = fallbackAddress;
               _destinationController.text = fallbackAddress;
@@ -1446,7 +1466,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   void _onCameraMoveStarted() {
-    if (_ignoreNextCameraMoveStarted) {
+    if (_ignoreNextCameraMoveStarted ||
+        _suppressFormCollapse ||
+        _suppressCameraIdle ||
+        _addressPhaseTransitioning) {
       _ignoreNextCameraMoveStarted = false;
       return;
     }
@@ -2031,6 +2054,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (!mounted) return;
     FocusScope.of(context).unfocus();
     _formReappearTimer?.cancel();
+    _addressPhaseTransitioning = true;
     setState(() {
       _addressPhase = AddressCapturePhase.destination;
       _isVoiceListening = false;
@@ -2038,6 +2062,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _showPickupSuggestions = false;
       _hasUserManuallyMovedMap = false;
       _userIsPanningMap = false;
+      if (!_destinationCoordsLocked) {
+        _destinationAddress = '';
+        _destinationController.clear();
+        _destinationLocation = null;
+        _destinationSuggestions = [];
+        _showDestinationSuggestions = false;
+      }
       if (_pickupLocation != null) {
         _centerDestination = _sanitizeCenter(
           _destinationLocation ?? _pickupLocation!,
@@ -2048,6 +2079,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (target != null) {
       _moveMapTo(target, programmatic: true);
     }
+    Future<void>.delayed(const Duration(milliseconds: 700), () {
+      if (!mounted) return;
+      _addressPhaseTransitioning = false;
+    });
   }
 
   Future<void> _goToPickupPhase() async {

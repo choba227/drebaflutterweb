@@ -71,8 +71,15 @@ class IntelligentNotificationService {
       try {
         final balance = await WalletService.getDriverBalance(driverId);
         final estimatedPrice = booking.estimatedPrice ?? 0.0;
+        final category = PricingService.categoryFromBookingFields(
+          taxiCategory: booking.taxiCategory,
+          serviceType: booking.serviceType,
+        );
         final computedCommission = estimatedPrice > 0
-            ? await PricingService.calculateCommission(estimatedPrice)
+            ? await PricingService.calculateCommission(
+                estimatedPrice,
+                serviceCategory: category,
+              )
             : 0.0;
         final commissionThreshold = requiredCommission ?? computedCommission;
         final requiredBalance = commissionThreshold > _kMinBalanceToReceiveRequests

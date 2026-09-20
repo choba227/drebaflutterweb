@@ -39,7 +39,8 @@ class _DriverPostApprovalOnboardingState
     (
       title: 'Portefeuille crédit',
       body:
-          'Chaque course acceptée prélève 20 % de commission sur votre solde crédit. '
+          'Chaque course acceptée prélève une commission sur votre solde crédit '
+          '(15 % Simple/Standard, 20 % VIP). '
           'Rechargez via NITA, AMANA ou codes promo avant d\'accepter des courses.',
       icon: Icons.account_balance_wallet_outlined,
     ),
@@ -47,7 +48,8 @@ class _DriverPostApprovalOnboardingState
       title: 'Commission transparente',
       body:
           'Le client paie le prix affiché à la réservation (prix verrouillé). '
-          'Vous recevez 80 % du montant course après déduction automatique.',
+          'Vous recevez 85 % (Simple/Standard) ou 80 % (VIP) du montant course '
+          'après déduction automatique.',
       icon: Icons.percent_rounded,
     ),
     (

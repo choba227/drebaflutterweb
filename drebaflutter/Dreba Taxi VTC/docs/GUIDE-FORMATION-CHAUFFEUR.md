@@ -122,7 +122,7 @@ Boutons utiles : **Précédent**, **Suivant**, **Galerie**, **Caméra**, puis **
 Quand ton compte passe en **approved**, l’app peut afficher un parcours plein écran (overlay) :
 
 1. **Bienvenue sur Dréba VTC**
-2. **Portefeuille crédit** — explique la commission (~20 %) prélevée à l’acceptation
+2. **Portefeuille crédit** — explique la commission (15 % Simple/Standard, 20 % VIP) prélevée à l’acceptation
 3. **Commission transparente** — le client paie le prix affiché ; tu reçois ~80 %
 4. **Votre 1ère course** — les 5 gestes essentiels
 
@@ -206,7 +206,7 @@ Aperçu rapide des courses proches, avec actions comme **Voir tout**, **Prendre 
 |---|---|---|
 | Solde min pour opérer | **2 000 FCFA** | Sinon : **Crédit insuffisant** — pas de demandes |
 | Dette bloquante | **−2 000 FCFA** | Dialog **Services suspendus** |
-| Commission à l’acceptation | **~20 %** | Prélevée surtout sur le solde opérationnel |
+| Commission à l’acceptation | **15 %** Simple/Standard, **20 %** VIP | Prélevée surtout sur le solde opérationnel |
 | Retrait minimum | **1 000 FCFA** | Bouton retrait inutilisable en dessous |
 | Rayon de réception | **2 à 25 km** (défaut **10 km**) | Filtre des demandes autour de toi |
 

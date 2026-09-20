@@ -49,10 +49,20 @@ class LockedPriceHelper {
     final promoActive = snapshot['promoActive'] == true ||
         booking.priceQuoteSnapshot?['promoActive'] == true;
 
-    final commissionTotal =
-        contractPrice * (config.commissionPercent / 100);
-    final taxesAmount = contractPrice * (config.taxesPercent / 100);
-    final drebaAmount = contractPrice * (config.drebaPercent / 100);
+    final category = PricingService.categoryFromBookingFields(
+      taxiCategory: booking.taxiCategory,
+      serviceType: booking.serviceType,
+    );
+    final commissionPercent = (snapshot['commissionPercent'] as num?)
+            ?.toDouble() ??
+        config.commissionPercentForCategory(category);
+    final taxesPercent =
+        config.taxesPercent.clamp(0.0, commissionPercent);
+    final drebaPercent =
+        (commissionPercent - taxesPercent).clamp(0.0, commissionPercent);
+    final commissionTotal = contractPrice * (commissionPercent / 100);
+    final taxesAmount = contractPrice * (taxesPercent / 100);
+    final drebaAmount = contractPrice * (drebaPercent / 100);
     final driverEarnings = contractPrice - commissionTotal;
 
     return RidePriceResult(
@@ -64,11 +74,11 @@ class LockedPriceHelper {
       subtotal: (snapshot['subtotal'] as num?)?.toDouble() ?? contractPrice,
       promoDiscount: promoDiscount,
       totalBeforeCommission: contractPrice,
-      commissionPercent: config.commissionPercent,
+      commissionPercent: commissionPercent,
       commissionTotal: commissionTotal,
-      taxesPercent: config.taxesPercent,
+      taxesPercent: taxesPercent,
       taxesAmount: taxesAmount,
-      drebaPercent: config.drebaPercent,
+      drebaPercent: drebaPercent,
       drebaAmount: drebaAmount,
       finalPrice: contractPrice,
       driverEarnings: driverEarnings,

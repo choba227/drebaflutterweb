@@ -13,7 +13,9 @@ import '../utils/price_rounding_helper.dart';
 /// Majorations:
 /// - Nuit (00h-05h): +30%
 /// - Aéroport: +1000 FCFA
-/// Commission: 20% (5% impôts/police, 15% DREBA)
+/// Commission:
+/// - Taxi Simple / Standard: 15%
+/// - Taxi VIP: 20% (5% impôts/police + 15% DREBA)
 /// Mode promo manipulable par l'admin.
 class PricingService {
   static const String _pricingDocPath = 'appSettings/pricing';
@@ -22,6 +24,9 @@ class PricingService {
   static const double _nightSurchargeSoloPercent = 30.0;
   static const double _soloMultiplier = 2.0;
   static const double _airportSurcharge = 1000.0;
+  static const double defaultCommissionPercentSimple = 15.0;
+  static const double defaultCommissionPercentStandard = 15.0;
+  static const double defaultCommissionPercentVip = 20.0;
 
   static PricingConfig _cachedConfig = const PricingConfig();
   static DateTime? _cacheTime;
@@ -92,6 +97,30 @@ class PricingService {
     return 100.0; // simple
   }
 
+  /// Normalise une catégorie taxi (simple / standard / vip).
+  static String normalizeServiceCategory(String? category) {
+    final c = (category ?? '').trim().toLowerCase();
+    if (c == 'vip') return 'vip';
+    if (c == 'standard') return 'standard';
+    if (c == 'simple') return 'simple';
+    return 'simple';
+  }
+
+  /// Catégorie effective d'une réservation (taxiCategory > serviceType).
+  static String categoryFromBookingFields({
+    String? taxiCategory,
+    String? serviceType,
+  }) {
+    return normalizeServiceCategory(taxiCategory ?? serviceType);
+  }
+
+  /// Pourcentage de commission pour une catégorie (cache / défauts).
+  static double commissionPercentForCategory(String? category) {
+    return _cachedConfig.commissionPercentForCategory(
+      normalizeServiceCategory(category),
+    );
+  }
+
   /// Calcule le prix d'une course
   /// [distanceKm] distance réelle en km
   /// [durationMinutes] conservé pour compatibilité (non facturé)
@@ -110,9 +139,10 @@ class PricingService {
     // Paramètre conservé pour rétrocompatibilité des appels existants.
     final _ = rideMode;
     final config = await getPricingConfig();
+    final category = normalizeServiceCategory(serviceCategory);
     final modeMultiplier = _soloMultiplier;
-    final baseFare = _baseFareForCategory(serviceCategory) * modeMultiplier;
-    final pricePerKm = _pricePerKmForCategory(serviceCategory) * modeMultiplier;
+    final baseFare = _baseFareForCategory(category) * modeMultiplier;
+    final pricePerKm = _pricePerKmForCategory(category) * modeMultiplier;
     final billableDistanceKm = _billableDistanceKm(distanceKm);
     final distanceAmount = billableDistanceKm * pricePerKm;
 
@@ -134,9 +164,16 @@ class PricingService {
     }
     final totalAfterPromo = subtotal - discount;
 
-    final commissionTotal = totalAfterPromo * (config.commissionPercent / 100);
-    final taxesAmount = totalAfterPromo * (config.taxesPercent / 100);
-    final drebaAmount = totalAfterPromo * (config.drebaPercent / 100);
+    final commissionPercent = config.commissionPercentForCategory(category);
+    // Répartition impôts / DREBA cohérente avec le taux de la catégorie.
+    final taxesPercent = config.taxesPercent.clamp(0.0, commissionPercent);
+    final drebaPercent = (commissionPercent - taxesPercent).clamp(
+      0.0,
+      commissionPercent,
+    );
+    final commissionTotal = totalAfterPromo * (commissionPercent / 100);
+    final taxesAmount = totalAfterPromo * (taxesPercent / 100);
+    final drebaAmount = totalAfterPromo * (drebaPercent / 100);
     final driverEarnings = totalAfterPromo - commissionTotal;
 
     final roundedFinalPrice =
@@ -153,11 +190,11 @@ class PricingService {
       subtotal: PriceRoundingHelper.roundRidePrice(subtotal),
       promoDiscount: discount,
       totalBeforeCommission: roundedFinalPrice,
-      commissionPercent: config.commissionPercent,
+      commissionPercent: commissionPercent,
       commissionTotal: commissionTotal,
-      taxesPercent: config.taxesPercent,
+      taxesPercent: taxesPercent,
       taxesAmount: taxesAmount,
-      drebaPercent: config.drebaPercent,
+      drebaPercent: drebaPercent,
       drebaAmount: drebaAmount,
       finalPrice: roundedFinalPrice,
       driverEarnings: roundedDriverEarnings,
@@ -165,18 +202,39 @@ class PricingService {
     );
   }
 
-  /// Calcule la commission sur un montant (pour compatibilité)
-  static Future<double> calculateCommission(double ridePrice) async {
+  /// Calcule la commission sur un montant.
+  /// [serviceCategory] simple/standard/vip — défaut simple (15 %).
+  static Future<double> calculateCommission(
+    double ridePrice, {
+    String? serviceCategory,
+  }) async {
     final config = await getPricingConfig();
-    return commissionOnAmountWithPercent(ridePrice, config.commissionPercent);
+    final percent = serviceCategory != null
+        ? config.commissionPercentForCategory(
+            normalizeServiceCategory(serviceCategory),
+          )
+        : config.commissionPercentSimple;
+    return commissionOnAmountWithPercent(ridePrice, percent);
   }
 
-  /// Pourcentage de commission depuis le cache (défaut 20 % si config non chargée).
+  /// Pourcentage de commission depuis le cache (défaut VIP 20 % si config non chargée).
   static double get commissionPercentCached => _cachedConfig.commissionPercent;
 
-  /// Commission sur un montant avec le % courant (cache / défaut).
+  /// Commission sur un montant avec le % courant (cache / défaut VIP).
+  /// Préférer [commissionOnAmountForCategorySync] quand la catégorie est connue.
   static double commissionOnAmountSync(double amount) {
     return commissionOnAmountWithPercent(amount, commissionPercentCached);
+  }
+
+  /// Commission sync selon la catégorie taxi.
+  static double commissionOnAmountForCategorySync(
+    double amount,
+    String? serviceCategory,
+  ) {
+    return commissionOnAmountWithPercent(
+      amount,
+      commissionPercentForCategory(serviceCategory),
+    );
   }
 
   static double commissionOnAmountWithPercent(

@@ -32,8 +32,12 @@ class BatchMatchingService {
     double currentRadius = initialRadiusKm;
     int attempt = 1;
     const maxAttempts = 3; // Maximum 3 tentatives avec élargissement
-    final commissionPercent =
-        (await PricingService.getPricingConfig()).commissionPercent;
+    final commissionPercent = PricingService.commissionPercentForCategory(
+      PricingService.categoryFromBookingFields(
+        taxiCategory: booking.taxiCategory,
+        serviceType: booking.serviceType,
+      ),
+    );
 
     while (attempt <= maxAttempts) {
       debugPrint('Batch matching - Tentative $attempt, rayon: ${currentRadius}km');

@@ -392,10 +392,6 @@ class _ClientRechargePageState extends State<ClientRechargePage> {
       }
 
       final resolvedAmount = amount;
-      if (resolvedAmount == null || resolvedAmount < 500) {
-        if (mounted) setState(() => _isUploadingReceipt = false);
-        return;
-      }
 
       final receiptHash = await _computeReceiptHash();
       if (receiptHash != null) {

@@ -359,10 +359,6 @@ class _DriverRechargePageState extends State<DriverRechargePage> {
       }
 
       final resolvedAmount = amount;
-      if (resolvedAmount == null || resolvedAmount < 500) {
-        if (mounted) setState(() => _isUploadingReceipt = false);
-        return;
-      }
 
       final receiptHash = await _computeReceiptHash();
       if (receiptHash != null) {

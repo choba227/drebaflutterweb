@@ -1217,9 +1217,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         final isEditing = _isAddressFieldFocused;
         setState(() {
           if (_isPickupPhase) {
-            if (!isEditing) {
+            if (!isEditing && _isHumanReadableAddress(address)) {
               _pickupAddress = address;
               _pickupController.text = address;
+            } else if (!isEditing &&
+                _pickupFromMyPosition &&
+                _pickupController.text.trim().isEmpty) {
+              _pickupAddress = 'Ma position';
+              _pickupController.text = 'Ma position';
             }
             _pickupLocation = center;
           } else {
@@ -1273,6 +1278,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
+  bool _isHumanReadableAddress(String address) {
+    final t = address.trim().toLowerCase();
+    if (t.isEmpty) return false;
+    if (t.startsWith('erreur') || t.startsWith('adresse non')) return false;
+    if (t.startsWith('point gps')) return false;
+    return true;
+  }
+
   Future<void> _reverseGeocodePickupLabel() async {
     final pickup = _pickupLocation;
     if (pickup == null) return;
@@ -1283,6 +1296,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       );
       if (!mounted || !_pickupFromMyPosition) return;
       if (_pickupFocusNode.hasFocus) return;
+      if (!_isHumanReadableAddress(precise.address)) return;
       setState(() {
         _pickupAddress = precise.address;
         _pickupController.text = precise.address;

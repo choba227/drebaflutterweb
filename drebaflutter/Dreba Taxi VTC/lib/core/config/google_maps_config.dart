@@ -1,15 +1,33 @@
-/// Clé API Google Maps.
-/// - Android : la clé doit aussi être dans android/app/src/main/AndroidManifest.xml
-///   (meta-data com.google.android.geo.API_KEY) ; build.gradle.kts injecte GOOGLE_MAPS_API_KEY.
-/// - Pour que la carte s'affiche : activer "Maps SDK for Android" (et "Directions API" si itinéraires)
-///   dans Google Cloud Console pour le projet lié à cette clé.
-/// - Navigation chauffeur in-app : activer aussi "Navigation SDK for Android/iOS" sur la même clé.
+/// Clé API Google Maps — utilisée côté Dart uniquement pour les appels REST
+/// directs (Directions / Geocoding / Places Autocomplete, voir [directionsHost]).
+///
+/// L'affichage de la carte elle-même (widget natif) NE dépend PAS de cette
+/// constante : Android lit sa clé via AndroidManifest.xml (injectée par
+/// android/app/build.gradle.kts) et iOS via Info.plist (GMSApiKey /
+/// AppDelegate.swift). Ces deux mécanismes ont leur propre valeur de secours
+/// et ne sont pas affectés si la variable ci-dessous est vide.
+///
+/// Aucune clé en dur ici (règle sécurité du projet — voir SECURITE.md) :
+/// - Dev local : créer `dart_define.json` (voir `dart_define.example.json`)
+///   puis lancer avec `--dart-define-from-file=dart_define.json`.
+/// - CI/CD (Vercel, etc.) : définir la variable d'environnement
+///   `GOOGLE_MAPS_API_KEY` et la passer en `--dart-define` au build.
+/// - Google Cloud Console : restreindre cette clé (package Android + SHA-1,
+///   bundle iOS, referrer HTTP web) et n'activer que Maps/Directions/
+///   Geocoding/Places/Navigation — la clé seule ne protège rien.
+///
+/// Pour que la carte s'affiche : activer "Maps SDK for Android"/"Maps SDK for
+/// iOS" (et "Directions API" si itinéraires) dans Google Cloud Console.
+/// Navigation chauffeur in-app : activer aussi "Navigation SDK for Android/iOS".
 class GoogleMapsConfig {
-  /// Même clé que Android (Firebase) pour Directions API / carte.
-  static const String apiKey = String.fromEnvironment(
-    'GOOGLE_MAPS_API_KEY',
-    defaultValue: 'AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU',
-  );
+  /// Vide si `GOOGLE_MAPS_API_KEY` n'est pas fourni au build/run — voir la
+  /// doc de classe ci-dessus pour la configurer sans la coder en dur.
+  static const String apiKey = String.fromEnvironment('GOOGLE_MAPS_API_KEY');
+
+  /// À vérifier avant tout appel Directions/Geocoding/Places direct depuis
+  /// Dart : si `false`, l'appel échouera côté Google (clé manquante) plutôt
+  /// que de silencieusement utiliser une clé partagée codée en dur.
+  static bool get isConfigured => apiKey.isNotEmpty;
 
   static const String directionsHost = 'maps.googleapis.com';
   static const String directionsPath = '/maps/api/directions/json';

@@ -54,6 +54,9 @@ app.*.map.json
 .env
 .env.local
 
+# Secrets dart-define (clés Maps/ImgBB/etc. en local) — voir dart_define.example.json
+dart_define.json
+
 # Keys
 **/keys/
 **/*.key

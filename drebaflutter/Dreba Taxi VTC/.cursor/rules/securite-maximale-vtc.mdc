@@ -1,0 +1,17 @@
+---
+description: Sécurité maximale Dréba Taxi VTC — ownership Firestore/Storage, clés API, Cloud Functions, données sensibles. Rappel systématique sur toute tâche touchant auth, données ou secrets.
+alwaysApply: true
+---
+
+# Sécurité maximale — réflexe systématique
+
+Avant de livrer une modification touchant l'authentification, Firestore/Storage, les clés API, les Cloud Functions, ou des données personnelles/financières :
+
+- **Ownership, pas juste `isAuthenticated()`** : toute règle Firestore/Storage sur une donnée personnelle ou financière doit vérifier `request.auth.uid` contre le propriétaire réel — pas seulement "être connecté".
+- **Aucun secret en dur** : pas de clé API/token/mot de passe codé en dur dans le code Dart ou JS ; `--dart-define` + restrictions de clé côté Google Cloud Console (referrer/package/bundle ID).
+- **Cloud Functions `onRequest`** : vérifier manuellement le token Firebase (`Authorization: Bearer <idToken>` + `admin.auth().verifyIdToken()`) — contrairement à `onCall`, `onRequest` n'a pas de contexte auth automatique.
+- **Données sensibles** : jamais de téléphone/email/token FCM/position précise dans les logs (`print`/`debugPrint`).
+- **Avant de déployer `firestore.rules`/`storage.rules`** : tester avec l'émulateur Firebase ; refuser tout nouveau `allow read/write: if true` ou `isAuthenticated()` non ciblé sur une collection sensible.
+- **Toute faille constatée** (même hors du périmètre demandé) doit être signalée à l'utilisateur.
+
+Détail complet, audit du projet et exemples de règles corrigées : skill `cybersecurite-dreba-taxi-vtc` (`.cursor/skills/cybersecurite-dreba-taxi-vtc/SKILL.md` + `reference.md`).

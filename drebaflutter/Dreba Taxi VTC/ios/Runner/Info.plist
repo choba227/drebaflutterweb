@@ -26,8 +26,6 @@
 	<true/>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
-	<key>UIMainStoryboardFile</key>
-	<string>Main</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -70,10 +68,35 @@
 	<key>NSContactsUsageDescription</key>
 	<string>Cette application a besoin d'accéder à vos contacts pour choisir le passager de la course.</string>
 	
-	<!-- Google Maps SDK iOS — même clé que Android / GoogleMapsConfig -->
+	<!-- Google Maps SDK iOS — même clé que Android (voir AndroidManifest.xml) et
+	     que google-services.json. Lue explicitement dans AppDelegate.swift via
+	     GMSServices.provideAPIKey : ce champ seul ne suffit pas pour
+	     google_maps_flutter / Maps SDK for iOS.
+	     SÉCURITÉ (voir SECURITE.md à la racine du projet) : cette clé n'est pas
+	     un secret serveur — elle doit être restreinte dans Google Cloud Console
+	     (bundle ID com.dreba.taxivtc) plutôt que cachée du code source. -->
 	<key>GMSApiKey</key>
 	<string>AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU</string>
-	
+
+	<!-- Requis pour ouvrir l'app Google Maps depuis le logo sur la carte (sinon
+	     erreur "canOpenURL failed" au tap sur le logo Google). -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>comgooglemaps</string>
+	</array>
+
+	<!-- Requis par google_navigation_flutter (Navigation SDK for iOS) : capteurs de
+	     mouvement pour la navigation chauffeur turn-by-turn. -->
+	<key>NSMotionUsageDescription</key>
+	<string>Cette application utilise les capteurs de mouvement pour affiner la navigation du chauffeur pendant une course.</string>
+
+	<!-- Requis par google_navigation_flutter : mode arrière-plan
+	     "App registers for location updates" pour le suivi GPS pendant la navigation. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
+
 	<!-- Deep links : dreba://dreba.vtc/ride/{id} et dreba://dreba.vtc/booking/{id} -->
 	<key>CFBundleURLTypes</key>
 	<array>

@@ -103,7 +103,7 @@ Utiliser ces variables pour `transition` (body, carousel, boutons). Classe utili
 ### 2.1 Timing (GdmTiming)
 
 - **Au tout début de `main()`** : `GdmTiming.recordAppStart();`
-- **Dans le builder de MaterialApp** : envelopper l’arbre avec `GdmTimingBridge(child: ...)`. Ce widget appelle après le premier frame :
+- **Dans le builder de MaterialApp** : envelopper l'arbre avec `GdmTimingBridge(child: ...)`. Ce widget appelle après le premier frame :
   - `GdmTiming.recordFirstFrame()`
   - `GdmTiming.precacheCriticalAssets(context)` (logo/assets critiques)
 
@@ -162,6 +162,8 @@ Les transitions de page utilisent déjà `GdmCurves.easeOutSmooth` via `gdmPageT
 ---
 
 ## 4. Fichiers de référence projet GDM
+
+> ⚠️ **Note projet** : ces chemins proviennent d'un autre projet GDM et n'existent pas dans ce dépôt Dréba Taxi VTC (`GdmTiming`, `gdm_theme.dart`, `ImagePrefetcher` sont introuvables dans `lib/`). Les méthodes ci-dessus restent valables comme guide générique ; adapter les noms de classes/fichiers à l'équivalent réel du projet courant (ex. un futur `AppTiming`/`AppTheme` dans `lib/utils/` ou `lib/theme/`) avant de coder en dur ces références.
 
 - **Web** : `index.html` (preload, timing, skip link), `styles.css` (variables, skip-link, gdm-bg-transition, focus-visible).
 - **Flutter** : `lib/utils/gdm_timing.dart`, `lib/theme/gdm_theme.dart` (GdmDurations, GdmCurves), `lib/utils/image_prefetcher.dart`.

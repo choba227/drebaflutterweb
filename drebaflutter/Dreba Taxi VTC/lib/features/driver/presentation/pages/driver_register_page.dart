@@ -268,6 +268,8 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
   bool get _hasVehiclePhoto =>
       _vehiclePhoto != null || (_vehiclePhotoUrl?.isNotEmpty ?? false);
 
+  get file => null;
+
   DriverDocumentPhotoType _photoTypeFromKey(String type) {
     switch (type) {
       case 'profile':

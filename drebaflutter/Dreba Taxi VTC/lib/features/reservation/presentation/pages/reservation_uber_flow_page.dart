@@ -224,6 +224,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// Ignore les événements caméra résiduels après le recentrage pickup → destination.
   bool _addressPhaseTransitioning = false;
   DateTime? _ignoreUserCameraUntil;
+  DateTime? _ignoreCollapseUntil;
 
   /// Empêche le repli du panneau pendant un zoom/recentrage programmé de la carte.
   bool _suppressFormCollapse = false;
@@ -530,6 +531,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     _pickupLocation != null &&
                     !_hasUserManuallyMovedMap &&
                     _isPickupPhase) {
+                  _holdSheetOpen();
                   _moveMapTo(
                     _pickupLocation!,
                     programmatic: true,
@@ -1446,8 +1448,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationSuggestions = [];
         _showDestinationSuggestions = false;
       }
-      _formCollapsed = true;
-      _sheetPinnedCollapsed = true;
+      if (!_mustKeepSheetOpen) {
+        _formCollapsed = true;
+        _sheetPinnedCollapsed = true;
+      }
     });
     if (_isPickupPhase) _stopPickupRefinement();
     _triggerCenterPinDropFeedback();
@@ -1468,8 +1472,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     return until != null && DateTime.now().isBefore(until);
   }
 
+  bool get _mustKeepSheetOpen {
+    final until = _ignoreCollapseUntil;
+    return until != null && DateTime.now().isBefore(until);
+  }
+
   void _armProgrammaticCamera({
-    Duration hold = const Duration(milliseconds: 900),
+    Duration hold = const Duration(milliseconds: 1200),
   }) {
     _suppressCameraIdle = true;
     _ignoreNextCameraMoveStarted = true;
@@ -1477,7 +1486,17 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _ignoreUserCameraUntil = DateTime.now().add(hold);
   }
 
+  /// Empêche le resize carte / GPS de refermer le sheet juste après une ouverture.
+  void _holdSheetOpen({
+    Duration hold = const Duration(milliseconds: 1400),
+  }) {
+    _userIsPanningMap = false;
+    _ignoreCollapseUntil = DateTime.now().add(hold);
+    _armProgrammaticCamera(hold: hold);
+  }
+
   void _collapseAddressSheetFromMap() {
+    if (_mustKeepSheetOpen) return;
     _formReappearTimer?.cancel();
     _sheetPinnedCollapsed = true;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -1489,16 +1508,16 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     });
   }
 
-  void _expandAddressSheet({required bool userInitiated}) {
-    if (!userInitiated && _sheetPinnedCollapsed) return;
+  void _expandAddressSheet() {
     _formReappearTimer?.cancel();
-    if (userInitiated) _sheetPinnedCollapsed = false;
-    if (!_formCollapsed) return;
+    _sheetPinnedCollapsed = false;
+    _holdSheetOpen();
+    if (!mounted) return;
     setState(() => _formCollapsed = false);
   }
 
   void _onCameraMoveStarted() {
-    if (_inProgrammaticCameraWindow) return;
+    if (_mustKeepSheetOpen || _inProgrammaticCameraWindow) return;
     if (_ignoreNextCameraMoveStarted ||
         _suppressCameraIdle ||
         _suppressFormCollapse) {
@@ -1511,25 +1530,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   void _onCameraMove(CameraPosition position) {
-    final previous = _lastCameraTarget;
     _lastCameraTarget = position.target;
-    if (_inProgrammaticCameraWindow ||
+    if (_mustKeepSheetOpen ||
+        _inProgrammaticCameraWindow ||
         _suppressFormCollapse ||
         _suppressCameraIdle) {
       return;
-    }
-    if (!_userIsPanningMap && previous != null) {
-      final jumped = LocationService.calculateDistance(
-        previous.latitude,
-        previous.longitude,
-        position.target.latitude,
-        position.target.longitude,
-      );
-      // Web : onCameraMoveStarted est parfois absent pendant un drag.
-      if (jumped >= 6) {
-        _userIsPanningMap = true;
-        _hasUserManuallyMovedMap = true;
-      }
     }
     if (_userIsPanningMap) {
       _collapseAddressSheetFromMap();
@@ -1548,8 +1554,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     // résiduels — plus le repli utilisateur (1,6 s trop long).
     _addressPhaseTransitioning = true;
     _userIsPanningMap = false;
-    _armProgrammaticCamera(hold: const Duration(milliseconds: 700));
-    Future<void>.delayed(const Duration(milliseconds: 700), () {
+    _holdSheetOpen(hold: const Duration(milliseconds: 1400));
+    Future<void>.delayed(const Duration(milliseconds: 1400), () {
       if (!mounted) return;
       _addressPhaseTransitioning = false;
       _userIsPanningMap = false;
@@ -1639,7 +1645,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (!_destinationFocusNode.hasFocus) {
       _destinationFocusNode.requestFocus();
     }
-    _expandAddressSheet(userInitiated: true);
+    _expandAddressSheet();
     setState(() {
       _showDestinationSuggestions = true;
       _showPickupSuggestions = false;
@@ -1650,7 +1656,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (!_pickupFocusNode.hasFocus) {
       _pickupFocusNode.requestFocus();
     }
-    _expandAddressSheet(userInitiated: true);
+    _expandAddressSheet();
     setState(() {
       _showPickupSuggestions = true;
       _showDestinationSuggestions = false;
@@ -2112,13 +2118,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (!mounted) return;
     FocusScope.of(context).unfocus();
     _formReappearTimer?.cancel();
-    final stayCollapsed = _formCollapsed || _sheetPinnedCollapsed;
     _beginAddressPhaseTransition();
+    _holdSheetOpen();
     setState(() {
       _addressPhase = AddressCapturePhase.destination;
       _isVoiceListening = false;
-      _formCollapsed = stayCollapsed;
-      _sheetPinnedCollapsed = stayCollapsed;
+      _formCollapsed = false;
+      _sheetPinnedCollapsed = false;
       _showPickupSuggestions = false;
       _hasUserManuallyMovedMap = false;
       _userIsPanningMap = false;
@@ -2146,13 +2152,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (!mounted) return;
     FocusScope.of(context).unfocus();
     _formReappearTimer?.cancel();
-    final stayCollapsed = _formCollapsed || _sheetPinnedCollapsed;
     _beginAddressPhaseTransition();
+    _holdSheetOpen();
     setState(() {
       _addressPhase = AddressCapturePhase.pickup;
       _isVoiceListening = false;
-      _formCollapsed = stayCollapsed;
-      _sheetPinnedCollapsed = stayCollapsed;
+      _formCollapsed = false;
+      _sheetPinnedCollapsed = false;
       _showDestinationSuggestions = false;
       _hasUserManuallyMovedMap = false;
       _userIsPanningMap = false;
@@ -2175,7 +2181,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       if (mounted) setState(() => _isVoiceListening = false);
       return;
     }
-    _expandAddressSheet(userInitiated: true);
+    _expandAddressSheet();
     setState(() {
       _isVoiceListening = true;
     });
@@ -2213,7 +2219,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         text: text,
         selection: TextSelection.collapsed(offset: text.length),
       );
-      _expandAddressSheet(userInitiated: true);
+      _expandAddressSheet();
       setState(() {
         _showPickupSuggestions = true;
         _showDestinationSuggestions = false;
@@ -2252,7 +2258,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    _expandAddressSheet(userInitiated: true);
+    _expandAddressSheet();
     setState(() {
       _showDestinationSuggestions = true;
       _showPickupSuggestions = false;
@@ -2468,6 +2474,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _hasUserManuallyMovedMap = false;
         _invalidatePriceQuote();
       });
+      _holdSheetOpen();
       _moveMapTo(latLng, programmatic: true, zoom: _pickupMapZoom);
       _scheduleRoutePolyline();
       _startPickupRefinement(pos.accuracy);
@@ -3398,14 +3405,23 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 14),
-              decoration: BoxDecoration(
-                color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
-                borderRadius: BorderRadius.circular(4),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedbackHelper.light();
+              _expandAddressSheet();
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(28, 8, 28, 14),
+              child: Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
               ),
             ),
           ),
@@ -3415,7 +3431,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             child: InkWell(
               onTap: () {
                 HapticFeedbackHelper.light();
-                _expandAddressSheet(userInitiated: true);
+                _expandAddressSheet();
               },
               borderRadius: BorderRadius.circular(16),
               child: Padding(

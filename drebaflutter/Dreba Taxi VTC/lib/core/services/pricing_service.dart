@@ -5,13 +5,13 @@ import '../models/pricing_config_model.dart';
 import '../utils/price_rounding_helper.dart';
 
 /// Service de tarification DREBA.
-/// Barème (mode seul uniquement):
-/// - Simple: 900 + 300/km
-/// - Standard: 1500 + 600/km
-/// - VIP: 3000 + 1500/km
+/// Barème Niamey (mode seul, sans multiplicateur) :
+/// - Simple: 400 + 150/km
+/// - Standard: 700 + 250/km
+/// - VIP: 1500 + 600/km
 /// Distance facturée: palier 0.5 km, minimum 1 km (ex: 1.2 => 1.5, 1.51 => 2.0)
 /// Majorations:
-/// - Nuit (00h-05h): +30%
+/// - Nuit (00h-05h): +25%
 /// - Aéroport: +1000 FCFA
 /// Commission:
 /// - Taxi Simple / Standard: 15%
@@ -21,8 +21,7 @@ class PricingService {
   static const String _pricingDocPath = 'appSettings/pricing';
   static const double _minimumBillableKm = 1.0;
   static const double _billableKmStep = 0.5;
-  static const double _nightSurchargeSoloPercent = 30.0;
-  static const double _soloMultiplier = 2.0;
+  static const double _nightSurchargeSoloPercent = 25.0;
   static const double _airportSurcharge = 1000.0;
   static const double defaultCommissionPercentSimple = 15.0;
   static const double defaultCommissionPercentStandard = 15.0;
@@ -85,16 +84,16 @@ class PricingService {
 
   static double _baseFareForCategory(String category) {
     final c = category.trim().toLowerCase();
-    if (c == 'vip') return 1000.0;
-    if (c == 'standard') return 500.0;
-    return 300.0; // simple
+    if (c == 'vip') return 1500.0;
+    if (c == 'standard') return 700.0;
+    return 400.0; // simple
   }
 
   static double _pricePerKmForCategory(String category) {
     final c = category.trim().toLowerCase();
-    if (c == 'vip') return 500.0;
-    if (c == 'standard') return 200.0;
-    return 100.0; // simple
+    if (c == 'vip') return 600.0;
+    if (c == 'standard') return 250.0;
+    return 150.0; // simple
   }
 
   /// Normalise une catégorie taxi (simple / standard / vip).
@@ -140,9 +139,8 @@ class PricingService {
     final _ = rideMode;
     final config = await getPricingConfig();
     final category = normalizeServiceCategory(serviceCategory);
-    final modeMultiplier = _soloMultiplier;
-    final baseFare = _baseFareForCategory(category) * modeMultiplier;
-    final pricePerKm = _pricePerKmForCategory(category) * modeMultiplier;
+    final baseFare = _baseFareForCategory(category);
+    final pricePerKm = _pricePerKmForCategory(category);
     final billableDistanceKm = _billableDistanceKm(distanceKm);
     final distanceAmount = billableDistanceKm * pricePerKm;
 

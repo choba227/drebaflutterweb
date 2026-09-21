@@ -5,19 +5,19 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// Legacy uniquement pour compatibilité Firestore.
 /// Le barème final est désormais défini dans PricingService.
 class PricingConfig {
-  /// Prise en charge legacy (FCFA)
+  /// Prise en charge legacy (FCFA) — défaut Simple
   final double baseFare;
 
-  /// Prix au km (FCFA/km) — défaut / legacy
+  /// Prix au km (FCFA/km) — défaut / legacy Simple
   final double pricePerKm;
 
-  /// Prix au km Simple (FCFA/km) — 100 F
+  /// Prix au km Simple (FCFA/km) — 150 F
   final double pricePerKmSimple;
 
-  /// Prix au km Standard (FCFA/km) — 200 F
+  /// Prix au km Standard (FCFA/km) — 250 F
   final double pricePerKmStandard;
 
-  /// Prix au km VIP (FCFA/km) — 500 F
+  /// Prix au km VIP (FCFA/km) — 600 F
   final double pricePerKmVip;
 
   /// Prix à la minute - desactive (0 FCFA/min)
@@ -48,11 +48,11 @@ class PricingConfig {
   final double promoDiscountPercent;
 
   const PricingConfig({
-    this.baseFare = 200.0,
-    this.pricePerKm = 100.0,
-    this.pricePerKmSimple = 100.0,
-    this.pricePerKmStandard = 200.0,
-    this.pricePerKmVip = 500.0,
+    this.baseFare = 400.0,
+    this.pricePerKm = 150.0,
+    this.pricePerKmSimple = 150.0,
+    this.pricePerKmStandard = 250.0,
+    this.pricePerKmVip = 600.0,
     this.pricePerMinute = 0.0,
     this.commissionPercent = 20.0,
     this.commissionPercentSimple = 15.0,
@@ -64,7 +64,7 @@ class PricingConfig {
     this.promoDiscountPercent = 0.0,
   });
 
-  /// Prix au km selon la catégorie (simple 100 F, standard 200 F, vip 500 F)
+  /// Prix au km selon la catégorie (simple 150 F, standard 250 F, vip 600 F)
   double pricePerKmForCategory(String category) {
     final c = (category).trim().toLowerCase();
     if (c == 'vip') return pricePerKmVip;
@@ -85,17 +85,17 @@ class PricingConfig {
 
   factory PricingConfig.fromFirestore(Map<String, dynamic>? data) {
     if (data == null) return const PricingConfig();
-    final defaultPerKm = (data['pricePerKm'] as num?)?.toDouble() ?? 100.0;
+    final defaultPerKm = (data['pricePerKm'] as num?)?.toDouble() ?? 150.0;
     final legacyCommission =
         (data['commissionPercent'] as num?)?.toDouble() ?? 20.0;
     return PricingConfig(
-      baseFare: (data['baseFare'] as num?)?.toDouble() ?? 200.0,
+      baseFare: (data['baseFare'] as num?)?.toDouble() ?? 400.0,
       pricePerKm: defaultPerKm,
       pricePerKmSimple:
-          (data['pricePerKmSimple'] as num?)?.toDouble() ?? 100.0,
+          (data['pricePerKmSimple'] as num?)?.toDouble() ?? 150.0,
       pricePerKmStandard:
-          (data['pricePerKmStandard'] as num?)?.toDouble() ?? 200.0,
-      pricePerKmVip: (data['pricePerKmVip'] as num?)?.toDouble() ?? 500.0,
+          (data['pricePerKmStandard'] as num?)?.toDouble() ?? 250.0,
+      pricePerKmVip: (data['pricePerKmVip'] as num?)?.toDouble() ?? 600.0,
       pricePerMinute: (data['pricePerMinute'] as num?)?.toDouble() ?? 0.0,
       commissionPercent: legacyCommission,
       commissionPercentSimple:

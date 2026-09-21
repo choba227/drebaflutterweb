@@ -376,6 +376,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _pickupController.text = address;
       _pickupCoordsLocked = true;
       _addressPhase = AddressCapturePhase.destination;
+      _formCollapsedNotifier.value = false;
       setState(() {});
     }
   }
@@ -416,6 +417,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _destinationCoordsLocked = true;
       _addressPhase = AddressCapturePhase.destination;
     }
+    _formCollapsedNotifier.value = false;
     setState(() {});
     _scheduleRoutePolyline();
   }
@@ -1502,7 +1504,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   void _onCameraMoveStarted() {
     // Uniquement l'animation GPS/programmatique en cours — pas une fenêtre
     // de 1,2 s qui avale le drag utilisateur et empêche le repli.
-    if (_isAnimatingCamera) return;
+    if (_isAnimatingCamera || _addressPhaseTransitioning) return;
     _userIsPanningMap = true;
     _hasUserManuallyMovedMap = true;
     _collapseAddressSheetFromMap();
@@ -1510,7 +1512,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _onCameraMove(CameraPosition position) {
     _lastCameraTarget = position.target;
-    if (_isAnimatingCamera || _suppressCameraIdle) {
+    if (_isAnimatingCamera ||
+        _suppressCameraIdle ||
+        _addressPhaseTransitioning) {
       return;
     }
     if (_userIsPanningMap) {
@@ -2105,7 +2109,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         );
       }
     });
-    _setFormCollapsed(true);
+    _setFormCollapsed(false);
     final target = _destinationLocation ?? _pickupLocation;
     if (target != null) {
       _moveMapTo(target, programmatic: true);
@@ -2989,6 +2993,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       _step--;
                       if (_step == 1) {
                         _addressPhase = AddressCapturePhase.destination;
+                        _setFormCollapsed(false);
                       }
                     });
                   } else if (_isDestinationPhase) {

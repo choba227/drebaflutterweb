@@ -127,7 +127,7 @@ void main() {
       );
       expect(
         AddressCaptureCopy.continueLabel(AddressCapturePhase.pickup),
-        'Choisir ma destination',
+        'Confirmer',
       );
       expect(
         AddressCaptureCopy.continueLabel(AddressCapturePhase.destination),

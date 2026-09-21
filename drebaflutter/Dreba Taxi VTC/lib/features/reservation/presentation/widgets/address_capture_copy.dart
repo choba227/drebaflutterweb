@@ -20,7 +20,7 @@ abstract final class AddressCaptureCopy {
 
   static String continueLabel(AddressCapturePhase phase) {
     return phase == AddressCapturePhase.pickup
-        ? 'Choisir ma destination'
+        ? 'Confirmer'
         : "Voir l'estimation";
   }
 

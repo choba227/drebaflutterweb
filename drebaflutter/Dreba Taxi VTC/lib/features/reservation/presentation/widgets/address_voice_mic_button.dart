@@ -4,6 +4,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 
 /// Bouton micro or — dictée d'adresse (état idle / écoute / chargement).
+/// Conservé pour une réinstallation future de la saisie vocale (non affiché).
 class AddressVoiceMicButton extends StatefulWidget {
   const AddressVoiceMicButton({
     super.key,

@@ -44,7 +44,8 @@ import '../../../client/presentation/widgets/frequent_place_suggestion_banner.da
 import '../../../client/presentation/widgets/home_work_shortcut_chips.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../widgets/address_capture_copy.dart';
-import '../widgets/address_voice_mic_button.dart';
+// Speech-to-text UI (AddressVoiceMicButton) is unused for now but kept
+// in widgets/address_voice_mic_button.dart for a future reinstall.
 
 const String _kAddressPickupRoute = 'pickup';
 const String _kAddressDestinationRoute = 'destination';
@@ -181,7 +182,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   String _pickupAddress = '';
   List<AddressSuggestion> _pickupSuggestions = [];
   bool _showPickupSuggestions = false;
-  bool _isMyPositionLoading = false;
+  final ValueNotifier<bool> _myPositionLoading = ValueNotifier(false);
+  bool get _isMyPositionLoading => _myPositionLoading.value;
+  set _isMyPositionLoading(bool value) => _myPositionLoading.value = value;
   Timer? _pickupSearchDebounce;
   Timer? _destinationSearchDebounce;
   bool _isSearchingPickup = false;
@@ -1300,6 +1303,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _passengerPhoneController.dispose();
     _pickupSheetCollapsed.dispose();
     _destSheetCollapsed.dispose();
+    _myPositionLoading.dispose();
     _addressSearchTick.dispose();
     _mapUnderlayTimer?.cancel();
     _mapController = null;
@@ -2407,6 +2411,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
+  /// Speech-to-text entry point. Kept for a future AddressVoiceMicButton reinstall.
+  // ignore: unused_element
   Future<void> _toggleVoiceInput() async {
     if (_isVoiceListening) {
       await _voiceInput.stop();
@@ -3789,127 +3795,62 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   : screenHeight * 0.62;
               return Padding(
                 padding: EdgeInsets.only(bottom: keyboardInset),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 14, bottom: 10),
-                        child: MapOverlayInterceptor(
-                          borderRadius: BorderRadius.circular(22),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: cardBg,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: isDark ? 0.35 : 0.14,
-                                  ),
-                                  blurRadius: 16,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: _isMyPositionLoading
-                                    ? null
-                                    : () {
-                                        HapticFeedbackHelper.light();
-                                        if (isPickup) {
-                                          _useMyLocationForPickup();
-                                        } else {
-                                          unawaited(
-                                            _useMyLocationForDestination(),
-                                          );
-                                        }
-                                      },
-                                child: SizedBox(
-                                  width: 44,
-                                  height: 44,
-                                  child: _isMyPositionLoading
-                                      ? const Padding(
-                                          padding: EdgeInsets.all(12),
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: AppTheme.primaryOrange,
-                                          ),
-                                        )
-                                      : Icon(
-                                          Icons.my_location_rounded,
-                                          color: AppTheme.primaryOrange,
-                                          size: 22,
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(28),
                     ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(28),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.40 : 0.12,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: isDark ? 0.40 : 0.12,
-                            ),
-                            blurRadius: 24,
-                            offset: const Offset(0, -6),
-                          ),
-                        ],
+                        blurRadius: 24,
+                        offset: const Offset(0, -6),
                       ),
-                      child: ClipRRect(
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(28),
-                        ),
-                        child: MapOverlayInterceptor(
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(28),
-                          ),
-                          child: ColoredBox(
-                            color: sheetBg,
-                            child: AnimatedSize(
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(28),
+                    ),
+                    child: MapOverlayInterceptor(
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(28),
+                      ),
+                      child: ColoredBox(
+                        color: sheetBg,
+                        child: AnimatedSize(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.bottomCenter,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: collapsed
+                                  ? screenHeight * collapsedMax
+                                  : expandedMax,
+                            ),
+                            child: AnimatedSwitcher(
                               duration: const Duration(milliseconds: 220),
-                              curve: Curves.easeOutCubic,
-                              alignment: Alignment.bottomCenter,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxHeight: collapsed
-                                      ? screenHeight * collapsedMax
-                                      : expandedMax,
-                                ),
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 220),
-                                  switchInCurve: Curves.easeOutCubic,
-                                  switchOutCurve: Curves.easeInCubic,
-                                  child: collapsed
-                                      ? KeyedSubtree(
-                                          key: ValueKey('collapsed_$phase'),
-                                          child: _buildCollapsedForm(phase),
-                                        )
-                                      : KeyedSubtree(
-                                          key: ValueKey('expanded_$phase'),
-                                          child: SingleChildScrollView(
-                                            child: _buildExpandedForm(phase),
-                                          ),
-                                        ),
-                                ),
-                              ),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              child: collapsed
+                                  ? KeyedSubtree(
+                                      key: ValueKey('collapsed_$phase'),
+                                      child: _buildCollapsedForm(phase),
+                                    )
+                                  : KeyedSubtree(
+                                      key: ValueKey('expanded_$phase'),
+                                      child: SingleChildScrollView(
+                                        child: _buildExpandedForm(phase),
+                                      ),
+                                    ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
               );
                 },
@@ -4131,6 +4072,74 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
+  Widget _buildMyLocationRefreshButton({
+    required bool isPickup,
+    required Color cardBg,
+    required bool isDark,
+  }) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: _myPositionLoading,
+      builder: (context, loading, _) {
+        return Tooltip(
+          message: 'Ma position',
+          child: Semantics(
+            button: true,
+            enabled: !loading,
+            label: 'Actualiser ma localisation',
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: loading
+                    ? null
+                    : () {
+                        HapticFeedbackHelper.light();
+                        if (isPickup) {
+                          _useMyLocationForPickup();
+                        } else {
+                          unawaited(_useMyLocationForDestination());
+                        }
+                      },
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.28 : 0.10,
+                        ),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: loading
+                        ? const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppTheme.primaryOrange,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.my_location_rounded,
+                            color: AppTheme.primaryOrange,
+                            size: 22,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildExpandedForm(AddressCapturePhase phase) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -4328,9 +4337,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     ),
                   ),
                 ),
-                AddressVoiceMicButton(
-                  listening: _isVoiceListening,
-                  onPressed: _toggleVoiceInput,
+                _buildMyLocationRefreshButton(
+                  isPickup: isPickup,
+                  cardBg: cardBg,
+                  isDark: isDark,
                 ),
               ],
             ),

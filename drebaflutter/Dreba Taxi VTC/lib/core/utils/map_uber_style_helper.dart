@@ -473,7 +473,7 @@ class MapUberStyleHelper {
       flat: true,
       anchor: const ui.Offset(0.5, 0.5),
       zIndexInt: zIndex,
-      infoWindow: const InfoWindow(title: 'Ma position'),
+      infoWindow: const InfoWindow(),
     );
   }
 

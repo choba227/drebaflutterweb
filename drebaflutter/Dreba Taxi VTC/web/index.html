@@ -81,7 +81,61 @@
     #recaptcha-container > div {
       pointer-events: auto !important;
     }
+    /* Pas de bulle Google Places au tap sur un POI (Samsung, resto…). */
+    .gm-style .gm-style-iw,
+    .gm-style .gm-style-iw-a,
+    .gm-style .gm-style-iw-c,
+    .gm-style .gm-style-iw-d,
+    .gm-style .gm-style-iw-t,
+    .gm-style .gm-style-iw-tc,
+    .gm-style .gm-style-iw-chr,
+    .gm-style .poi-info-window {
+      display: none !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
   </style>
+  <script>
+    /* clickableIcons=false + stop() sur placeId : la bulle n'est pas créée. */
+    (function () {
+      function patchMaps() {
+        var g = window.google && window.google.maps;
+        if (!g || !g.Map || g.Map.__drebaNoPoi) return !!g && !!g.Map;
+        var Orig = g.Map;
+        function Map(el, opts) {
+          opts = opts || {};
+          opts.clickableIcons = false;
+          var map = new Orig(el, opts);
+          try { map.setClickableIcons(false); } catch (e) {}
+          if (g.event && g.event.addListener) {
+            g.event.addListener(map, 'click', function (e) {
+              if (e && e.placeId && typeof e.stop === 'function') e.stop();
+            });
+          }
+          return map;
+        }
+        Map.prototype = Orig.prototype;
+        Object.keys(Orig).forEach(function (k) { Map[k] = Orig[k]; });
+        Map.__drebaNoPoi = true;
+        g.Map = Map;
+        if (Orig.prototype.setOptions && !Orig.prototype.__drebaSetOptions) {
+          var origSet = Orig.prototype.setOptions;
+          Orig.prototype.setOptions = function (opts) {
+            if (opts) opts.clickableIcons = false;
+            return origSet.call(this, opts);
+          };
+          Orig.prototype.__drebaSetOptions = true;
+        }
+        return true;
+      }
+      if (patchMaps()) return;
+      var n = 0;
+      var t = setInterval(function () {
+        n += 1;
+        if (patchMaps() || n > 80) clearInterval(t);
+      }, 200);
+    })();
+  </script>
 </head>
 <body>
   <div id="recaptcha-container" aria-label="Vérification reCAPTCHA"></div>

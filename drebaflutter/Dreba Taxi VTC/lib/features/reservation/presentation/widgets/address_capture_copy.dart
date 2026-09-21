@@ -5,15 +5,11 @@ enum AddressCapturePhase { pickup, destination }
 /// Textes de l'étape adresse scindée (prise en charge puis destination).
 abstract final class AddressCaptureCopy {
   static String title(AddressCapturePhase phase) {
-    return phase == AddressCapturePhase.pickup
-        ? 'Où vous prendre ?'
-        : 'Où allez-vous ?';
+    return phase == AddressCapturePhase.pickup ? '' : 'Où allez-vous ?';
   }
 
   static String subtitle(AddressCapturePhase phase) {
-    return phase == AddressCapturePhase.pickup
-        ? 'Confirmez votre point de prise en charge, ou dites-le simplement.'
-        : '';
+    return '';
   }
 
   static String fieldHint(AddressCapturePhase phase) {
@@ -29,7 +25,9 @@ abstract final class AddressCaptureCopy {
   }
 
   static String collapsedPlaceholder(AddressCapturePhase phase) {
-    return title(phase);
+    return phase == AddressCapturePhase.pickup
+        ? fieldHint(phase)
+        : title(phase);
   }
 
   static String suggestionsTitle() => 'Suggestions rapides';

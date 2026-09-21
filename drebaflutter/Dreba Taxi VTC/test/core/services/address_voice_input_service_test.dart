@@ -49,7 +49,8 @@ class _FakeVoicePlatform implements AddressVoicePlatform {
     listening = false;
   }
 
-  void emit(String text, {bool isFinal = false}) => onResult?.call(text, isFinal);
+  void emit(String text, {bool isFinal = false}) =>
+      onResult?.call(text, isFinal);
 }
 
 void main() {
@@ -57,7 +58,10 @@ void main() {
     test('nettoie ponctuation et espaces', () {
       expect(normalizeVoiceQuery('  Grand marché !!  '), 'Grand marché');
       expect(normalizeVoiceQuery('Katako…'), 'Katako');
-      expect(normalizeVoiceQuery('Place du\u00A0petit\u00A0marché.'), 'Place du petit marché');
+      expect(
+        normalizeVoiceQuery('Place du\u00A0petit\u00A0marché.'),
+        'Place du petit marché',
+      );
     });
   });
 
@@ -115,10 +119,8 @@ void main() {
 
   group('AddressCaptureCopy', () {
     test('textes pickup vs destination', () {
-      expect(
-        AddressCaptureCopy.title(AddressCapturePhase.pickup),
-        'Où vous prendre ?',
-      );
+      expect(AddressCaptureCopy.title(AddressCapturePhase.pickup), isEmpty);
+      expect(AddressCaptureCopy.subtitle(AddressCapturePhase.pickup), isEmpty);
       expect(
         AddressCaptureCopy.title(AddressCapturePhase.destination),
         'Où allez-vous ?',

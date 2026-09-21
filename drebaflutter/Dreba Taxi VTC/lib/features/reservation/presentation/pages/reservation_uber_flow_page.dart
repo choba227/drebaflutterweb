@@ -3703,6 +3703,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ? _showPickupSuggestions
         : _showDestinationSuggestions;
     final suggestions = isPickup ? _pickupSuggestions : _destinationSuggestions;
+    final sheetTitle = AddressCaptureCopy.title(_addressPhase);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         hp,
@@ -3737,15 +3738,17 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           Row(
             children: [
               Expanded(
-                child: Text(
-                  AddressCaptureCopy.title(_addressPhase),
-                  style: GoogleFonts.poppins(
-                    fontSize: titleSize + 1,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
+                child: sheetTitle.isEmpty
+                    ? const SizedBox.shrink()
+                    : Text(
+                        sheetTitle,
+                        style: GoogleFonts.poppins(
+                          fontSize: titleSize + 1,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
               ),
               Material(
                 color: fieldBg,

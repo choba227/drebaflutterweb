@@ -61,32 +61,35 @@ class ProfilePhotoHolder extends StatelessWidget {
             height: radius * 2,
             child: Stack(
               clipBehavior: Clip.none,
+              alignment: Alignment.center,
               children: [
-                AnimatedContainer(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : AppAnimations.modalForward,
-                  curve: Curves.easeOutCubic,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: bg,
-                    border: Border.all(
-                      color: AppTheme.accentGold.withValues(alpha: 0.35),
-                      width: 2,
+                Positioned.fill(
+                  child: AnimatedContainer(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : AppAnimations.modalForward,
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: bg,
+                      border: Border.all(
+                        color: AppTheme.accentGold.withValues(alpha: 0.35),
+                        width: 2,
+                      ),
+                      image: image != null
+                          ? DecorationImage(image: image, fit: BoxFit.cover)
+                          : null,
                     ),
-                    image: image != null
-                        ? DecorationImage(image: image, fit: BoxFit.cover)
+                    child: image == null
+                        ? Icon(
+                            Icons.person,
+                            size: radius,
+                            color: isDark
+                                ? AppTheme.darkTextTertiary
+                                : AppTheme.grey500,
+                          )
                         : null,
                   ),
-                  child: image == null
-                      ? Icon(
-                          Icons.person,
-                          size: radius,
-                          color: isDark
-                              ? AppTheme.darkTextTertiary
-                              : AppTheme.grey500,
-                        )
-                      : null,
                 ),
                 Positioned(
                   bottom: 0,

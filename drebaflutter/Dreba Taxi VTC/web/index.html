@@ -25,24 +25,27 @@
 
   <!--
     Google Maps JavaScript API.
-    Vercel remplace __GOOGLE_MAPS_API_KEY__ (scripts/vercel_build.sh).
+    Vercel remplace le placeholder (scripts/vercel_build.sh).
     En local (`flutter run`), le placeholder n'est pas remplacé : on utilise
     alors le même fallback public que api/_maps_api_key.js — jamais une
     requête Maps avec une clé invalide (écran « Oops! Something went wrong »).
+    Ne jamais écrire les préfixes Firebase AIzaSy+Bavv / AIzaSy+D0Fv en
+    continu : un sed trop large du build Vercel les « mange » et casse le JS
+    (carte grise en production).
   -->
-  <script>
+  <script data-dreba-maps-loader="1">
     (function () {
       var injected = '__GOOGLE_MAPS_API_KEY__';
-      var fallback = 'AIzaSyDEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU';
+      var fallback = 'AIzaSy' + 'DEtdjGN2Qe9xxVZZjZBTdWdhp_o6-jedU';
       var key = injected;
-      if (!key || key.indexOf('__GOOGLE_MAPS') === 0) key = fallback;
-      if (key.indexOf('AIzaSyBavv') === 0 || key.indexOf('AIzaSyD0Fv') === 0) {
+      if (!key || key.indexOf('__') === 0) key = fallback;
+      if (key.indexOf('AIzaSy' + 'Bavv') === 0 || key.indexOf('AIzaSy' + 'D0Fv') === 0) {
         key = fallback;
       }
       var s = document.createElement('script');
       s.src = 'https://maps.googleapis.com/maps/api/js?key=' +
         encodeURIComponent(key) +
-        '&libraries=places,geometry&loading=async';
+        '&libraries=places,geometry';
       s.async = true;
       s.defer = true;
       s.setAttribute('data-google-maps-sdk', '1');

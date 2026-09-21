@@ -80,6 +80,9 @@ _add_define GOOGLE_MAPS_API_KEY
 if [ -f web/index.html ]; then
   echo ">> Injection clé Google Maps dans web/index.html (${GOOGLE_MAPS_API_KEY:0:12}...)"
   sed -i "s|__GOOGLE_MAPS_API_KEY__|${GOOGLE_MAPS_API_KEY}|g" web/index.html || true
+  if [ -f scripts/check_maps_loader.js ]; then
+    node scripts/check_maps_loader.js web/index.html
+  fi
 fi
 
 echo ">> flutter build web --release --base-href /"
@@ -91,10 +94,12 @@ if [ -f build/web/index.html ]; then
     echo ">> ERREUR: placeholder Maps non remplacé dans build/web/index.html"
     sed -i "s|__GOOGLE_MAPS_API_KEY__|${GOOGLE_MAPS_API_KEY}|g" build/web/index.html || true
   fi
-  if grep -q 'AIzaSyBavv' build/web/index.html || grep -q 'AIzaSyD0Fv' build/web/index.html; then
-    echo ">> ERREUR: clé Firebase détectée dans Maps — correction build/web/index.html"
-    sed -i "s|AIzaSyBavv[^\"&]*|${GOOGLE_MAPS_API_KEY}|g" build/web/index.html || true
-    sed -i "s|AIzaSyD0Fv[^\"&]*|${GOOGLE_MAPS_API_KEY}|g" build/web/index.html || true
+  # Uniquement les VRAIES clés Firebase (~39 chars). Ne jamais utiliser
+  # `AIzaSyBavv[^"&]*` : ça avale le JS du loader jusqu'au prochain " ou &
+  # et produit une carte grise (syntax error, Maps JS jamais chargé).
+  sed -i -E "s/AIzaSy(Bavv|D0Fv)[A-Za-z0-9_-]{20,}/${GOOGLE_MAPS_API_KEY}/g" build/web/index.html || true
+  if [ -f scripts/check_maps_loader.js ]; then
+    node scripts/check_maps_loader.js build/web/index.html
   fi
   if grep -q 'drebaOnGoogleMapsReady' build/web/index.html; then
     echo ">> Nettoyage callback Maps obsolète dans build/web/index.html"

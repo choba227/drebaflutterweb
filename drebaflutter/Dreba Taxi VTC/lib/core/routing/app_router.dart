@@ -5,6 +5,7 @@ import '../constants/app_animations.dart';
 import '../providers/session_provider.dart';
 import 'route_observer.dart';
 import '../services/session_service.dart';
+import '../services/client_register_pending_service.dart';
 import '../services/referral_pending_service.dart';
 import '../services/account_identity_service.dart';
 import '../../features/welcome/presentation/pages/welcome_page.dart';
@@ -14,6 +15,7 @@ import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/welcome_choice_page.dart';
 import '../../features/auth/presentation/pages/client_login_page.dart';
 import '../../features/auth/presentation/pages/client_register_page.dart';
+import '../../features/auth/presentation/pages/client_register_finalize_page.dart';
 import '../../features/auth/presentation/pages/client_otp_verification_page.dart';
 import '../../features/auth/presentation/pages/driver_otp_verification_page.dart';
 import '../../features/auth/domain/client_register_draft.dart';
@@ -157,6 +159,12 @@ class AppRouter {
             return '/client-profile-edit?required=1';
           }
           return '/client-profile-edit?required=1&setupPassword=1';
+        }
+        if (await ClientRegisterPendingService.isPendingFor(
+          sessionPhoneE164: clientPhone,
+          clientId: client.clientId,
+        )) {
+          return '/client-register-finalize';
         }
         return '/client-dashboard';
       }
@@ -306,6 +314,13 @@ class AppRouter {
               return '/client-profile-edit?required=1&setupPassword=1';
             }
           } catch (_) {}
+
+          if (await ClientRegisterPendingService.isPendingFor(
+            sessionPhoneE164: clientPhone,
+            clientId: clientId,
+          )) {
+            return '/client-register-finalize';
+          }
         }
       }
       if (state.matchedLocation == '/driver-dashboard') {
@@ -400,6 +415,28 @@ class AppRouter {
             ClientOtpVerificationPage(args: extra),
           );
         },
+      ),
+      GoRoute(
+        path: '/client-register-finalize',
+        name: 'client-register-finalize',
+        redirect: (context, state) async {
+          if (!await SessionService.hasClientSession()) {
+            return '/client-login';
+          }
+          final phone = await SessionService.getClientPhoneE164();
+          final id = await SessionService.getClientId();
+          if (!await ClientRegisterPendingService.isPendingFor(
+            sessionPhoneE164: phone,
+            clientId: id,
+          )) {
+            return '/client-dashboard';
+          }
+          return null;
+        },
+        pageBuilder: (context, state) => AppRouter._pageWithTransition(
+          state,
+          const ClientRegisterFinalizePage(),
+        ),
       ),
       GoRoute(
         path: '/driver-login',

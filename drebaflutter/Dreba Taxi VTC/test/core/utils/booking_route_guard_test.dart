@@ -11,6 +11,8 @@ void main() {
         '/client-login',
         '/driver-login',
         '/client-register',
+        '/client-register-otp',
+        '/client-register-finalize',
         '/driver-register',
         '/login',
         '/reservation',

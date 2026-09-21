@@ -1,17 +1,23 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../core/config/otp_sms_config.dart';
+
+import '../../../../core/constants/app_animations.dart';
+import '../../../../core/services/client_register_pending_service.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/referral_pending_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
-import '../../../../core/utils/responsive_helper.dart';
+import '../../../../core/utils/app_navigation_helper.dart';
+import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
+import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/recaptcha_web_hint.dart';
 import '../../domain/client_register_draft.dart';
+import '../widgets/auth_step_indicator.dart';
+import '../widgets/niger_phone_field.dart';
 
+/// Étape 1 — infos client. L'OTP (étape 2) reste [ClientOtpVerificationPage].
 class ClientRegisterPage extends StatefulWidget {
   const ClientRegisterPage({super.key, this.initialPhone});
 
@@ -23,6 +29,8 @@ class ClientRegisterPage extends StatefulWidget {
 }
 
 class _ClientRegisterPageState extends State<ClientRegisterPage> {
+  static const Color _ctaColor = Color(0xFFEDAE10);
+
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _pinController = TextEditingController();
@@ -30,28 +38,35 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
-  final _referralCodeController = TextEditingController();
   final _authService = FirebaseAuthService();
+
   bool _isLoading = false;
   bool _obscurePin = true;
   bool _obscureConfirmPin = true;
   bool _showEmailField = false;
-  bool _acceptTerms = false;
+  String? _referralCode;
 
   @override
   void initState() {
     super.initState();
-    final phone = widget.initialPhone?.replaceAll(RegExp(r'\D'), '');
-    if (phone != null && phone.length == 8) {
-      _phoneController.text = phone;
-    }
+    _prefillPhone(widget.initialPhone);
     _loadPendingReferralCode();
+  }
+
+  void _prefillPhone(String? raw) {
+    final digits = (raw ?? '').replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 8) return;
+    final phone8 = digits.substring(digits.length - 8);
+    _phoneController.value = NigerPhoneLocalFormatter().formatEditUpdate(
+      TextEditingValue.empty,
+      TextEditingValue(text: phone8),
+    );
   }
 
   Future<void> _loadPendingReferralCode() async {
     final pending = await ReferralPendingService.peekPendingCode();
     if (!mounted || pending == null) return;
-    setState(() => _referralCodeController.text = pending);
+    setState(() => _referralCode = pending);
   }
 
   @override
@@ -62,8 +77,19 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     _firstNameController.dispose();
     _lastNameController.dispose();
     _emailController.dispose();
-    _referralCodeController.dispose();
     super.dispose();
+  }
+
+  Duration _motion(Duration d) {
+    final reduce = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return reduce ? Duration.zero : d;
+  }
+
+  String? _validatePhoneDigits(String? value) {
+    final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return 'Entrez votre numéro';
+    if (digits.length < 8) return '8 chiffres requis';
+    return null;
   }
 
   ClientRegisterDraft _buildDraft() {
@@ -75,30 +101,24 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
       email: _showEmailField && _emailController.text.trim().isNotEmpty
           ? _emailController.text.trim().toLowerCase()
           : null,
-      referralCode: _referralCodeController.text.trim().isNotEmpty
-          ? _referralCodeController.text.trim().toUpperCase()
+      referralCode: (_referralCode ?? '').trim().isNotEmpty
+          ? _referralCode!.trim().toUpperCase()
           : null,
     );
   }
 
-  Future<void> _handleRegister() async {
-    if (!_acceptTerms) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Veuillez accepter les conditions d\'utilisation et la politique de confidentialité.',
-          ),
-        ),
-      );
-      return;
-    }
+  Future<void> _handleContinue() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
+    HapticFeedbackHelper.medium();
 
     try {
       final draft = _buildDraft();
       final result = await _authService.sendPhoneOtp(draft.phone);
+      if (!mounted) return;
+
+      await ClientRegisterPendingService.markPending(draft.phone);
       if (!mounted) return;
 
       if (result.autoCredential != null) {
@@ -116,6 +136,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
 
       final verificationId = result.verificationId;
       if (verificationId == null || verificationId.isEmpty) {
+        await ClientRegisterPendingService.clearPending();
         throw Exception(
           'Impossible d\'envoyer le SMS. Vérifiez votre numéro et réessayez.',
         );
@@ -130,6 +151,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
         ),
       );
     } catch (e) {
+      await ClientRegisterPendingService.clearPending();
       if (mounted) {
         AppErrorHelper.showError(
           context,
@@ -137,7 +159,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
             e,
             'Erreur lors de l\'envoi du code SMS',
           ),
-          onRetry: () => _handleRegister(),
+          onRetry: () => _handleContinue(),
           showContactSupport: true,
         );
       }
@@ -148,430 +170,432 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     }
   }
 
+  InputDecoration _fieldDecoration({
+    required String label,
+    required Color borderColor,
+    Color? fillColor,
+    Widget? prefixIcon,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      fillColor: fillColor,
+      filled: fillColor != null,
+      prefixIcon: prefixIcon,
+      suffixIcon: suffixIcon,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: borderColor),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: borderColor),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: _ctaColor, width: 2),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final onSurface = theme.colorScheme.onSurface;
-    final secondaryColor = isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.grey300;
+    final secondaryColor =
+        isDark ? AppTheme.darkTextSecondary : AppTheme.grey600;
     final fillColor = isDark ? AppTheme.darkCard : null;
+    final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
+    final fieldStyle = GoogleFonts.poppins(
+      fontSize: 16,
+      color: theme.colorScheme.onSurface,
+    );
 
     return Scaffold(
+      key: const ValueKey('client_register_page'),
       resizeToAvoidBottomInset: true,
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor:
+          isDark ? theme.scaffoldBackgroundColor : AppTheme.grey50,
       body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(context),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(ResponsiveHelper.horizontalPadding(context)),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context) * 2),
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryOrange.withValues(
-                              alpha: isDark ? 0.18 : 0.12,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+            return Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    ResponsiveHelper.verticalPadding(context),
+                    horizontalPadding,
+                    horizontalPadding + bottomInset + 24,
+                  ),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: IconButton(
+                            icon: Icon(
+                              Icons.arrow_back_rounded,
+                              color: theme.colorScheme.onSurface,
                             ),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: AppTheme.primaryOrange.withValues(alpha: 0.35),
-                            ),
-                          ),
-                          child: Text(
-                            'Étape 1 sur 2 — Vos informations',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.primaryOrange,
-                            ),
+                            onPressed: _isLoading
+                                ? null
+                                : () => AppNavigationHelper.backFromAuthScreen(
+                                      context,
+                                    ),
+                            tooltip: 'Retour',
                           ),
                         ),
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
-                      Text(
-                        'Créer un compte',
-                        style: GoogleFonts.poppins(
-                          fontSize: ResponsiveHelper.titleFontSize(context),
-                          fontWeight: FontWeight.w700,
-                          color: onSurface,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context) * 0.5),
-                      Text(
-                        'Inscrivez-vous pour réserver vos courses',
-                        style: GoogleFonts.poppins(
-                          fontSize: ResponsiveHelper.bodyFontSize(context),
-                          fontWeight: FontWeight.w400,
-                          color: secondaryColor,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context) * 2),
-                      TextFormField(
-                        controller: _firstNameController,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: InputDecoration(
-                          labelText: 'Prénom',
-                          hintText: 'Jean',
-                          fillColor: fillColor,
-                          filled: fillColor != null,
-                          prefixIcon: Icon(Icons.person_outline, color: secondaryColor),
-                          border: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                          enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                        ),
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return 'Prénom requis';
-                          return null;
-                        },
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
-                      TextFormField(
-                        controller: _lastNameController,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: InputDecoration(
-                          labelText: 'Nom',
-                          hintText: 'Dupont',
-                          fillColor: fillColor,
-                          filled: fillColor != null,
-                          prefixIcon: Icon(Icons.person_outline, color: secondaryColor),
-                          border: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                          enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                        ),
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return 'Nom requis';
-                          return null;
-                        },
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
-                      TextFormField(
-                        controller: _phoneController,
-                        decoration: InputDecoration(
-                          labelText: 'Numéro de téléphone',
-                          hintText: '87776776',
-                          fillColor: fillColor,
-                          filled: fillColor != null,
-                          prefixIcon: Icon(Icons.phone_outlined, color: secondaryColor),
-                          border: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                          enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                        ),
-                        keyboardType: TextInputType.phone,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(11),
-                        ],
-                        validator: (v) {
-                          if (v == null || v.isEmpty) return 'Numéro requis';
-                          final d = v.replaceAll(RegExp(r'\D'), '');
-                          if (d.length < 8) return 'Numéro invalide (8 chiffres)';
-                          return null;
-                        },
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context) * 0.4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryOrange.withValues(
-                            alpha: isDark ? 0.12 : 0.08,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: AppTheme.primaryOrange.withValues(alpha: 0.25),
+                        const AuthStepIndicator(currentStep: 0),
+                        const SizedBox(height: 20),
+                        Text(
+                          'Vos infos',
+                          style: GoogleFonts.poppins(
+                            fontSize:
+                                ResponsiveHelper.titleFontSize(context) *
+                                    (ResponsiveHelper.isVerySmallScreen(context)
+                                        ? 1.15
+                                        : 1.35),
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurface,
+                            letterSpacing: -0.5,
+                            height: 1.15,
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.sms_outlined,
-                              size: 18,
-                              color: AppTheme.primaryOrange,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                OtpSmsConfig.smsPreviewHint,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  color: secondaryColor,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (_showEmailField) ...[
-                        SizedBox(height: ResponsiveHelper.verticalPadding(context)),
+                        SizedBox(height: horizontalPadding * 1.4),
                         TextFormField(
-                          controller: _emailController,
-                          decoration: InputDecoration(
-                            labelText: 'Adresse email (optionnel)',
-                            hintText: 'exemple@email.com',
+                          controller: _firstNameController,
+                          enabled: !_isLoading,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          style: fieldStyle,
+                          decoration: _fieldDecoration(
+                            label: 'Prénom',
+                            borderColor: borderColor,
                             fillColor: fillColor,
-                            filled: fillColor != null,
-                            prefixIcon: Icon(Icons.email_outlined, color: secondaryColor),
-                            border: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                            enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
                           ),
-                          keyboardType: TextInputType.emailAddress,
                           validator: (v) {
-                            final value = v?.trim() ?? '';
-                            if (value.isEmpty) return null;
-                            if (!value.contains('@') || !value.contains('.')) {
-                              return 'Email invalide';
+                            if (v == null || v.trim().isEmpty) {
+                              return 'Prénom requis';
                             }
                             return null;
                           },
                         ),
-                      ] else ...[
-                        SizedBox(height: ResponsiveHelper.verticalPadding(context) * 0.5),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => setState(() => _showEmailField = true),
-                            icon: Icon(Icons.add, size: 18, color: AppTheme.primaryOrange),
-                            label: Text(
-                              'Ajouter un email (optionnel)',
-                              style: GoogleFonts.poppins(
-                                fontSize: ResponsiveHelper.bodyFontSize(context),
-                                fontWeight: FontWeight.w500,
-                                color: AppTheme.primaryOrange,
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _lastNameController,
+                          enabled: !_isLoading,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          style: fieldStyle,
+                          decoration: _fieldDecoration(
+                            label: 'Nom',
+                            borderColor: borderColor,
+                            fillColor: fillColor,
+                          ),
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) {
+                              return 'Nom requis';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        NigerPhoneField(
+                          controller: _phoneController,
+                          enabled: !_isLoading,
+                          validator: _validatePhoneDigits,
+                        ),
+                        AnimatedSize(
+                          duration: _motion(AppAnimations.modalForward),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.topCenter,
+                          child: _showEmailField
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 14),
+                                  child: TextFormField(
+                                    controller: _emailController,
+                                    enabled: !_isLoading,
+                                    keyboardType: TextInputType.emailAddress,
+                                    textInputAction: TextInputAction.next,
+                                    style: fieldStyle,
+                                    decoration: _fieldDecoration(
+                                      label: 'Email',
+                                      borderColor: borderColor,
+                                      fillColor: fillColor,
+                                      prefixIcon: Icon(
+                                        Icons.email_outlined,
+                                        color: secondaryColor,
+                                        size: 22,
+                                      ),
+                                      suffixIcon: IconButton(
+                                        tooltip: 'Retirer',
+                                        onPressed: _isLoading
+                                            ? null
+                                            : () => setState(() {
+                                                  _showEmailField = false;
+                                                  _emailController.clear();
+                                                }),
+                                        icon: Icon(
+                                          Icons.close,
+                                          color: secondaryColor,
+                                          size: 20,
+                                        ),
+                                      ),
+                                    ),
+                                    validator: (v) {
+                                      final value = v?.trim() ?? '';
+                                      if (value.isEmpty) return null;
+                                      if (!value.contains('@') ||
+                                          !value.contains('.')) {
+                                        return 'Email invalide';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                )
+                              : Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton.icon(
+                                    onPressed: _isLoading
+                                        ? null
+                                        : () => setState(
+                                              () => _showEmailField = true,
+                                            ),
+                                    icon: const Icon(
+                                      Icons.add,
+                                      size: 18,
+                                      color: _ctaColor,
+                                    ),
+                                    label: Text(
+                                      'Ajouter un email',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: _ctaColor,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextFormField(
+                          controller: _pinController,
+                          enabled: !_isLoading,
+                          obscureText: _obscurePin,
+                          keyboardType: TextInputType.visiblePassword,
+                          textInputAction: TextInputAction.next,
+                          style: fieldStyle,
+                          inputFormatters: LocalPasswordHelper.inputFormatters(),
+                          decoration: _fieldDecoration(
+                            label: 'Mot de passe',
+                            borderColor: borderColor,
+                            fillColor: fillColor,
+                            prefixIcon: Icon(
+                              Icons.lock_outline,
+                              color: secondaryColor,
+                              size: 22,
+                            ),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscurePin
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                color: secondaryColor,
+                                size: 22,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _obscurePin = !_obscurePin),
+                            ),
+                          ),
+                          validator: (v) => LocalPasswordHelper.validate(v),
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _confirmPinController,
+                          enabled: !_isLoading,
+                          obscureText: _obscureConfirmPin,
+                          keyboardType: TextInputType.visiblePassword,
+                          textInputAction: TextInputAction.done,
+                          style: fieldStyle,
+                          onFieldSubmitted: (_) {
+                            if (!_isLoading) _handleContinue();
+                          },
+                          inputFormatters: LocalPasswordHelper.inputFormatters(),
+                          decoration: _fieldDecoration(
+                            label: 'Confirmer',
+                            borderColor: borderColor,
+                            fillColor: fillColor,
+                            prefixIcon: Icon(
+                              Icons.lock_outline,
+                              color: secondaryColor,
+                              size: 22,
+                            ),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscureConfirmPin
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                color: secondaryColor,
+                                size: 22,
+                              ),
+                              onPressed: () => setState(
+                                () =>
+                                    _obscureConfirmPin = !_obscureConfirmPin,
+                              ),
+                            ),
+                          ),
+                          validator: (v) =>
+                              LocalPasswordHelper.validateConfirmation(
+                            v,
+                            _pinController.text,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const RecaptchaWebHint(),
+                        SizedBox(
+                          height: ResponsiveHelper.isVerySmallScreen(context)
+                              ? 48
+                              : 52,
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: _isLoading ? null : _handleContinue,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _ctaColor,
+                              foregroundColor: AppTheme.primaryBlack,
+                              disabledBackgroundColor:
+                                  _ctaColor.withValues(alpha: 0.55),
+                              disabledForegroundColor: AppTheme.primaryBlack
+                                  .withValues(alpha: 0.5),
+                              elevation: 0,
+                              shadowColor: Colors.transparent,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: _isLoading
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppTheme.primaryBlack,
+                                    ),
+                                  )
+                                : Text(
+                                    'Continuer',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        SizedBox(height: horizontalPadding * 1.4),
+                        Center(
+                          child: GestureDetector(
+                            onTap: _isLoading
+                                ? null
+                                : () => AppNavigationHelper.backFromAuthScreen(
+                                      context,
+                                    ),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 8),
+                              child: RichText(
+                                textAlign: TextAlign.center,
+                                text: TextSpan(
+                                  style: GoogleFonts.poppins(
+                                    fontSize: ResponsiveHelper
+                                            .isVerySmallScreen(context)
+                                        ? 14
+                                        : 15,
+                                    fontWeight: FontWeight.w500,
+                                    color: secondaryColor,
+                                  ),
+                                  children: [
+                                    const TextSpan(text: 'Déjà un compte ? '),
+                                    TextSpan(
+                                      text: 'Se connecter',
+                                      style: GoogleFonts.poppins(
+                                        fontWeight: FontWeight.w700,
+                                        color: _ctaColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ],
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
-                      TextFormField(
-                        controller: _pinController,
-                        decoration: InputDecoration(
-                          labelText: 'Créer un mot de passe',
-                          hintText: LocalPasswordHelper.hintText(),
-                          fillColor: fillColor,
-                          filled: fillColor != null,
-                          prefixIcon: Icon(Icons.lock_outline, color: secondaryColor),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePin ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                              color: secondaryColor,
-                            ),
-                            onPressed: () => setState(() => _obscurePin = !_obscurePin),
-                          ),
-                          border: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                          enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                        ),
-                        obscureText: _obscurePin,
-                        keyboardType: TextInputType.visiblePassword,
-                        inputFormatters: LocalPasswordHelper.inputFormatters(),
-                        validator: (v) => LocalPasswordHelper.validate(v),
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
-                      TextFormField(
-                        controller: _confirmPinController,
-                        decoration: InputDecoration(
-                          labelText: 'Confirmer votre mot de passe',
-                          fillColor: fillColor,
-                          filled: fillColor != null,
-                          prefixIcon: Icon(Icons.lock_outline, color: secondaryColor),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscureConfirmPin ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                              color: secondaryColor,
-                            ),
-                            onPressed: () => setState(() => _obscureConfirmPin = !_obscureConfirmPin),
-                          ),
-                          border: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                          enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: borderColor)),
-                        ),
-                        obscureText: _obscureConfirmPin,
-                        keyboardType: TextInputType.visiblePassword,
-                        inputFormatters: LocalPasswordHelper.inputFormatters(),
-                        validator: (v) => LocalPasswordHelper.validateConfirmation(
-                          v,
-                          _pinController.text,
-                        ),
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
-                      TextFormField(
-                        controller: _referralCodeController,
-                        decoration: InputDecoration(
-                          labelText: 'Code parrain (optionnel)',
-                          hintText: 'Ex: DRE123456',
-                          border: OutlineInputBorder(
-                            borderSide: BorderSide(color: borderColor),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderSide: BorderSide(color: borderColor),
-                          ),
-                        ),
-                        textCapitalization: TextCapitalization.characters,
-                        maxLength: 20,
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
-                      CheckboxListTile(
-                        value: _acceptTerms,
-                        onChanged: (v) => setState(() => _acceptTerms = v ?? false),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        contentPadding: EdgeInsets.zero,
-                        title: Wrap(
+                        const SizedBox(height: 8),
+                        Wrap(
+                          alignment: WrapAlignment.center,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              'J\'accepte les ',
-                              style: GoogleFonts.poppins(fontSize: 13),
+                              'En continuant, vous acceptez nos ',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: secondaryColor,
+                              ),
                             ),
                             GestureDetector(
                               onTap: () => context.push('/terms'),
                               child: Text(
                                 'CGU',
                                 style: GoogleFonts.poppins(
-                                  fontSize: 13,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: AppTheme.primaryOrange,
+                                  color: _ctaColor,
                                   decoration: TextDecoration.underline,
                                 ),
                               ),
                             ),
                             Text(
-                              ' et la ',
-                              style: GoogleFonts.poppins(fontSize: 13),
+                              ' et notre ',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: secondaryColor,
+                              ),
                             ),
                             GestureDetector(
                               onTap: () => context.push('/privacy-policy'),
                               child: Text(
                                 'politique de confidentialité',
                                 style: GoogleFonts.poppins(
-                                  fontSize: 13,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: AppTheme.primaryOrange,
+                                  color: _ctaColor,
                                   decoration: TextDecoration.underline,
                                 ),
                               ),
                             ),
                             Text(
                               '.',
-                              style: GoogleFonts.poppins(fontSize: 13),
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: secondaryColor,
+                              ),
                             ),
                           ],
                         ),
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context) * 2),
-                      const RecaptchaWebHint(),
-                      ElevatedButton(
-                        onPressed: _isLoading ? null : _handleRegister,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryOrange,
-                          foregroundColor: theme.colorScheme.onPrimary,
-                          padding: EdgeInsets.symmetric(
-                            vertical: ResponsiveHelper.verticalPadding(context),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              ResponsiveHelper.borderRadius(context) * 0.75,
-                            ),
-                          ),
-                        ),
-                        child: _isLoading
-                            ? SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.onPrimary),
-                                ),
-                              )
-                            : Text(
-                                'Continuer — vérifier mon numéro',
-                                style: GoogleFonts.poppins(
-                                  fontSize: ResponsiveHelper.bodyFontSize(context),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                      ),
-                      SizedBox(height: ResponsiveHelper.verticalPadding(context)),
-                      TextButton(
-                        onPressed: () => context.pop(),
-                        child: Text(
-                          'Déjà un compte ? Se connecter',
-                          style: GoogleFonts.poppins(
-                            fontSize: ResponsiveHelper.bodyFontSize(context),
-                            fontWeight: FontWeight.w500,
-                            color: onSurface,
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            );
+          },
         ),
       ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, _) {
-        final horizontalPadding = ResponsiveHelper.horizontalPadding(context);
-        final verticalPadding = ResponsiveHelper.verticalPadding(context);
-        final titleSize = ResponsiveHelper.titleFontSize(context);
-        final iconSize = ResponsiveHelper.iconSize(context);
-
-        return Container(
-          padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
-            verticalPadding * 1.2,
-            horizontalPadding,
-            verticalPadding * 0.8,
-          ),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            boxShadow: ResponsiveHelper.cardShadows(context),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                icon: Icon(Icons.arrow_back, color: Theme.of(context).colorScheme.onSurface, size: iconSize),
-                onPressed: () => context.pop(),
-                padding: EdgeInsets.all(horizontalPadding * 0.3),
-                constraints: BoxConstraints(
-                  minWidth: iconSize + horizontalPadding * 0.6,
-                  minHeight: iconSize + horizontalPadding * 0.6,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                'Inscription',
-                style: GoogleFonts.poppins(
-                  fontSize: titleSize * 1.1,
-                  fontWeight: FontWeight.w700,
-                  color: Theme.of(context).colorScheme.onSurface,
-                  letterSpacing: -0.5,
-                  height: 1.2,
-                ),
-              ),
-              const Spacer(),
-              SizedBox(width: iconSize + horizontalPadding * 0.6),
-            ],
-          ),
-        );
-      },
     );
   }
 }

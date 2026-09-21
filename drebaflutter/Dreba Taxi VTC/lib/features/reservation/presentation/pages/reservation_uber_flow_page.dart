@@ -152,6 +152,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// true = rétracté ; ne s'ouvre que si l'utilisateur tape le modal.
   final ValueNotifier<bool> _pickupSheetCollapsed = ValueNotifier<bool>(true);
   final ValueNotifier<bool> _destSheetCollapsed = ValueNotifier<bool>(false);
+
+  /// Tick lu par le Navigator imbriqué : setState parent ne rebuild pas l’overlay.
+  final ValueNotifier<int> _addressSearchTick = ValueNotifier<int>(0);
   Timer? _formReappearTimer;
 
   final GlobalKey<NavigatorState> _addressNavKey = GlobalKey<NavigatorState>();
@@ -170,6 +173,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   Timer? _geocodeDebounce;
   List<AddressSuggestion> _destinationSuggestions = [];
   bool _showDestinationSuggestions = false;
+  bool _isSearchingDestination = false;
 
   // Étape 2 : départ / arrivée
   LatLng? _pickupLocation;
@@ -1296,6 +1300,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _passengerPhoneController.dispose();
     _pickupSheetCollapsed.dispose();
     _destSheetCollapsed.dispose();
+    _addressSearchTick.dispose();
     _mapUnderlayTimer?.cancel();
     _mapController = null;
     super.dispose();
@@ -1709,15 +1714,23 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _triggerCenterPinDropFeedback();
   }
 
+  void _notifyAddressSearch() {
+    if (!mounted) return;
+    _addressSearchTick.value++;
+  }
+
   void _onDestinationFieldTap() {
     if (!_destinationFocusNode.hasFocus) {
       _destinationFocusNode.requestFocus();
     }
     _expandAddressSheet(AddressCapturePhase.destination);
-    setState(() {
-      _showDestinationSuggestions = true;
-      _showPickupSuggestions = false;
-    });
+    _showDestinationSuggestions = true;
+    _showPickupSuggestions = false;
+    _notifyAddressSearch();
+    final t = _destinationController.text.trim();
+    if (t.length >= 2) {
+      _searchDestination(t);
+    }
   }
 
   void _onPickupFieldTap() {
@@ -1725,10 +1738,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _pickupFocusNode.requestFocus();
     }
     _expandAddressSheet(AddressCapturePhase.pickup);
-    setState(() {
-      _showPickupSuggestions = true;
-      _showDestinationSuggestions = false;
-    });
+    _showPickupSuggestions = true;
+    _showDestinationSuggestions = false;
+    _notifyAddressSearch();
+    final t = _pickupController.text.trim();
+    if (t.length >= 2 && t.toLowerCase() != 'ma position') {
+      _searchPickup(t);
+    }
   }
 
   Future<void> _searchDestination(String query) async {
@@ -1736,11 +1752,16 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final trimmedQuery = query.trim();
     if (trimmedQuery.length < 2) {
       _destinationSearchToken++;
-      setState(() {
-        _destinationSuggestions = [];
-      });
+      _destinationSuggestions = [];
+      _isSearchingDestination = false;
+      _showDestinationSuggestions = false;
+      _notifyAddressSearch();
       return;
     }
+
+    _isSearchingDestination = true;
+    _showDestinationSuggestions = true;
+    _notifyAddressSearch();
 
     final token = ++_destinationSearchToken;
     _destinationSearchDebounce = Timer(
@@ -1749,15 +1770,16 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         try {
           final list = await AddressSearchService.searchAddresses(trimmedQuery);
           if (!mounted || token != _destinationSearchToken) return;
-          setState(() {
-            _destinationSuggestions = list;
-            _showDestinationSuggestions = true;
-          });
+          _destinationSuggestions = list;
+          _showDestinationSuggestions = true;
+          _isSearchingDestination = false;
+          _notifyAddressSearch();
         } catch (_) {
           if (!mounted || token != _destinationSearchToken) return;
-          setState(() {
-            _destinationSuggestions = [];
-          });
+          _destinationSuggestions = [];
+          _isSearchingDestination = false;
+          _showDestinationSuggestions = true;
+          _notifyAddressSearch();
         }
       },
     );
@@ -1773,13 +1795,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     // Si l'utilisateur écrit exactement "Ma position", déclencher la géolocalisation
     if (lowerQuery == 'ma position') {
       _pickupSearchToken++;
-      if (mounted) {
-        setState(() {
-          _pickupSuggestions = [];
-          _showPickupSuggestions = false;
-          _isSearchingPickup = false;
-        });
-      }
+      _pickupSuggestions = [];
+      _showPickupSuggestions = false;
+      _isSearchingPickup = false;
+      _notifyAddressSearch();
       // Déclencher automatiquement la géolocalisation
       _useMyLocationForPickup();
       return;
@@ -1788,23 +1807,16 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     // Ignorer les recherches pour les variantes partielles de "Ma position"
     if (lowerQuery.startsWith('ma positi') || trimmedQuery.length < 2) {
       _pickupSearchToken++;
-      if (mounted) {
-        setState(() {
-          _pickupSuggestions = [];
-          _showPickupSuggestions = false;
-          _isSearchingPickup = false;
-        });
-      }
+      _pickupSuggestions = [];
+      _showPickupSuggestions = false;
+      _isSearchingPickup = false;
+      _notifyAddressSearch();
       return;
     }
 
-    // Afficher l'état de recherche
-    if (mounted) {
-      setState(() {
-        _isSearchingPickup = true;
-        _showPickupSuggestions = true;
-      });
-    }
+    _isSearchingPickup = true;
+    _showPickupSuggestions = true;
+    _notifyAddressSearch();
 
     // Debounce : attendre 300ms avant de rechercher pour éviter les recherches multiples
     final token = ++_pickupSearchToken;
@@ -1814,18 +1826,18 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       try {
         final list = await AddressSearchService.searchAddresses(trimmedQuery);
         if (mounted && token == _pickupSearchToken) {
-          setState(() {
-            _pickupSuggestions = list;
-            _isSearchingPickup = false;
-          });
+          _pickupSuggestions = list;
+          _isSearchingPickup = false;
+          _showPickupSuggestions = true;
+          _notifyAddressSearch();
         }
       } catch (_) {
         // Ignorer silencieusement les erreurs de recherche
         if (mounted && token == _pickupSearchToken) {
-          setState(() {
-            _pickupSuggestions = [];
-            _isSearchingPickup = false;
-          });
+          _pickupSuggestions = [];
+          _isSearchingPickup = false;
+          _showPickupSuggestions = true;
+          _notifyAddressSearch();
         }
       }
     });
@@ -1846,6 +1858,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _showDestinationSuggestions = false;
       _invalidatePriceQuote();
     });
+    _notifyAddressSearch();
     _formReappearTimer?.cancel();
     FocusScope.of(context).unfocus();
     _triggerCenterPinDropFeedback();
@@ -1928,6 +1941,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _centerDestination = _sanitizeCenter(_pickupLocation!);
       _invalidatePriceQuote();
     });
+    _notifyAddressSearch();
     _formReappearTimer?.cancel();
     FocusScope.of(context).unfocus();
     _triggerCenterPinDropFeedback();
@@ -2439,6 +2453,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _showPickupSuggestions = true;
         _showDestinationSuggestions = false;
       });
+      _notifyAddressSearch();
       if (!isFinal) {
         await _searchPickup(text);
         return;
@@ -2460,6 +2475,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           _showPickupSuggestions = true;
           _isSearchingPickup = false;
         });
+        _notifyAddressSearch();
         if (list.isNotEmpty) {
           _selectPickupSuggestion(list.first);
           return;
@@ -2477,6 +2493,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _showDestinationSuggestions = true;
       _showPickupSuggestions = false;
     });
+    _notifyAddressSearch();
     if (!isFinal) {
       await _searchDestination(text);
       return;
@@ -2492,6 +2509,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationSuggestions = list;
         _showDestinationSuggestions = list.isNotEmpty;
       });
+      _notifyAddressSearch();
       if (list.isNotEmpty) {
         _selectDestinationSuggestion(list.first);
         return;
@@ -3752,6 +3770,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           child: ValueListenableBuilder<bool>(
             valueListenable: _sheetCollapsedFor(phase),
             builder: (context, collapsed, _) {
+              return ValueListenableBuilder<int>(
+                valueListenable: _addressSearchTick,
+                builder: (context, tick, child) {
               final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
               final screenHeight = MediaQuery.sizeOf(context).height;
               final collapsedMax =
@@ -3759,6 +3780,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       (!isPickup && _canProceedToStep2))
                   ? 0.38
                   : 0.28;
+              final usableHeight = (screenHeight - keyboardInset).clamp(
+                280.0,
+                screenHeight,
+              );
+              final expandedMax = keyboardInset > 0
+                  ? usableHeight * 0.90
+                  : screenHeight * 0.62;
               return Padding(
                 padding: EdgeInsets.only(bottom: keyboardInset),
                 child: Column(
@@ -3855,9 +3883,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                               alignment: Alignment.bottomCenter,
                               child: ConstrainedBox(
                                 constraints: BoxConstraints(
-                                  maxHeight:
-                                      screenHeight *
-                                      (collapsed ? collapsedMax : 0.52),
+                                  maxHeight: collapsed
+                                      ? screenHeight * collapsedMax
+                                      : expandedMax,
                                 ),
                                 child: AnimatedSwitcher(
                                   duration: const Duration(milliseconds: 220),
@@ -3883,6 +3911,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     ),
                   ],
                 ),
+              );
+                },
               );
             },
           ),
@@ -4125,6 +4155,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ? _showPickupSuggestions
         : _showDestinationSuggestions;
     final suggestions = isPickup ? _pickupSuggestions : _destinationSuggestions;
+    final searching = isPickup ? _isSearchingPickup : _isSearchingDestination;
+    final queryLen = controller.text.trim().length;
+    final showSuggestionPanel =
+        showSuggestions &&
+        (searching || suggestions.isNotEmpty || queryLen >= 2);
+    final hideShortcuts = showSuggestionPanel;
     final sheetTitle = AddressCaptureCopy.title(phase);
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -4246,21 +4282,20 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         ? _onPickupFieldTap
                         : _onDestinationFieldTap,
                     onChanged: (v) {
+                      _expandAddressSheet(phase);
                       if (isPickup) {
                         if (v.trim() != _pickupAddress.trim()) {
-                          setState(() {
-                            _invalidatePickupConfirmation();
-                            _pickupCoordsLocked = false;
-                            _pickupFromMyPosition = false;
-                            _invalidatePriceQuote();
-                          });
+                          _invalidatePickupConfirmation();
+                          _pickupCoordsLocked = false;
+                          _pickupFromMyPosition = false;
+                          _invalidatePriceQuote();
                         }
                         _searchPickup(v);
-                      } else if (v.trim() != _destinationAddress.trim()) {
-                        setState(() {
+                      } else {
+                        if (v.trim() != _destinationAddress.trim()) {
                           _destinationCoordsLocked = false;
                           _invalidatePriceQuote();
-                        });
+                        }
                         _searchDestination(v);
                       }
                     },
@@ -4300,16 +4335,18 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               ],
             ),
           ),
-          if (isPickup && showSuggestions)
+          if (showSuggestionPanel)
             _buildAddressSuggestionPanel(
               cardBg: cardBg,
               fieldBg: fieldBg,
               borderColor: borderColor,
               secondaryColor: secondaryColor,
               tertiaryColor: tertiaryColor,
-              loading: _isSearchingPickup,
+              loading: searching,
               suggestions: suggestions,
-              onSelect: _selectPickupSuggestion,
+              onSelect: isPickup
+                  ? _selectPickupSuggestion
+                  : _selectDestinationSuggestion,
             ),
           if (_isLoadingAddress)
             Padding(
@@ -4336,31 +4373,22 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 ],
               ),
             ),
-          if (!isPickup && showSuggestions && suggestions.isNotEmpty)
-            _buildAddressSuggestionPanel(
-              cardBg: cardBg,
-              fieldBg: fieldBg,
-              borderColor: borderColor,
-              secondaryColor: secondaryColor,
-              tertiaryColor: tertiaryColor,
-              loading: false,
-              suggestions: suggestions,
-              onSelect: _selectDestinationSuggestion,
+          if (!hideShortcuts) ...[
+            SizedBox(height: sp + 2),
+            Text(
+              AddressCaptureCopy.suggestionsTitle(),
+              style: GoogleFonts.poppins(
+                fontSize: bodySize + 1,
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.onSurface,
+              ),
             ),
-          SizedBox(height: sp + 2),
-          Text(
-            AddressCaptureCopy.suggestionsTitle(),
-            style: GoogleFonts.poppins(
-              fontSize: bodySize + 1,
-              fontWeight: FontWeight.w700,
-              color: theme.colorScheme.onSurface,
+            SizedBox(height: sp * 0.7),
+            HomeWorkShortcutChips(
+              onPlaceSelected: _applyShortcutPlace,
+              onAddPlace: _onAddHomeWorkPlace,
             ),
-          ),
-          SizedBox(height: sp * 0.7),
-          HomeWorkShortcutChips(
-            onPlaceSelected: _applyShortcutPlace,
-            onAddPlace: _onAddHomeWorkPlace,
-          ),
+          ],
           SizedBox(height: sp + 2),
           _buildAddressContinueButton(phase),
         ],
@@ -4382,7 +4410,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final isDark = theme.brightness == Brightness.dark;
     return Container(
       margin: const EdgeInsets.only(top: 10),
-      constraints: const BoxConstraints(maxHeight: 180),
+      constraints: const BoxConstraints(maxHeight: 240),
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(16),

@@ -4377,7 +4377,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   SizedBox(height: sp * 0.8),
                   Text(
-                    'Tarif estimé · majoration nuit 00h–05h · mode seul x2',
+                    'Tarif estimé · majoration nuit 00h–05h',
                     style: GoogleFonts.poppins(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,

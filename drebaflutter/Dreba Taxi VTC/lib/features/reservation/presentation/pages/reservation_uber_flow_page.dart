@@ -230,6 +230,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// Empêche le repli du panneau pendant un zoom/recentrage programmé de la carte.
   bool _suppressFormCollapse = false;
   bool _userIsPanningMap = false;
+  bool _isAnimatingCamera = false;
 
   /// L'utilisateur a déplacé la carte manuellement — ne plus recentrer sur le GPS.
   bool _hasUserManuallyMovedMap = false;
@@ -1504,13 +1505,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   void _onCameraMoveStarted() {
-    if (_inProgrammaticCameraWindow) return;
-    if (_ignoreNextCameraMoveStarted ||
-        _suppressCameraIdle ||
-        _suppressFormCollapse) {
-      _ignoreNextCameraMoveStarted = false;
-      return;
-    }
+    // Uniquement l'animation GPS/programmatique en cours — pas une fenêtre
+    // de 1,2 s qui avale le drag utilisateur et empêche le repli.
+    if (_isAnimatingCamera) return;
+    _ignoreNextCameraMoveStarted = false;
     _userIsPanningMap = true;
     _hasUserManuallyMovedMap = true;
     _collapseAddressSheetFromMap();
@@ -1518,9 +1516,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _onCameraMove(CameraPosition position) {
     _lastCameraTarget = position.target;
-    if (_inProgrammaticCameraWindow ||
-        _suppressFormCollapse ||
-        _suppressCameraIdle) {
+    if (_isAnimatingCamera || _suppressCameraIdle) {
       return;
     }
     if (_userIsPanningMap) {
@@ -1540,7 +1536,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     // résiduels — plus le repli utilisateur (1,6 s trop long).
     _addressPhaseTransitioning = true;
     _userIsPanningMap = false;
-    _armProgrammaticCamera(hold: const Duration(milliseconds: 1400));
+    _armProgrammaticCamera(hold: const Duration(milliseconds: 400));
     Future<void>.delayed(const Duration(milliseconds: 1400), () {
       if (!mounted) return;
       _addressPhaseTransitioning = false;
@@ -1972,6 +1968,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     double? zoom,
   }) async {
     if (programmatic) {
+      _isAnimatingCamera = true;
       _armProgrammaticCamera();
     } else {
       _suppressFormCollapse = true;
@@ -1987,6 +1984,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       );
     } catch (_) {
       if (programmatic) _suppressCameraIdle = false;
+    } finally {
+      _isAnimatingCamera = false;
     }
     _releaseFormCollapseSuppression();
   }
@@ -1996,6 +1995,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       return;
     }
     _centerDestination = point;
+    // Modal ouvert : ne pas animer la caméra (ça bloquerait le repli au drag).
+    if (!_formCollapsedNotifier.value) return;
     _moveMapTo(point, programmatic: true, zoom: _pickupMapZoom);
   }
 

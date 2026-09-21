@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show Factory, debugPrint, kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:geolocator/geolocator.dart';
@@ -47,6 +48,14 @@ import '../widgets/address_voice_mic_button.dart';
 
 const String _kAddressPickupRoute = 'pickup';
 const String _kAddressDestinationRoute = 'destination';
+
+/// Arena Flutter : 1 doigt = pan carte, même sous Navigator / IndexedStack.
+final Set<Factory<OneSequenceGestureRecognizer>> _kStep1MapGestures =
+    <Factory<OneSequenceGestureRecognizer>>{
+      Factory<PanGestureRecognizer>(() => PanGestureRecognizer()),
+      Factory<ScaleGestureRecognizer>(() => ScaleGestureRecognizer()),
+      Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
+    };
 
 /// Flux de réservation style Uber / Bolt :
 /// page pickup et page destination distinctes (Navigator imbriqué, une seule
@@ -151,7 +160,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _restoringPickupPage = false;
 
   // Étape 1 : carte + repère destination
-  final Completer<GoogleMapController> _mapCompleter = Completer();
+  Completer<GoogleMapController> _mapCompleter = Completer();
+  GoogleMapController? _mapController;
+  int _mapEpoch = 0;
+  int _confirmationMapEpoch = 0;
   LatLng _centerDestination = const LatLng(13.5127, 2.1124);
   String _destinationAddress = '';
   bool _isLoadingAddress = false;
@@ -1285,6 +1297,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _pickupSheetCollapsed.dispose();
     _destSheetCollapsed.dispose();
     _mapUnderlayTimer?.cancel();
+    _mapController = null;
     super.dispose();
   }
 
@@ -2009,7 +2022,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       return;
     }
     try {
-      final ctrl = await _mapCompleter.future;
+      final ctrl = await _activeMapController();
+      if (ctrl == null) return;
       final southLat = pickup.latitude < dest.latitude
           ? pickup.latitude
           : dest.latitude;
@@ -2034,19 +2048,81 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     } catch (_) {}
   }
 
+  /// Contrôleur de la GoogleMap étape 1 encore montée. Jamais l'ancien
+  /// Completer (il ne se complète qu'une fois : GPS/pin morts au remount).
+  Future<GoogleMapController?> _activeMapController() async {
+    final live = _mapController;
+    if (live != null) return live;
+    if (_step != 1 && !_keepMapUnderlay) return null;
+    try {
+      return await _mapCompleter.future.timeout(const Duration(seconds: 2));
+    } catch (_) {
+      return _mapController;
+    }
+  }
+
+  void _clearTransientCameraFlags() {
+    _isAnimatingCamera = false;
+    _userIsPanningMap = false;
+    _suppressCameraIdle = false;
+    _addressPhaseTransitioning = false;
+    _ignoreUserCameraUntil = null;
+  }
+
+  /// Lâche le contrôleur une fois la HtmlElementView démontée.
+  void _invalidateStep1MapController() {
+    _mapController = null;
+    if (_mapCompleter.isCompleted) {
+      _mapCompleter = Completer<GoogleMapController>();
+    }
+  }
+
+  /// Nouvelle instance Maps (epoch) + Completer neuf — mêmes gestes qu'à l'ouverture.
+  void _prepareFreshStep1Map() {
+    _mapEpoch++;
+    _invalidateStep1MapController();
+    _clearTransientCameraFlags();
+  }
+
+  void _bindStep1MapController(GoogleMapController ctrl) {
+    _mapController = ctrl;
+    if (!_mapCompleter.isCompleted) {
+      _mapCompleter.complete(ctrl);
+    }
+  }
+
+  Future<void> _recenterStep1Map() async {
+    if (!mounted || _step != 1) return;
+    final target = _sanitizeCenter(
+      _isDestinationPhase
+          ? (_destinationLocation ?? _pickupLocation ?? _centerDestination)
+          : (_pickupLocation ?? _centerDestination),
+    );
+    _centerDestination = target;
+    await _moveMapTo(
+      target,
+      programmatic: true,
+      zoom: _isPickupPhase ? _pickupMapZoom : _destinationMapZoom,
+    );
+  }
+
   Future<void> _moveMapTo(
     LatLng target, {
     bool programmatic = false,
     double? zoom,
   }) async {
+    final nextZoom =
+        zoom ?? (_isPickupPhase ? _pickupMapZoom : _destinationMapZoom);
+    final ctrl = await _activeMapController();
+    if (ctrl == null) {
+      if (programmatic) _suppressCameraIdle = false;
+      return;
+    }
     if (programmatic) {
       _isAnimatingCamera = true;
       _armProgrammaticCamera();
     }
-    final nextZoom =
-        zoom ?? (_isPickupPhase ? _pickupMapZoom : _destinationMapZoom);
     try {
-      final ctrl = await _mapCompleter.future;
       await ctrl.animateCamera(
         CameraUpdate.newCameraPosition(
           CameraPosition(target: target, zoom: nextZoom),
@@ -2078,7 +2154,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     // Bottom sheets d'édition (paiement / timing / passager) ou étape confirmation :
     // ne jamais réinitialiser le parcours — rester sur place.
     if (_suppressReservationResetOnNextPop || _step >= 3) {
+      final fromEditSheet = _suppressReservationResetOnNextPop;
       _suppressReservationResetOnNextPop = false;
+      // Publication overlay : HtmlElementView web souvent figée au pop.
+      if (_step >= 3 && !fromEditSheet) {
+        setState(() => _confirmationMapEpoch++);
+      }
       return;
     }
     if (widget.embeddedInDashboard && _step > 1) {
@@ -2086,7 +2167,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       return;
     }
     if (_step == 1) {
-      _restoreMapCamera();
+      if (_mapController == null && _mapCompleter.isCompleted) {
+        _prepareFreshStep1Map();
+        setState(() {});
+      }
+      unawaited(_restoreMapCamera());
     }
   }
 
@@ -2119,6 +2204,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _suppressAddressNavRestore = true;
     _addressNavKey.currentState?.popUntil((route) => route.isFirst);
     _suppressAddressNavRestore = false;
+    final mapWasUnmounted = _step != 1 && !_keepMapUnderlay;
+    if (mapWasUnmounted) {
+      _prepareFreshStep1Map();
+    } else {
+      _clearTransientCameraFlags();
+    }
     setState(() {
       _step = 1;
       _keepMapUnderlay = true;
@@ -2173,7 +2264,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _pickupLocation ?? _centerDestination,
     );
     try {
-      final ctrl = await _mapCompleter.future;
+      final ctrl = await _activeMapController();
+      if (ctrl == null) {
+        _pickupCameraSnapshot = CameraPosition(
+          target: fallbackTarget,
+          zoom: _pickupMapZoom,
+        );
+        return;
+      }
       final zoom = await ctrl.getZoomLevel();
       _pickupCameraSnapshot = CameraPosition(
         target: _pickupLocation ?? fallbackTarget,
@@ -2673,9 +2771,17 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (step == _step) return;
     _mapUnderlayTimer?.cancel();
     final leavingMap = _step == 1 && step != 1;
+    final returningToMap = step == 1 && _step != 1;
     if (leavingMap && mounted) {
       FocusScope.of(context).unfocus();
       _suppressAddressNavRestore = true;
+    }
+    if (returningToMap) {
+      if (!_keepMapUnderlay) {
+        _prepareFreshStep1Map();
+      } else {
+        _clearTransientCameraFlags();
+      }
     }
     setState(() {
       _step = step;
@@ -2693,8 +2799,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         () {
           if (!mounted || _step == 1) return;
           setState(() => _keepMapUnderlay = false);
+          _invalidateStep1MapController();
         },
       );
+    }
+    if (returningToMap) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _step != 1) return;
+        unawaited(_recenterStep1Map());
+      });
     }
   }
 
@@ -3411,7 +3524,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             context: context,
             removeBottom: true,
             child: GoogleMap(
-              key: const ValueKey('reservation_map_step1'),
+              key: ValueKey('reservation_map_step1_$_mapEpoch'),
               padding: EdgeInsets.zero,
               initialCameraPosition: CameraPosition(
                 target: _centerDestination,
@@ -3426,11 +3539,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               myLocationButtonEnabled: false,
               zoomControlsEnabled: false,
               webCameraControlEnabled: false,
+              webGestureHandling: WebGestureHandling.greedy,
               compassEnabled: false,
               zoomGesturesEnabled: true,
               scrollGesturesEnabled: true,
               tiltGesturesEnabled: false,
               rotateGesturesEnabled: false,
+              gestureRecognizers: _kStep1MapGestures,
               mapType: MapType.normal,
               mapToolbarEnabled: false,
               style: isDark
@@ -3439,9 +3554,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         ? GoogleMapsConfig.mapStyleEconomy
                         : GoogleMapsConfig.mapStyleDrebaLight),
               onMapCreated: (ctrl) {
-                if (!_mapCompleter.isCompleted) {
-                  _mapCompleter.complete(ctrl);
-                }
+                _bindStep1MapController(ctrl);
               },
               onTap: _onMapTap,
               onCameraMoveStarted: _onCameraMoveStarted,
@@ -5753,7 +5866,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ),
     ];
     return ModernMapWidget(
-      key: const ValueKey('reservation_confirmation_map'),
+      key: ValueKey('reservation_confirmation_map_$_confirmationMapEpoch'),
       pickupLocation: _pickupLocation,
       destinationLocation: _destinationLocation,
       polylines: _routePolylines.isNotEmpty ? _routePolylines.toList() : null,

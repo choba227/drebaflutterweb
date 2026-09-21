@@ -380,6 +380,11 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       myLocationEnabled: widget.showMyLocationButton,
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,
+      webCameraControlEnabled: false,
+      webGestureHandling:
+          widget.scrollGesturesEnabled || widget.zoomGesturesEnabled
+          ? WebGestureHandling.greedy
+          : WebGestureHandling.none,
       zoomGesturesEnabled: widget.zoomGesturesEnabled,
       scrollGesturesEnabled: widget.scrollGesturesEnabled,
       tiltGesturesEnabled: widget.scrollGesturesEnabled,

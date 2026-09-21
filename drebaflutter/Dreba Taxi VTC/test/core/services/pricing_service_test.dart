@@ -80,4 +80,66 @@ void main() {
       expect(config.commissionPercentForCategory('vip'), 22);
     });
   });
+
+  group('PricingService barème Niamey D', () {
+    test('5 km jour hors aéroport', () async {
+      final simple = await PricingService.calculatePrice(
+        distanceKm: 5,
+        durationMinutes: 15,
+        serviceCategory: 'simple',
+        rideDateTime: DateTime(2026, 9, 21, 12),
+      );
+      final standard = await PricingService.calculatePrice(
+        distanceKm: 5,
+        durationMinutes: 15,
+        serviceCategory: 'standard',
+        rideDateTime: DateTime(2026, 9, 21, 12),
+      );
+      final vip = await PricingService.calculatePrice(
+        distanceKm: 5,
+        durationMinutes: 15,
+        serviceCategory: 'vip',
+        rideDateTime: DateTime(2026, 9, 21, 12),
+      );
+
+      expect(simple.baseFare, 400);
+      expect(simple.finalPrice, 1150);
+      expect(standard.baseFare, 700);
+      expect(standard.finalPrice, 1950);
+      expect(vip.baseFare, 1500);
+      expect(vip.finalPrice, 4500);
+    });
+
+    test('10 km Simple = 1900', () async {
+      final result = await PricingService.calculatePrice(
+        distanceKm: 10,
+        durationMinutes: 25,
+        serviceCategory: 'simple',
+        rideDateTime: DateTime(2026, 9, 21, 14),
+      );
+      expect(result.finalPrice, 1900);
+    });
+
+    test('nuit +25% sur Simple 5 km', () async {
+      final result = await PricingService.calculatePrice(
+        distanceKm: 5,
+        durationMinutes: 15,
+        serviceCategory: 'simple',
+        rideDateTime: DateTime(2026, 9, 21, 2), // 02h
+      );
+      // 1150 * 1.25 = 1437.5 → arrondi 1450
+      expect(result.finalPrice, 1450);
+    });
+
+    test('aéroport ajoute 1000 FCFA', () async {
+      final result = await PricingService.calculatePrice(
+        distanceKm: 5,
+        durationMinutes: 15,
+        serviceCategory: 'simple',
+        isAirportTrip: true,
+        rideDateTime: DateTime(2026, 9, 21, 12),
+      );
+      expect(result.finalPrice, 2150);
+    });
+  });
 }

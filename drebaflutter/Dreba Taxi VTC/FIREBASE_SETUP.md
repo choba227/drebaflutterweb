@@ -216,11 +216,11 @@ Pour personnaliser les tarifs et le mode promo, créez le document Firestore :
 
 ```json
 {
-  "baseFare": 200,
-  "pricePerKm": 250,
-  "pricePerKmSimple": 250,
-  "pricePerKmStandard": 500,
-  "pricePerKmVip": 1000,
+  "baseFare": 400,
+  "pricePerKm": 150,
+  "pricePerKmSimple": 150,
+  "pricePerKmStandard": 250,
+  "pricePerKmVip": 600,
   "pricePerMinute": 10,
   "commissionPercent": 20,
   "commissionPercentSimple": 15,
@@ -234,18 +234,20 @@ Pour personnaliser les tarifs et le mode promo, créez le document Firestore :
 }
 ```
 
-- **baseFare** : Prise en charge (FCFA)
+- **baseFare** : Prise en charge défaut / Simple (FCFA) — barème code : 400 / 700 / 1500
 - **pricePerKm** : Prix au km défaut (FCFA)
-- **pricePerKmSimple** : Simple 250 FCFA/km
-- **pricePerKmStandard** : Standard 500 FCFA/km
-- **pricePerKmVip** : VIP 1000 FCFA/km
-- **pricePerMinute** : Prix à la minute - embouteillage/attente (FCFA)
+- **pricePerKmSimple** : Simple 150 FCFA/km
+- **pricePerKmStandard** : Standard 250 FCFA/km
+- **pricePerKmVip** : VIP 600 FCFA/km
+- **pricePerMinute** : Prix à la minute - embouteillage/attente (FCFA) — non facturé actuellement
 - **commissionPercent** : fallback legacy (souvent VIP 20 %)
 - **commissionPercentSimple** : 15 % (Taxi Simple)
 - **commissionPercentStandard** : 15 % (Taxi Standard)
 - **commissionPercentVip** : 20 % (Taxi VIP = 5 % impôts/police + 15 % DREBA)
 - **promoActive** : true pour activer les promos
 - **promoDiscountPercent** : Réduction promo (%)
+
+> Le barème client effectif est codé dans `PricingService` (Simple 400+150/km, Standard 700+250/km, VIP 1500+600/km, nuit +25 %, aéroport +1000). Les champs Firestore ci-dessus restent pour compatibilité / admin.
 
 ## 📚 Ressources
 

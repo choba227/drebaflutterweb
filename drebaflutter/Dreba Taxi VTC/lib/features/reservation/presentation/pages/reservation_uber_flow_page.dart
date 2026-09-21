@@ -5288,7 +5288,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                               ),
                             ),
                           ),
-                          label: 'Catégorie',
                           value: _taxiCategory == 'simple'
                               ? 'Simple'
                               : _taxiCategory == 'standard'
@@ -5308,7 +5307,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                             color: AppTheme.primaryOrange,
                             size: 14,
                           ),
-                          label: 'Paiement',
                           value: _paymentMethodLabel(),
                           cardBg: cardBg,
                           borderColor: borderColor,
@@ -5558,10 +5556,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     );
   }
 
-  /// Pastille compacte confirmation, responsive et lisible.
+  /// Pastille compacte confirmation : icône + valeur (ex. Simple / Portefeuille).
   Widget _step4DetailCard({
     required Widget iconWidget,
-    required String label,
     required String value,
     required Color cardBg,
     required Color borderColor,
@@ -5571,126 +5568,53 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final isDark = theme.brightness == Brightness.dark;
     final verySmall = ResponsiveHelper.isVerySmallScreen(context);
     final idleFg = isDark ? AppTheme.darkTextSecondary : AppTheme.grey800;
-    final labelFg = isDark ? AppTheme.darkTextTertiary : AppTheme.grey500;
     final hPad = verySmall ? 8.0 : 10.0;
     final vPad = verySmall ? 8.0 : 9.0;
-    final labelSize = verySmall ? 10.0 : 10.5;
-    final valueSize = verySmall ? 12.0 : 12.5;
+    final valueSize = verySmall ? 12.0 : 13.0;
 
-    final content = LayoutBuilder(
-      builder: (context, constraints) {
-        final stacked = constraints.maxWidth < 132;
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: BorderRadius.circular(stacked ? 14 : 999),
-            border: Border.all(
-              color: borderColor.withValues(alpha: isDark ? 0.9 : 1),
+    final content = AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      constraints: const BoxConstraints(minHeight: 40),
+      padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: borderColor.withValues(alpha: isDark ? 0.9 : 1),
+        ),
+      ),
+      child: Row(
+        children: [
+          iconWidget,
+          const SizedBox(width: 6),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                softWrap: false,
+                style: GoogleFonts.poppins(
+                  fontSize: valueSize,
+                  fontWeight: FontWeight.w700,
+                  height: 1.1,
+                  color: idleFg,
+                ),
+              ),
             ),
           ),
-          child: stacked
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    iconWidget,
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.poppins(
-                              fontSize: labelSize,
-                              fontWeight: FontWeight.w600,
-                              height: 1.1,
-                              color: labelFg,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            value,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.poppins(
-                              fontSize: valueSize,
-                              fontWeight: FontWeight.w700,
-                              height: 1.15,
-                              color: idleFg,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (onTap != null) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.edit_rounded,
-                        size: 13,
-                        color: isDark
-                            ? AppTheme.darkTextTertiary
-                            : AppTheme.grey500,
-                      ),
-                    ],
-                  ],
-                )
-              : Row(
-                  children: [
-                    iconWidget,
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: '$label · ',
-                                style: GoogleFonts.poppins(
-                                  fontSize: labelSize,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.1,
-                                  color: labelFg,
-                                ),
-                              ),
-                              TextSpan(
-                                text: value,
-                                style: GoogleFonts.poppins(
-                                  fontSize: valueSize,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.1,
-                                  color: idleFg,
-                                ),
-                              ),
-                            ],
-                          ),
-                          maxLines: 1,
-                          softWrap: false,
-                        ),
-                      ),
-                    ),
-                    if (onTap != null) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.edit_rounded,
-                        size: 13,
-                        color: isDark
-                            ? AppTheme.darkTextTertiary
-                            : AppTheme.grey500,
-                      ),
-                    ],
-                  ],
-                ),
-        );
-      },
+          if (onTap != null) ...[
+            const SizedBox(width: 4),
+            Icon(
+              Icons.edit_rounded,
+              size: 13,
+              color: isDark ? AppTheme.darkTextTertiary : AppTheme.grey500,
+            ),
+          ],
+        ],
+      ),
     );
 
     if (onTap == null) return content;
@@ -5699,7 +5623,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(999),
         child: content,
       ),
     );

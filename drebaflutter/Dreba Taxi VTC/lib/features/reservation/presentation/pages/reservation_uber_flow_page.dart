@@ -3715,62 +3715,63 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                HapticFeedbackHelper.light();
-                _collapseAddressSheetFromUser();
-              },
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(28, 8, 28, 12),
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
-                    borderRadius: BorderRadius.circular(4),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedbackHelper.light();
+                  _collapseAddressSheetFromUser();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 8, 28, 10),
+                  child: Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: sheetTitle.isEmpty
-                    ? const SizedBox.shrink()
-                    : Text(
-                        sheetTitle,
-                        style: GoogleFonts.poppins(
-                          fontSize: titleSize + 1,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
-                          color: Theme.of(context).colorScheme.onSurface,
-                        ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Material(
+                  color: fieldBg,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () {
+                      HapticFeedbackHelper.light();
+                      _collapseAddressSheetFromUser();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: secondaryColor,
+                        size: iconSize + 2,
                       ),
-              ),
-              Material(
-                color: fieldBg,
-                shape: const CircleBorder(),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () {
-                    HapticFeedbackHelper.light();
-                    _collapseAddressSheetFromUser();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      color: secondaryColor,
-                      size: iconSize + 2,
                     ),
                   ),
                 ),
               ),
             ],
           ),
+          if (sheetTitle.isNotEmpty)
+            Text(
+              sheetTitle,
+              style: GoogleFonts.poppins(
+                fontSize: titleSize + 1,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            ),
           if (AddressCaptureCopy.subtitle(_addressPhase).isNotEmpty) ...[
             SizedBox(height: sp * 0.35),
             Text(

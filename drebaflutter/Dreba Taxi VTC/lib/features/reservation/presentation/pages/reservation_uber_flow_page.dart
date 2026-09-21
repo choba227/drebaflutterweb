@@ -254,7 +254,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   bool _destinationPageOpen = false;
   CameraPosition? _pickupCameraSnapshot;
   bool _pickupMapMovedSnapshot = false;
-  int _centerPinDropNonce = 0;
+  final GlobalKey<_CenterMapDropPinState> _centerPinKey =
+      GlobalKey<_CenterMapDropPinState>();
 
   ModalRoute<void>? _currentRoute;
 
@@ -1532,8 +1533,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   LatLng? _lastCameraTarget;
 
   void _triggerCenterPinDropFeedback() {
-    if (!mounted) return;
-    setState(() => _centerPinDropNonce++);
+    _centerPinKey.currentState?.drop();
   }
 
   bool get _inProgrammaticCameraWindow {
@@ -1618,10 +1618,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _onCameraIdle() {
     if (_inProgrammaticCameraWindow || _addressPhaseTransitioning) {
+      // Ne pas laisser un pan « fuiter » après un recenter programmé
+      // (sinon 2e saut du pin ~1 s plus tard).
+      _userIsPanningMap = false;
       return;
     }
     if (_suppressCameraIdle) {
       _suppressCameraIdle = false;
+      _userIsPanningMap = false;
       return;
     }
     if (_lastCameraTarget == null) return;
@@ -1630,7 +1634,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     // Pan utilisateur : le pin central suit toujours la caméra (indépendant du lock).
     // Sans pan : ne pas écraser une adresse verrouillée (suggestion / tap).
     final userPanning = _userIsPanningMap;
-    if (!userPanning) {
+    if (userPanning) {
+      _commitUserPanToPin(_lastCameraTarget!);
+    } else {
       if (_isAddressFieldFocused) return;
       if (_isPickupPhase && _pickupConfirmed) return;
       if (_isPickupPhase && _pickupCoordsLocked && !_pickupFromMyPosition) {
@@ -1655,40 +1661,39 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       // Ignore micro-mouvements (évite geocode/route spam).
       if (!userPanning && movedMeters < 8) return;
 
-      var shouldAnimatePinDrop = false;
       setState(() {
         _centerDestination = target;
         if (_isPickupPhase) {
           _pickupLocation = target;
-          if (userPanning) {
-            _invalidatePickupConfirmation();
-            _pickupCoordsLocked = true;
-            _pickupFromMyPosition = false;
-            _userIsPanningMap = false;
-            _hasUserManuallyMovedMap = true;
-            _invalidatePriceQuote();
-            shouldAnimatePinDrop = true;
-          }
-        } else {
+        } else if (_destinationCoordsLocked || _hasUserManuallyMovedMap) {
           _destinationLocation = target;
-          if (userPanning) {
-            _destinationCoordsLocked = true;
-            _userIsPanningMap = false;
-            _hasUserManuallyMovedMap = true;
-            _invalidatePriceQuote();
-            shouldAnimatePinDrop = true;
-          }
         }
       });
-      if (shouldAnimatePinDrop) {
-        if (_isPickupPhase) _stopPickupRefinement();
-        _triggerCenterPinDropFeedback();
-      }
       if (movedMeters >= 8) {
         await _loadAddressForCenter();
         _scheduleRoutePolyline();
       }
     });
+  }
+
+  void _commitUserPanToPin(LatLng target) {
+    _userIsPanningMap = false;
+    setState(() {
+      _centerDestination = target;
+      _hasUserManuallyMovedMap = true;
+      _invalidatePriceQuote();
+      if (_isPickupPhase) {
+        _invalidatePickupConfirmation();
+        _pickupLocation = target;
+        _pickupCoordsLocked = true;
+        _pickupFromMyPosition = false;
+      } else {
+        _destinationCoordsLocked = true;
+        _destinationLocation = target;
+      }
+    });
+    if (_isPickupPhase) _stopPickupRefinement();
+    _triggerCenterPinDropFeedback();
   }
 
   void _onDestinationFieldTap() {
@@ -3448,18 +3453,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         Align(
           alignment: Alignment.center,
           child: IgnorePointer(
-            child: TweenAnimationBuilder<double>(
-              key: ValueKey<int>(_centerPinDropNonce),
-              tween: Tween<double>(begin: -48, end: -32),
-              duration: const Duration(milliseconds: 380),
-              curve: Curves.easeOutBack,
-              builder: (context, y, child) =>
-                  Transform.translate(offset: Offset(0, y), child: child),
-              child: MapUberStyleHelper.centerMapPin(
-                headColor: theme.colorScheme.onSurface,
-                stemColor: AppTheme.primaryOrange,
-                tipColor: AppTheme.accentGold,
-              ),
+            child: _CenterMapDropPin(
+              key: _centerPinKey,
+              headColor: theme.colorScheme.onSurface,
+              stemColor: AppTheme.primaryOrange,
+              tipColor: AppTheme.accentGold,
             ),
           ),
         ),
@@ -4978,9 +4976,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               : 12,
         ),
         alignment: compact ? Alignment.center : null,
-        constraints: compact
-            ? const BoxConstraints(minHeight: 36)
-            : null,
+        constraints: compact ? const BoxConstraints(minHeight: 36) : null,
         decoration: BoxDecoration(
           color: selected
               ? (pillStyle
@@ -5028,9 +5024,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                               maxLines: 1,
                               softWrap: false,
                               style: GoogleFonts.poppins(
-                                fontSize: ResponsiveHelper.isVerySmallScreen(
-                                      context,
-                                    )
+                                fontSize:
+                                    ResponsiveHelper.isVerySmallScreen(context)
                                     ? 11.5
                                     : 12.5,
                                 fontWeight: FontWeight.w700,
@@ -6073,6 +6068,71 @@ class _RefonteStepDot extends StatelessWidget {
             ? AppTheme.primaryOrange
             : AppTheme.primaryOrange.withOpacity(0.3),
         borderRadius: BorderRadius.circular(999),
+      ),
+    );
+  }
+}
+
+/// Pin central : drop local (AnimationController), sans setState parent
+/// donc sans rebuild GoogleMap — un seul saut, immédiat.
+class _CenterMapDropPin extends StatefulWidget {
+  const _CenterMapDropPin({
+    super.key,
+    required this.headColor,
+    required this.stemColor,
+    required this.tipColor,
+  });
+
+  final Color headColor;
+  final Color stemColor;
+  final Color tipColor;
+
+  @override
+  State<_CenterMapDropPin> createState() => _CenterMapDropPinState();
+}
+
+class _CenterMapDropPinState extends State<_CenterMapDropPin>
+    with SingleTickerProviderStateMixin {
+  static const double _restY = -32;
+  static const double _liftY = -46;
+  static const Duration _dropDuration = Duration(milliseconds: 260);
+
+  late final AnimationController _controller;
+  late final Animation<double> _offsetY;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: _dropDuration);
+    _offsetY = Tween<double>(
+      begin: _liftY,
+      end: _restY,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+    _controller.value = 1;
+  }
+
+  void drop() {
+    if (!mounted) return;
+    if (_controller.isAnimating && _controller.value < 0.88) return;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _offsetY,
+      builder: (context, child) =>
+          Transform.translate(offset: Offset(0, _offsetY.value), child: child),
+      child: MapUberStyleHelper.centerMapPin(
+        headColor: widget.headColor,
+        stemColor: widget.stemColor,
+        tipColor: widget.tipColor,
       ),
     );
   }

@@ -405,6 +405,44 @@ class MapUberStyleHelper {
     );
   }
 
+  /// Disque bleu (même que le marqueur « Ma position »).
+  static Widget clientLocationGlyph({double size = 22}) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: clientDotColor,
+        border: Border.all(color: Colors.white, width: 3),
+        boxShadow: [
+          BoxShadow(
+            color: clientDotColor.withValues(alpha: 0.32),
+            blurRadius: 6,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Pin tête + tige or, version liste (même dessin que l’overlay carte).
+  static Widget selectionPinGlyph({bool dark = false, double height = 36}) {
+    const intrinsicWidth = 34.0;
+    const intrinsicHeight = 65.0;
+    return SizedBox(
+      width: height * intrinsicWidth / intrinsicHeight,
+      height: height,
+      child: FittedBox(
+        fit: BoxFit.contain,
+        child: centerMapPin(
+          headColor: dark ? selectionPinHeadDark : selectionPinHeadLight,
+          stemColor: selectionPinGold,
+          tipColor: selectionPinGold,
+        ),
+      ),
+    );
+  }
+
   /// Marqueur A vert pour le départ — ancre pointe.
   static Marker pickupMarker({
     required MarkerId id,

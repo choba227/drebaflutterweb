@@ -5055,8 +5055,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _step4RouteTile(
-                    markerLabel: MapUberStyleHelper.pickupLabel,
-                    markerColor: MapUberStyleHelper.pickupPinColor,
+                    marker: MapUberStyleHelper.clientLocationGlyph(),
                     title: 'Départ',
                     value: pickupText.isEmpty ? 'Non défini' : pickupText,
                     borderColor: borderColor,
@@ -5064,8 +5063,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   SizedBox(height: sp * 0.8),
                   _step4RouteTile(
-                    markerLabel: MapUberStyleHelper.destinationLabel,
-                    markerColor: MapUberStyleHelper.destinationPinColor,
+                    marker: MapUberStyleHelper.selectionPinGlyph(dark: isDark),
                     title: 'Destination',
                     value: destinationText.isEmpty
                         ? 'Non définie'
@@ -5424,8 +5422,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Widget _step4RouteTile({
-    required String markerLabel,
-    required Color markerColor,
+    required Widget marker,
     required String title,
     required String value,
     required Color borderColor,
@@ -5440,31 +5437,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       ),
       child: Row(
         children: [
-          Container(
-            width: 20,
-            height: 20,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: markerColor,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: markerColor.withOpacity(0.28),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Text(
-              markerLabel,
-              style: GoogleFonts.poppins(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
+          marker,
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

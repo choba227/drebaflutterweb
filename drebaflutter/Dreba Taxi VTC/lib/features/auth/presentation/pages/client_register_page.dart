@@ -11,7 +11,6 @@ import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
-import '../../../../core/widgets/recaptcha_web_hint.dart';
 import '../../domain/client_register_draft.dart';
 import '../widgets/auth_step_indicator.dart';
 import '../widgets/niger_phone_field.dart';
@@ -383,8 +382,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                                   ),
                                 ),
                         ),
-                        const SizedBox(height: 16),
-                        const RecaptchaWebHint(),
+                        const SizedBox(height: 20),
                         SizedBox(
                           height: ResponsiveHelper.isVerySmallScreen(context)
                               ? 48

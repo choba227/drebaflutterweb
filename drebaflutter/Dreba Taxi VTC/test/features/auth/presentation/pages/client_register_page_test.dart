@@ -34,6 +34,8 @@ void main() {
     expect(find.text('Mot de passe'), findsNothing);
     expect(find.text('Confirmer'), findsNothing);
     expect(find.text('Confirmer le mot de passe'), findsNothing);
+    expect(find.textContaining('Domaines autorisés'), findsNothing);
+    expect(find.textContaining('Je ne suis pas un robot'), findsNothing);
     expect(find.text('Code parrain (optionnel)'), findsNothing);
     expect(find.textContaining('Étape 1 sur 2'), findsNothing);
     expect(find.text('Créer un compte'), findsNothing);

@@ -1506,8 +1506,14 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _collapseAddressSheetFromMap() {
     if (_mustKeepSheetOpen) return;
+    _collapseAddressSheetFromUser();
+  }
+
+  /// Chevron / poignée : toujours replier, sans toucher à la caméra.
+  void _collapseAddressSheetFromUser() {
     _formReappearTimer?.cancel();
     _sheetPinnedCollapsed = true;
+    _ignoreCollapseUntil = null;
     FocusManager.instance.primaryFocus?.unfocus();
     _showPickupSuggestions = false;
     _showDestinationSuggestions = false;
@@ -3652,7 +3658,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               behavior: HitTestBehavior.opaque,
               onTap: () {
                 HapticFeedbackHelper.light();
-                _collapseAddressSheetFromMap();
+                _collapseAddressSheetFromUser();
               },
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(28, 8, 28, 12),
@@ -3687,7 +3693,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   customBorder: const CircleBorder(),
                   onTap: () {
                     HapticFeedbackHelper.light();
-                    _collapseAddressSheetFromMap();
+                    _collapseAddressSheetFromUser();
                   },
                   child: Padding(
                     padding: const EdgeInsets.all(8),

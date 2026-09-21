@@ -117,6 +117,11 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   static const LatLng _defaultMapCenter = LatLng(13.5127, 2.1124);
 
   int _step = 1;
+  Timer? _mapUnderlayTimer;
+
+  /// Garde la carte visible sous l’anim 1→2 (évite un flash / double GoogleMap).
+  bool _keepMapUnderlay = true;
+  static const Duration _stepTransitionDuration = Duration(milliseconds: 320);
 
   /// Sous-étape de l'accueil : prise en charge d'abord, puis destination.
   AddressCapturePhase _addressPhase = AddressCapturePhase.pickup;
@@ -170,12 +175,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   StreamSubscription<Position>? _pickupPositionSub;
   DateTime? _pickupWatchStartedAt;
   bool _pickupHasFreshFix = false;
+
   /// Filet si le stream GPS n'émet pas : quelques fixes booking.
   static int get _maxPickupRefinements => kIsWeb ? 8 : 10;
   int _pickupRefinementCount = 0;
+
   /// Cible idéale : ≤ 8 m ; bande acceptable 5–20 m (skill précision).
-  static const double _goodAccuracyMeters =
-      LocationService.goodAccuracyMeters;
+  static const double _goodAccuracyMeters = LocationService.goodAccuracyMeters;
   static const double _acceptableAccuracyMeters =
       LocationService.acceptableAccuracyMeters;
   String _rideFor = 'me';
@@ -222,6 +228,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   /// Évite de géocoder / déplacer la destination lors d'un recentrage programmé (GPS, retour page).
   bool _suppressCameraIdle = false;
+
   /// Ignore les événements caméra résiduels après le recentrage pickup → destination.
   bool _addressPhaseTransitioning = false;
   DateTime? _ignoreUserCameraUntil;
@@ -394,6 +401,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _centerDestination = _sanitizeCenter(LatLng(lat, lng));
       _destinationCoordsLocked = true;
       _step = 2;
+      _keepMapUnderlay = false;
       setState(() {});
       _scheduleRoutePolyline();
     }
@@ -1062,7 +1070,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                     Icons.contacts_outlined,
                                     size: 20,
                                   ),
-                                  label: const Text('Choisir dans mes contacts'),
+                                  label: const Text(
+                                    'Choisir dans mes contacts',
+                                  ),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppTheme.primaryOrange,
                                     side: const BorderSide(
@@ -1080,13 +1090,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                     filled: true,
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(10),
-                                      borderSide:
-                                          BorderSide(color: borderColor),
+                                      borderSide: BorderSide(
+                                        color: borderColor,
+                                      ),
                                     ),
                                     enabledBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(10),
-                                      borderSide:
-                                          BorderSide(color: borderColor),
+                                      borderSide: BorderSide(
+                                        color: borderColor,
+                                      ),
                                     ),
                                     labelStyle: GoogleFonts.poppins(
                                       color: labelColor,
@@ -1115,13 +1127,15 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                     filled: true,
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(10),
-                                      borderSide:
-                                          BorderSide(color: borderColor),
+                                      borderSide: BorderSide(
+                                        color: borderColor,
+                                      ),
                                     ),
                                     enabledBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(10),
-                                      borderSide:
-                                          BorderSide(color: borderColor),
+                                      borderSide: BorderSide(
+                                        color: borderColor,
+                                      ),
                                     ),
                                     labelStyle: GoogleFonts.poppins(
                                       color: labelColor,
@@ -1214,6 +1228,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _passengerNameController.dispose();
     _passengerPhoneController.dispose();
     _formCollapsedNotifier.dispose();
+    _mapUnderlayTimer?.cancel();
     super.dispose();
   }
 
@@ -1839,7 +1854,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Future<void> _geocodePickupFromField() async {
-    if (_pickupCoordsLocked && _pickupLocation != null && !_pickupFromMyPosition) {
+    if (_pickupCoordsLocked &&
+        _pickupLocation != null &&
+        !_pickupFromMyPosition) {
       return;
     }
     if (_pickupSuggestions.isNotEmpty) {
@@ -1896,10 +1913,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (pickup == null) return const {};
     final accuracy = _lastPickupAccuracy;
     final radius = LocationService.accuracyHaloRadius(accuracy);
-    final isGood =
-        accuracy != null && accuracy <= _goodAccuracyMeters;
-    final color =
-        isGood ? const Color(0xFF1E88E5) : const Color(0xFFFFA000);
+    final isGood = accuracy != null && accuracy <= _goodAccuracyMeters;
+    final color = isGood ? const Color(0xFF1E88E5) : const Color(0xFFFFA000);
     return {
       Circle(
         circleId: const CircleId('client_location_halo'),
@@ -1959,8 +1974,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _isAnimatingCamera = true;
       _armProgrammaticCamera();
     }
-    final nextZoom = zoom ??
-        (_isPickupPhase ? _pickupMapZoom : _destinationMapZoom);
+    final nextZoom =
+        zoom ?? (_isPickupPhase ? _pickupMapZoom : _destinationMapZoom);
     try {
       final ctrl = await _mapCompleter.future;
       await ctrl.animateCamera(
@@ -2031,6 +2046,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     unawaited(_voiceInput.cancel());
     setState(() {
       _step = 1;
+      _keepMapUnderlay = true;
       _addressPhase = AddressCapturePhase.pickup;
       _isVoiceListening = false;
       _isSubmitting = false;
@@ -2134,11 +2150,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     });
     _setFormCollapsed(true);
     if (_pickupLocation != null) {
-      _moveMapTo(
-        _pickupLocation!,
-        programmatic: true,
-        zoom: _pickupMapZoom,
-      );
+      _moveMapTo(_pickupLocation!, programmatic: true, zoom: _pickupMapZoom);
     }
   }
 
@@ -2162,10 +2174,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         if (!mounted || message.trim().isEmpty) return;
         setState(() => _isVoiceListening = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(message),
-            backgroundColor: AppTheme.errorRed,
-          ),
+          SnackBar(content: Text(message), backgroundColor: AppTheme.errorRed),
         );
       },
       onDone: () {
@@ -2279,18 +2288,20 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   void _listenPickupPositionStream() {
     _pickupPositionSub?.cancel();
     try {
-      _pickupPositionSub = LocationService.getPositionStream(
-        mode: LocationPrecisionMode.booking,
-      ).listen(
-        (pos) => _applyPickupGpsFix(pos, isFreshFix: true),
-        onError: (_) {},
-      );
+      _pickupPositionSub =
+          LocationService.getPositionStream(
+            mode: LocationPrecisionMode.booking,
+          ).listen(
+            (pos) => _applyPickupGpsFix(pos, isFreshFix: true),
+            onError: (_) {},
+          );
     } catch (_) {}
   }
 
   void _schedulePickupRefinementFallback() {
-    final interval =
-        kIsWeb ? const Duration(seconds: 4) : const Duration(seconds: 3);
+    final interval = kIsWeb
+        ? const Duration(seconds: 4)
+        : const Duration(seconds: 3);
     void scheduleNext() {
       if (!mounted ||
           !_pickupFromMyPosition ||
@@ -2456,6 +2467,31 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
+  void _goToReservationStep(int step) {
+    if (step == _step) return;
+    _mapUnderlayTimer?.cancel();
+    final leavingMap = _step == 1 && step != 1;
+    if (leavingMap && mounted) {
+      FocusScope.of(context).unfocus();
+    }
+    setState(() {
+      _step = step;
+      if (step == 1 || leavingMap) {
+        _keepMapUnderlay = true;
+      }
+    });
+    if (leavingMap) {
+      // Laisse l’opacité de l’étape 2 atteindre 1 avant de démonter Maps.
+      _mapUnderlayTimer = Timer(
+        _stepTransitionDuration + const Duration(milliseconds: 48),
+        () {
+          if (!mounted || _step == 1) return;
+          setState(() => _keepMapUnderlay = false);
+        },
+      );
+    }
+  }
+
   Future<void> _goToStep2() async {
     final validationError = _addressValidationError();
     if (validationError != null) {
@@ -2483,10 +2519,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       await _calculateRouteAndPrice(forceRecalculatePrice: true);
     } finally {
       if (mounted) {
-        setState(() {
-          _isCalculatingRoute = false;
-          _step = 2;
-        });
+        _isCalculatingRoute = false;
+        _goToReservationStep(2);
         unawaited(_loadCategoryEstimates());
       }
     }
@@ -2505,7 +2539,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
     await _loadRoutePolyline();
     if (!mounted) return;
-    setState(() => _step = 3);
+    _goToReservationStep(3);
   }
 
   Future<void> _loadCategoryEstimates() async {
@@ -2989,13 +3023,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 onPressed: () {
                   HapticFeedbackHelper.light();
                   if (_step > 1) {
-                    setState(() {
-                      _step--;
-                      if (_step == 1) {
-                        _addressPhase = AddressCapturePhase.destination;
-                        _setFormCollapsed(false);
-                      }
-                    });
+                    final next = _step - 1;
+                    if (next == 1) {
+                      _addressPhase = AddressCapturePhase.destination;
+                      _setFormCollapsed(false);
+                    }
+                    _goToReservationStep(next);
                   } else if (_isDestinationPhase) {
                     unawaited(_goToPickupPhase());
                   } else if (!widget.embeddedInDashboard) {
@@ -3005,16 +3038,22 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                 },
               )
             : null,
-        title: Text(
-          _step == 1
-              ? _step1GreetingTitle
-              : _step == 2
-              ? 'Ir ma koy no?'
-              : 'Confirmer votre course',
-          style: GoogleFonts.poppins(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: titleColor,
+        title: AnimatedSwitcher(
+          duration: _stepTransitionDuration,
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: Text(
+            _step == 1
+                ? _step1GreetingTitle
+                : _step == 2
+                ? 'Ir ma koy no?'
+                : 'Confirmer votre course',
+            key: ValueKey<int>(_step),
+            style: GoogleFonts.poppins(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: titleColor,
+            ),
           ),
         ),
         actions: [
@@ -3081,11 +3120,62 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
           ],
         ],
       ),
-      body: _step == 1
-          ? _buildStep1()
-          : _step == 2
-          ? _buildStep2Refonte()
-          : _buildStep3FinalConfirmation(),
+      body: _buildReservationFlowBody(),
+    );
+  }
+
+  /// Étape 1 reste sous l’écran 2 pendant 320 ms : GoogleMap web
+  /// (HtmlElementView) ne peut pas fondre, donc on le recouvre puis on
+  /// le démonte. Fade + léger slide uniquement sur 2/3 — zéro package.
+  Widget _buildReservationFlowBody() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (_step == 1 || _keepMapUnderlay)
+          Positioned.fill(
+            child: IgnorePointer(ignoring: _step != 1, child: _buildStep1()),
+          ),
+        Positioned.fill(
+          child: IgnorePointer(
+            ignoring: _step == 1,
+            child: AnimatedSwitcher(
+              duration: _stepTransitionDuration,
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              layoutBuilder: (currentChild, previousChildren) {
+                return Stack(
+                  fit: StackFit.expand,
+                  alignment: Alignment.center,
+                  children: <Widget>[...previousChildren, ?currentChild],
+                );
+              },
+              transitionBuilder: (child, animation) {
+                final key = child.key;
+                final isMapStep = key is ValueKey<int> && key.value == 1;
+                if (isMapStep) return child;
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.04),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                );
+              },
+              child: _step == 1
+                  ? const SizedBox.shrink(key: ValueKey<int>(1))
+                  : KeyedSubtree(
+                      key: ValueKey<int>(_step),
+                      child: _step == 2
+                          ? _buildStep2Refonte()
+                          : _buildStep3FinalConfirmation(),
+                    ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -3243,7 +3333,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             builder: (context, collapsed, _) {
               final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
               final screenHeight = MediaQuery.sizeOf(context).height;
-              final collapsedMax = ((_isDestinationPhase && _canProceedToStep2) ||
+              final collapsedMax =
+                  ((_isDestinationPhase && _canProceedToStep2) ||
                       (_isPickupPhase && _canProceedFromPickup))
                   ? 0.38
                   : 0.28;
@@ -3395,13 +3486,13 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         : (_destinationAddress.isNotEmpty || _destinationLocation != null);
     final label = _isPickupPhase
         ? (_pickupAddress.isNotEmpty
-            ? _pickupAddress
-            : AddressCaptureCopy.collapsedPlaceholder(_addressPhase))
+              ? _pickupAddress
+              : AddressCaptureCopy.collapsedPlaceholder(_addressPhase))
         : (_destinationAddress.isNotEmpty
-            ? _destinationAddress
-            : (_destinationLocation != null
-                ? 'Choisir sur la carte'
-                : AddressCaptureCopy.collapsedPlaceholder(_addressPhase)));
+              ? _destinationAddress
+              : (_destinationLocation != null
+                    ? 'Choisir sur la carte'
+                    : AddressCaptureCopy.collapsedPlaceholder(_addressPhase)));
     final showContinue = _isPickupPhase
         ? _canProceedFromPickup
         : _canProceedToStep2;
@@ -3466,8 +3557,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         color: hasValue
                             ? AppTheme.accentGold
                             : (isDark
-                                ? AppTheme.darkTextSecondary
-                                : AppTheme.grey700),
+                                  ? AppTheme.darkTextSecondary
+                                  : AppTheme.grey700),
                         size: iconSize,
                       ),
                     ),
@@ -3725,7 +3816,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     controller: controller,
                     focusNode: focusNode,
                     textInputAction: TextInputAction.done,
-                    onTap: isPickup ? _onPickupFieldTap : _onDestinationFieldTap,
+                    onTap: isPickup
+                        ? _onPickupFieldTap
+                        : _onDestinationFieldTap,
                     onChanged: (v) {
                       if (isPickup) {
                         if (v.trim() != _pickupAddress.trim()) {
@@ -3907,10 +4000,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               padding: const EdgeInsets.all(16),
               child: Text(
                 'Aucun résultat',
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  color: tertiaryColor,
-                ),
+                style: GoogleFonts.poppins(fontSize: 14, color: tertiaryColor),
               ),
             )
           : ListView.separated(
@@ -4557,7 +4647,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final idleFg = isDark ? AppTheme.darkTextSecondary : AppTheme.grey800;
 
     return InkWell(
-      onTap: onTapOverride ??
+      onTap:
+          onTapOverride ??
           () {
             if (_paymentTiming == value) return;
             HapticFeedbackHelper.selection();
@@ -4574,8 +4665,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         decoration: BoxDecoration(
           color: selected
               ? (pillStyle
-                  ? selectedBg
-                  : AppTheme.primaryOrange.withValues(alpha: 0.12))
+                    ? selectedBg
+                    : AppTheme.primaryOrange.withValues(alpha: 0.12))
               : cardBg,
           borderRadius: BorderRadius.circular(radius),
           border: Border.all(
@@ -4635,9 +4726,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     value == 'now'
                         ? Icons.flash_on_rounded
                         : Icons.schedule_rounded,
-                    color: selected
-                        ? AppTheme.primaryOrange
-                        : AppTheme.grey600,
+                    color: selected ? AppTheme.primaryOrange : AppTheme.grey600,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -4891,11 +4980,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? selectedFg : idleIcon,
-              ),
+              Icon(icon, size: 18, color: selected ? selectedFg : idleIcon),
               const SizedBox(width: 7),
               Flexible(
                 child: Text(
@@ -5167,10 +5252,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                                     ? AppTheme.darkSurfaceContainer
                                     : AppTheme.grey100,
                               ),
-                              child: const Icon(
-                                Icons.person_outline,
-                                size: 18,
-                              ),
+                              child: const Icon(Icons.person_outline, size: 18),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -5256,7 +5338,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(
-                    onPressed: () => setState(() => _step = 2),
+                    onPressed: () => _goToReservationStep(2),
                     child: const Text('Modifier le trajet'),
                   ),
                 ],

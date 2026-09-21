@@ -12,19 +12,44 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('affiche le holder photo optionnel et le bouton passer',
-      (tester) async {
+  Future<void> pumpFinalize(WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: ClientRegisterFinalizePage()),
     );
     await tester.pump();
+  }
 
-    expect(find.text('Votre photo'), findsOneWidget);
-    expect(find.textContaining('Optionnel'), findsOneWidget);
+  testWidgets('affiche mot de passe, confirmation et photo optionnelle',
+      (tester) async {
+    await pumpFinalize(tester);
+
+    expect(find.text('Finaliser'), findsOneWidget);
+    expect(find.text('Mot de passe'), findsOneWidget);
+    expect(find.text('Confirmer le mot de passe'), findsOneWidget);
+    expect(find.text('Photo de profil'), findsOneWidget);
+    expect(find.text('Optionnel'), findsOneWidget);
     expect(find.byType(ProfilePhotoHolder), findsOneWidget);
-    expect(find.text('Passer'), findsOneWidget);
-    expect(find.text('Continuer'), findsOneWidget);
+    expect(find.text('Terminer'), findsOneWidget);
+    expect(find.text('Passer'), findsNothing);
+  });
 
+  testWidgets('refuse deux mots de passe différents', (tester) async {
+    await pumpFinalize(tester);
+
+    final fields = find.byType(TextFormField);
+    expect(fields, findsNWidgets(2));
+    await tester.enterText(fields.at(0), 'abcd');
+    await tester.enterText(fields.at(1), 'abce');
+    await tester.tap(find.text('Terminer'));
+    await tester.pump();
+
+    expect(find.text('Les mots de passe ne correspondent pas'), findsOneWidget);
+  });
+
+  testWidgets('le holder photo ouvre galerie et appareil', (tester) async {
+    await pumpFinalize(tester);
+
+    await tester.ensureVisible(find.byType(ProfilePhotoHolder));
     await tester.tap(find.byType(ProfilePhotoHolder));
     await tester.pumpAndSettle();
     expect(find.text('Galerie'), findsOneWidget);

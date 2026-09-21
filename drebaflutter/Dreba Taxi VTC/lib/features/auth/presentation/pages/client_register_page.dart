@@ -10,7 +10,6 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/app_error_helper.dart';
 import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
-import '../../../../core/utils/local_password_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/recaptcha_web_hint.dart';
 import '../../domain/client_register_draft.dart';
@@ -33,16 +32,12 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
 
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
-  final _pinController = TextEditingController();
-  final _confirmPinController = TextEditingController();
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _authService = FirebaseAuthService();
 
   bool _isLoading = false;
-  bool _obscurePin = true;
-  bool _obscureConfirmPin = true;
   bool _showEmailField = false;
   String? _referralCode;
 
@@ -72,8 +67,6 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
   @override
   void dispose() {
     _phoneController.dispose();
-    _pinController.dispose();
-    _confirmPinController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
     _emailController.dispose();
@@ -92,10 +85,12 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     return null;
   }
 
-  ClientRegisterDraft _buildDraft() {
+  Future<ClientRegisterDraft> _buildDraft() async {
+    final phone = _phoneController.text.trim();
+    final pin = await ClientRegisterPendingService.ensureBootstrapPin(phone);
     return ClientRegisterDraft(
-      phone: _phoneController.text.trim(),
-      pin: _pinController.text.trim(),
+      phone: phone,
+      pin: pin,
       firstName: _firstNameController.text.trim(),
       lastName: _lastNameController.text.trim(),
       email: _showEmailField && _emailController.text.trim().isNotEmpty
@@ -114,7 +109,7 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
     HapticFeedbackHelper.medium();
 
     try {
-      final draft = _buildDraft();
+      final draft = await _buildDraft();
       final result = await _authService.sendPhoneOtp(draft.phone);
       if (!mounted) return;
 
@@ -324,7 +319,10 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                                     controller: _emailController,
                                     enabled: !_isLoading,
                                     keyboardType: TextInputType.emailAddress,
-                                    textInputAction: TextInputAction.next,
+                                    textInputAction: TextInputAction.done,
+                                    onFieldSubmitted: (_) {
+                                      if (!_isLoading) _handleContinue();
+                                    },
                                     style: fieldStyle,
                                     decoration: _fieldDecoration(
                                       label: 'Email',
@@ -384,79 +382,6 @@ class _ClientRegisterPageState extends State<ClientRegisterPage> {
                                     ),
                                   ),
                                 ),
-                        ),
-                        const SizedBox(height: 8),
-                        TextFormField(
-                          controller: _pinController,
-                          enabled: !_isLoading,
-                          obscureText: _obscurePin,
-                          keyboardType: TextInputType.visiblePassword,
-                          textInputAction: TextInputAction.next,
-                          style: fieldStyle,
-                          inputFormatters: LocalPasswordHelper.inputFormatters(),
-                          decoration: _fieldDecoration(
-                            label: 'Mot de passe',
-                            borderColor: borderColor,
-                            fillColor: fillColor,
-                            prefixIcon: Icon(
-                              Icons.lock_outline,
-                              color: secondaryColor,
-                              size: 22,
-                            ),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                _obscurePin
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                                color: secondaryColor,
-                                size: 22,
-                              ),
-                              onPressed: () =>
-                                  setState(() => _obscurePin = !_obscurePin),
-                            ),
-                          ),
-                          validator: (v) => LocalPasswordHelper.validate(v),
-                        ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _confirmPinController,
-                          enabled: !_isLoading,
-                          obscureText: _obscureConfirmPin,
-                          keyboardType: TextInputType.visiblePassword,
-                          textInputAction: TextInputAction.done,
-                          style: fieldStyle,
-                          onFieldSubmitted: (_) {
-                            if (!_isLoading) _handleContinue();
-                          },
-                          inputFormatters: LocalPasswordHelper.inputFormatters(),
-                          decoration: _fieldDecoration(
-                            label: 'Confirmer',
-                            borderColor: borderColor,
-                            fillColor: fillColor,
-                            prefixIcon: Icon(
-                              Icons.lock_outline,
-                              color: secondaryColor,
-                              size: 22,
-                            ),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                _obscureConfirmPin
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                                color: secondaryColor,
-                                size: 22,
-                              ),
-                              onPressed: () => setState(
-                                () =>
-                                    _obscureConfirmPin = !_obscureConfirmPin,
-                              ),
-                            ),
-                          ),
-                          validator: (v) =>
-                              LocalPasswordHelper.validateConfirmation(
-                            v,
-                            _pinController.text,
-                          ),
                         ),
                         const SizedBox(height: 16),
                         const RecaptchaWebHint(),

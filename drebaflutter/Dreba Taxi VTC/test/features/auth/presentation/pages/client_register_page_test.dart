@@ -21,7 +21,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  testWidgets('affiche le formulaire d’infos simplifié', (tester) async {
+  testWidgets('affiche le formulaire d’infos sans mot de passe', (tester) async {
     await pumpRegister(tester);
 
     expect(find.text('Vos infos'), findsOneWidget);
@@ -31,6 +31,9 @@ void main() {
     expect(find.text('Continuer'), findsOneWidget);
     expect(find.byType(RichText), findsWidgets);
 
+    expect(find.text('Mot de passe'), findsNothing);
+    expect(find.text('Confirmer'), findsNothing);
+    expect(find.text('Confirmer le mot de passe'), findsNothing);
     expect(find.text('Code parrain (optionnel)'), findsNothing);
     expect(find.textContaining('Étape 1 sur 2'), findsNothing);
     expect(find.text('Créer un compte'), findsNothing);

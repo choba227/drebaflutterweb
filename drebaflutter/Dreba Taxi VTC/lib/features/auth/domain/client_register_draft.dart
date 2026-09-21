@@ -10,6 +10,10 @@ class ClientRegisterDraft {
   });
 
   final String phone;
+
+  /// Secret local consommé par l'OTP existant (registerClient / loginClient).
+  /// À l'étape 1 c'est un bootstrap invisible, remplacé par le mot de passe
+  /// choisi (et confirmé) à l'étape 3. Ne jamais l'afficher.
   final String pin;
   final String firstName;
   final String lastName;

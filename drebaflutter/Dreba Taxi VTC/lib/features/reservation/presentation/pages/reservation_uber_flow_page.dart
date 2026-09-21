@@ -5355,15 +5355,32 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   Widget _buildConfirmationTripMap() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final routePoints = _routePolylines.isNotEmpty
         ? _routePolylines.first.points
         : null;
+    final customMarkers = <Marker>[
+      if (_pickupLocation != null)
+        MapUberStyleHelper.clientLocationMarker(
+          id: const MarkerId('confirm_pickup'),
+          position: _pickupLocation!,
+        ),
+      if (_destinationLocation != null)
+        MapUberStyleHelper.selectionPinMarker(
+          id: const MarkerId('confirm_destination'),
+          position: _destinationLocation!,
+          dark: isDark,
+        ),
+    ];
     return ModernMapWidget(
       key: const ValueKey('reservation_confirmation_map'),
       pickupLocation: _pickupLocation,
       destinationLocation: _destinationLocation,
       polylines: _routePolylines.isNotEmpty ? _routePolylines.toList() : null,
       routePointsForAnimation: routePoints,
+      customMarkers: customMarkers,
+      showPickupMarker: false,
+      showDestinationMarker: false,
       show3DEffect: false,
       showMyLocationButton: false,
       showZoomControls: false,

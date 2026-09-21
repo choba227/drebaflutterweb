@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
-/// Pins Dreba haute précision : A/B teardrop (pointe = lat/lng), client (disque bleu).
+/// Pins Dreba : A/B teardrop, disque bleu client, pin de sélection (tête + tige or).
 class MapUberStyleHelper {
   MapUberStyleHelper._();
 
@@ -13,39 +13,44 @@ class MapUberStyleHelper {
   static const Color pickupPinColor = Color(0xFF34C759);
   static const Color destinationPinColor = Color(0xFFFF3B30);
   static const Color clientDotColor = Color(0xFF1E88E5);
+  static const Color selectionPinGold = Color(0xFFEDAE10);
+  static const Color selectionPinHeadLight = Color(0xFF111111);
+  static const Color selectionPinHeadDark = Color(0xFFFFFFFF);
   static double get stopHue => BitmapDescriptor.hueAzure;
   static String stopLabel(int index) => '${index + 1}';
 
   static BitmapDescriptor? _pickupIconCached;
   static BitmapDescriptor? _destinationIconCached;
   static BitmapDescriptor? _clientDotIconCached;
+  static BitmapDescriptor? _selectionPinIconLight;
+  static BitmapDescriptor? _selectionPinIconDark;
 
   static Future<void> preload() async {
     await Future.wait([
       _buildPickupIcon(),
       _buildDestinationIcon(),
       _buildClientDotIcon(),
+      _buildSelectionPinIcon(dark: false),
+      _buildSelectionPinIcon(dark: true),
     ]);
   }
 
   static BitmapDescriptor get locationIcon =>
       BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
-  static BitmapDescriptor get pickupIcon =>
-      _pickupIconCached ?? locationIcon;
+  static BitmapDescriptor get pickupIcon => _pickupIconCached ?? locationIcon;
   static BitmapDescriptor get destinationIcon =>
       _destinationIconCached ?? locationIcon;
   static BitmapDescriptor get clientDotIcon =>
       _clientDotIconCached ??
       BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure);
+  static BitmapDescriptor selectionPinIcon({bool dark = false}) =>
+      (dark ? _selectionPinIconDark : _selectionPinIconLight) ?? locationIcon;
   static BitmapDescriptor get stopIcon =>
       BitmapDescriptor.defaultMarkerWithHue(stopHue);
 
   static Future<BitmapDescriptor> _buildPickupIcon() async {
     if (_pickupIconCached != null) return _pickupIconCached!;
-    final icon = await _drawTeardropPin(
-      label: 'A',
-      bgColor: pickupPinColor,
-    );
+    final icon = await _drawTeardropPin(label: 'A', bgColor: pickupPinColor);
     _pickupIconCached = icon;
     return icon;
   }
@@ -92,6 +97,109 @@ class MapUberStyleHelper {
     return _clientDotIconCached!;
   }
 
+  /// Même pin que l’overlay carte (tête + tige or), ancré sur la pointe.
+  static Future<BitmapDescriptor> _buildSelectionPinIcon({
+    required bool dark,
+  }) async {
+    final cached = dark ? _selectionPinIconDark : _selectionPinIconLight;
+    if (cached != null) return cached;
+    final icon = await _drawSelectionPin(
+      headColor: dark ? selectionPinHeadDark : selectionPinHeadLight,
+    );
+    if (dark) {
+      _selectionPinIconDark = icon;
+    } else {
+      _selectionPinIconLight = icon;
+    }
+    return icon;
+  }
+
+  static Future<BitmapDescriptor> _drawSelectionPin({
+    required Color headColor,
+  }) async {
+    const width = 56.0;
+    const height = 72.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    const cx = width / 2;
+    const gold = selectionPinGold;
+    const headRadius = 16.0;
+    const headCenterY = 18.0;
+    const headCenter = ui.Offset(cx, headCenterY);
+    const tipRadius = 5.5;
+    const tipCenter = ui.Offset(cx, height - 6);
+    const stemTop = headCenterY + headRadius;
+    const stemBottom = tipCenter.dy - tipRadius + 1;
+    const stemLen = stemBottom - stemTop;
+
+    canvas.drawCircle(
+      headCenter.translate(0, 3),
+      headRadius,
+      ui.Paint()
+        ..color = Colors.black.withValues(alpha: 0.22)
+        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 5),
+    );
+    canvas.drawCircle(headCenter, headRadius, ui.Paint()..color = headColor);
+    canvas.drawCircle(
+      headCenter,
+      headRadius,
+      ui.Paint()
+        ..color = Colors.white
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+    canvas.drawCircle(headCenter, 4.5, ui.Paint()..color = gold);
+
+    canvas.drawRRect(
+      ui.RRect.fromRectAndRadius(
+        ui.Rect.fromLTWH(cx - 1.5, stemTop, 3, stemLen),
+        const ui.Radius.circular(1.5),
+      ),
+      ui.Paint()
+        ..shader = ui.Gradient.linear(
+          ui.Offset(cx, stemTop),
+          ui.Offset(cx, stemBottom),
+          [gold, gold],
+        ),
+    );
+
+    canvas.drawOval(
+      ui.Rect.fromCenter(
+        center: ui.Offset(cx, tipCenter.dy + 2),
+        width: 14,
+        height: 5,
+      ),
+      ui.Paint()
+        ..color = Colors.black.withValues(alpha: 0.20)
+        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 2),
+    );
+    canvas.drawCircle(
+      tipCenter,
+      tipRadius + 2,
+      ui.Paint()
+        ..color = gold.withValues(alpha: 0.28)
+        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 3),
+    );
+    canvas.drawCircle(tipCenter, tipRadius, ui.Paint()..color = gold);
+    canvas.drawCircle(
+      tipCenter,
+      tipRadius,
+      ui.Paint()
+        ..color = Colors.white
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width.toInt(), height.toInt());
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    final bytes = byteData?.buffer.asUint8List();
+    if (bytes == null || bytes.isEmpty) {
+      return BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
+    }
+    return BitmapDescriptor.bytes(bytes);
+  }
+
   /// Pin goutte : la pointe basse = coordonnée exacte (anchor 0.5, 1.0).
   static Future<BitmapDescriptor> _drawTeardropPin({
     required String label,
@@ -111,11 +219,7 @@ class MapUberStyleHelper {
       ..color = Colors.black.withValues(alpha: 0.18)
       ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 3);
     canvas.drawOval(
-      ui.Rect.fromCenter(
-        center: tip.translate(0, 1),
-        width: 14,
-        height: 5,
-      ),
+      ui.Rect.fromCenter(center: tip.translate(0, 1), width: 14, height: 5),
       shadowPaint,
     );
 
@@ -211,10 +315,10 @@ class MapUberStyleHelper {
 
   /// Pin destination centré (sélection sur carte).
   static Widget centeredDestinationPin({double size = 48}) => pinBadge(
-        label: destinationLabel,
-        backgroundColor: destinationPinColor,
-        size: size,
-      );
+    label: destinationLabel,
+    backgroundColor: destinationPinColor,
+    size: size,
+  );
 
   /// Pin central étape 1 (pointe or au centre optique de la carte).
   static Widget centerMapPin({
@@ -332,6 +436,23 @@ class MapUberStyleHelper {
       anchor: const ui.Offset(0.5, 0.5),
       zIndexInt: zIndex,
       infoWindow: const InfoWindow(title: 'Ma position'),
+    );
+  }
+
+  /// Pin de sélection (même dessin que l’étape destination).
+  static Marker selectionPinMarker({
+    required MarkerId id,
+    required LatLng position,
+    bool dark = false,
+    int zIndex = 4,
+  }) {
+    return Marker(
+      markerId: id,
+      position: position,
+      icon: selectionPinIcon(dark: dark),
+      flat: false,
+      anchor: const ui.Offset(0.5, 1.0),
+      zIndexInt: zIndex,
     );
   }
 

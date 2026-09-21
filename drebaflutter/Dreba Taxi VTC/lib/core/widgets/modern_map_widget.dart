@@ -15,31 +15,44 @@ class ModernMapWidget extends StatefulWidget {
   final double? initialLng;
   final LatLng? pickupLocation;
   final LatLng? destinationLocation;
+
   /// Arrêts intermédiaires (ordre 1, 2, 3…) — pins style Uber.
   final List<LatLng>? stops;
+
   /// Position actuelle du client (affichée avec un pulse clignotant bleu).
   final LatLng? clientLocation;
   final Function(LatLng point)? onMapTap;
   final Function(LatLng point)? onMapLongPress;
   final bool show3DEffect;
   final bool showMyLocationButton;
+
   /// Afficher les contrôles de zoom natifs (+/-) en plus des gestes.
   final bool showZoomControls;
+
   /// Désactive le pan (aperçu lecture seule).
   final bool scrollGesturesEnabled;
+
   /// Désactive le zoom gestuel (aperçu lecture seule).
   final bool zoomGesturesEnabled;
+
   /// Active les animations décoratives (cercles “pulse”).
   /// Désactivé par défaut pour éviter les rebuilds fréquents sur `GoogleMap`.
   final bool animatePulse;
+
   /// Zone de recherche visible (rayon en mètres autour du pickup).
   final double? searchRadiusMeters;
   final List<Polyline>? polylines;
+
   /// Points de la route pour afficher une médiane animée (pickup → arrêts → destination).
   final List<LatLng>? routePointsForAnimation;
   final List<Marker>? customMarkers;
+
   /// Masque le pin A départ (ex. accueil : position via myLocation bleu).
   final bool showPickupMarker;
+
+  /// Masque le pin B arrivée (ex. confirmation : pin de sélection destination).
+  final bool showDestinationMarker;
+
   /// Suivi caméra style navigation (chauffeur) — pause auto si l'utilisateur pan.
   final LatLng? followTarget;
   final double? followBearing;
@@ -66,6 +79,7 @@ class ModernMapWidget extends StatefulWidget {
     this.routePointsForAnimation,
     this.customMarkers,
     this.showPickupMarker = true,
+    this.showDestinationMarker = true,
     this.followTarget,
     this.followBearing,
     this.followCamera = false,
@@ -122,7 +136,8 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
     if (widget.followCamera &&
         widget.followTarget != null &&
         !_userPausedFollow) {
-      final moved = oldWidget.followTarget == null ||
+      final moved =
+          oldWidget.followTarget == null ||
           oldWidget.followTarget!.latitude != widget.followTarget!.latitude ||
           oldWidget.followTarget!.longitude != widget.followTarget!.longitude ||
           oldWidget.followBearing != widget.followBearing;
@@ -275,7 +290,7 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
         ),
       );
     }
-    if (widget.destinationLocation != null) {
+    if (widget.showDestinationMarker && widget.destinationLocation != null) {
       markers.add(
         MapUberStyleHelper.destinationMarker(
           id: const MarkerId('destination'),
@@ -321,7 +336,8 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
     final markers = _buildMarkers();
     final polylines = _getDisplayPolylines();
     final circles = _buildPulseCircles();
-    final center = widget.pickupLocation ??
+    final center =
+        widget.pickupLocation ??
         (widget.initialLat != null && widget.initialLng != null
             ? LatLng(widget.initialLat!, widget.initialLng!)
             : const LatLng(13.5127, 2.1124));
@@ -368,8 +384,8 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       scrollGesturesEnabled: widget.scrollGesturesEnabled,
       tiltGesturesEnabled: widget.scrollGesturesEnabled,
       rotateGesturesEnabled: widget.scrollGesturesEnabled,
-      gestureRecognizers: widget.scrollGesturesEnabled ||
-              widget.zoomGesturesEnabled
+      gestureRecognizers:
+          widget.scrollGesturesEnabled || widget.zoomGesturesEnabled
           ? <Factory<OneSequenceGestureRecognizer>>{
               Factory<PanGestureRecognizer>(() => PanGestureRecognizer()),
               Factory<ScaleGestureRecognizer>(() => ScaleGestureRecognizer()),
@@ -417,9 +433,9 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
                             'Chargement de la carte…',
                             style: TextStyle(
                               fontSize: 15,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ] else ...[
@@ -446,9 +462,9 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 13,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ],
@@ -467,85 +483,86 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
                 behavior: HitTestBehavior.opaque,
                 onPointerDown: (_) {},
                 child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  if (widget.showMyLocationButton && widget.clientLocation != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Material(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        elevation: 4,
-                        child: InkWell(
-                          onTap: () => _animateCamera(
-                            widget.clientLocation!,
-                            16.0,
-                          ),
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (widget.showMyLocationButton &&
+                        widget.clientLocation != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Material(
+                          color: Colors.white,
                           borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            width: 40,
-                            height: 40,
-                            alignment: Alignment.center,
-                            child: const Icon(
-                              Icons.my_location,
-                              color: AppTheme.primaryOrange,
-                              size: 22,
+                          elevation: 4,
+                          child: InkWell(
+                            onTap: () =>
+                                _animateCamera(widget.clientLocation!, 16.0),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              width: 40,
+                              height: 40,
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.my_location,
+                                color: AppTheme.primaryOrange,
+                                size: 22,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  if (widget.showZoomControls) ...[
-                    Builder(
-                      builder: (ctx) {
-                        final scheme = Theme.of(ctx).colorScheme;
-                        return Material(
-                          color: scheme.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          elevation: 4,
-                          child: InkWell(
-                            onTap: _zoomIn,
+                    if (widget.showZoomControls) ...[
+                      Builder(
+                        builder: (ctx) {
+                          final scheme = Theme.of(ctx).colorScheme;
+                          return Material(
+                            color: scheme.surface,
                             borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
+                            elevation: 4,
+                            child: InkWell(
+                              onTap: _zoomIn,
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(Icons.add, color: scheme.onSurface),
                               ),
-                              child: Icon(Icons.add, color: scheme.onSurface),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Builder(
-                      builder: (ctx) {
-                        final scheme = Theme.of(ctx).colorScheme;
-                        return Material(
-                          color: scheme.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          elevation: 4,
-                          child: InkWell(
-                            onTap: _zoomOut,
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Builder(
+                        builder: (ctx) {
+                          final scheme = Theme.of(ctx).colorScheme;
+                          return Material(
+                            color: scheme.surface,
                             borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
+                            elevation: 4,
+                            child: InkWell(
+                              onTap: _zoomOut,
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  Icons.remove,
+                                  color: scheme.onSurface,
+                                ),
                               ),
-                              child:
-                                  Icon(Icons.remove, color: scheme.onSurface),
                             ),
-                          ),
-                        );
-                      },
-                    ),
+                          );
+                        },
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
             ),
         ],
       ),
@@ -592,7 +609,11 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
       }
     }
     if (widget.destinationLocation != null) {
-      addPulse('destination', widget.destinationLocation!, AppTheme.primaryOrange);
+      addPulse(
+        'destination',
+        widget.destinationLocation!,
+        AppTheme.primaryOrange,
+      );
     }
     // Position client (pin clignotant bleu)
     if (widget.clientLocation != null) {
@@ -616,14 +637,17 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
     final controller = await _getController();
     if (controller == null) return;
     await controller.animateCamera(
-      CameraUpdate.newCameraPosition(CameraPosition(target: target, zoom: zoom)),
+      CameraUpdate.newCameraPosition(
+        CameraPosition(target: target, zoom: zoom),
+      ),
     );
   }
 
   Future<void> _zoomIn() async {
     final controller = await _getController();
     if (controller == null) return;
-    final target = _cameraTarget ??
+    final target =
+        _cameraTarget ??
         widget.pickupLocation ??
         (widget.initialLat != null && widget.initialLng != null
             ? LatLng(widget.initialLat!, widget.initialLng!)
@@ -639,7 +663,8 @@ class _ModernMapWidgetState extends State<ModernMapWidget> {
   Future<void> _zoomOut() async {
     final controller = await _getController();
     if (controller == null) return;
-    final target = _cameraTarget ??
+    final target =
+        _cameraTarget ??
         widget.pickupLocation ??
         (widget.initialLat != null && widget.initialLng != null
             ? LatLng(widget.initialLat!, widget.initialLng!)

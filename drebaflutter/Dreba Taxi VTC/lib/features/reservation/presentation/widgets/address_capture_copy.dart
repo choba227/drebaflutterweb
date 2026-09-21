@@ -36,7 +36,7 @@ abstract final class AddressCaptureCopy {
 
   static String pickupSummary(String address) {
     final clean = address.trim();
-    if (clean.isEmpty) return 'Prise en charge confirmée';
-    return 'Prise en charge · $clean';
+    if (clean.isEmpty) return 'Départ confirmé';
+    return 'Départ · $clean';
   }
 }

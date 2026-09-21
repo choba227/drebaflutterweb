@@ -135,7 +135,7 @@ void main() {
       );
       expect(
         AddressCaptureCopy.pickupSummary('Grand Marché'),
-        'Prise en charge · Grand Marché',
+        'Départ · Grand Marché',
       );
       expect(
         AddressCaptureCopy.subtitle(AddressCapturePhase.destination),

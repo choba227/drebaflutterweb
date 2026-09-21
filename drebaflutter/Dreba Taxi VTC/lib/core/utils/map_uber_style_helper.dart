@@ -129,7 +129,7 @@ class MapUberStyleHelper {
     const tipRadius = 5.5;
     const tipCenter = ui.Offset(cx, height - 6);
     const stemTop = headCenterY + headRadius;
-    const stemBottom = tipCenter.dy - tipRadius + 1;
+    const stemBottom = (height - 6) - tipRadius + 1;
     const stemLen = stemBottom - stemTop;
 
     canvas.drawCircle(

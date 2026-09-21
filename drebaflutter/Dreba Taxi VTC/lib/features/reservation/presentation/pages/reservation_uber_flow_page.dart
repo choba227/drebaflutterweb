@@ -222,13 +222,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   /// Évite de géocoder / déplacer la destination lors d'un recentrage programmé (GPS, retour page).
   bool _suppressCameraIdle = false;
-  bool _ignoreNextCameraMoveStarted = false;
   /// Ignore les événements caméra résiduels après le recentrage pickup → destination.
   bool _addressPhaseTransitioning = false;
   DateTime? _ignoreUserCameraUntil;
 
-  /// Empêche le repli du panneau pendant un zoom/recentrage programmé de la carte.
-  bool _suppressFormCollapse = false;
   bool _userIsPanningMap = false;
   bool _isAnimatingCamera = false;
 
@@ -1475,8 +1472,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     Duration hold = const Duration(milliseconds: 1200),
   }) {
     _suppressCameraIdle = true;
-    _ignoreNextCameraMoveStarted = true;
-    _suppressFormCollapse = true;
     _ignoreUserCameraUntil = DateTime.now().add(hold);
   }
 
@@ -1508,7 +1503,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     // Uniquement l'animation GPS/programmatique en cours — pas une fenêtre
     // de 1,2 s qui avale le drag utilisateur et empêche le repli.
     if (_isAnimatingCamera) return;
-    _ignoreNextCameraMoveStarted = false;
     _userIsPanningMap = true;
     _hasUserManuallyMovedMap = true;
     _collapseAddressSheetFromMap();
@@ -1524,13 +1518,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
-  void _releaseFormCollapseSuppression() {
-    Future<void>.delayed(const Duration(milliseconds: 450), () {
-      if (!mounted || _inProgrammaticCameraWindow) return;
-      setState(() => _suppressFormCollapse = false);
-    });
-  }
-
   void _beginAddressPhaseTransition() {
     // Bloque seulement le géocode / lock destination des events caméra
     // résiduels — plus le repli utilisateur (1,6 s trop long).
@@ -1541,7 +1528,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       if (!mounted) return;
       _addressPhaseTransitioning = false;
       _userIsPanningMap = false;
-      _suppressFormCollapse = false;
       _suppressCameraIdle = true;
       Future<void>.delayed(const Duration(milliseconds: 220), () {
         if (!mounted) return;
@@ -1934,7 +1920,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationController.text.trim().isEmpty) {
       return;
     }
-    _suppressFormCollapse = true;
     try {
       final ctrl = await _mapCompleter.future;
       final southLat = pickup.latitude < dest.latitude
@@ -1959,7 +1944,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ),
       );
     } catch (_) {}
-    _releaseFormCollapseSuppression();
   }
 
   Future<void> _moveMapTo(
@@ -1970,8 +1954,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (programmatic) {
       _isAnimatingCamera = true;
       _armProgrammaticCamera();
-    } else {
-      _suppressFormCollapse = true;
     }
     final nextZoom = zoom ??
         (_isPickupPhase ? _pickupMapZoom : _destinationMapZoom);
@@ -1987,7 +1969,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     } finally {
       _isAnimatingCamera = false;
     }
-    _releaseFormCollapseSuppression();
   }
 
   void _followRefinedPickupOnMap(LatLng point) {

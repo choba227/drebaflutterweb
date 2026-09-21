@@ -226,7 +226,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// Ignore les événements caméra résiduels après le recentrage pickup → destination.
   bool _addressPhaseTransitioning = false;
   DateTime? _ignoreUserCameraUntil;
-  DateTime? _ignoreCollapseUntil;
 
   /// Empêche le repli du panneau pendant un zoom/recentrage programmé de la carte.
   bool _suppressFormCollapse = false;
@@ -533,7 +532,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                     _pickupLocation != null &&
                     !_hasUserManuallyMovedMap &&
                     _isPickupPhase) {
-                  _holdSheetOpen();
                   _moveMapTo(
                     _pickupLocation!,
                     programmatic: true,
@@ -1451,9 +1449,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationSuggestions = [];
         _showDestinationSuggestions = false;
       }
-      if (!_mustKeepSheetOpen) {
-        _setFormCollapsed(true);
-      }
+      _setFormCollapsed(true);
     });
     if (_isPickupPhase) _stopPickupRefinement();
     _triggerCenterPinDropFeedback();
@@ -1474,11 +1470,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     return until != null && DateTime.now().isBefore(until);
   }
 
-  bool get _mustKeepSheetOpen {
-    final until = _ignoreCollapseUntil;
-    return until != null && DateTime.now().isBefore(until);
-  }
-
   void _armProgrammaticCamera({
     Duration hold = const Duration(milliseconds: 1200),
   }) {
@@ -1488,43 +1479,32 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _ignoreUserCameraUntil = DateTime.now().add(hold);
   }
 
-  /// Empêche le resize carte / GPS de refermer le sheet juste après une ouverture.
-  void _holdSheetOpen({
-    Duration hold = const Duration(milliseconds: 1400),
-  }) {
-    _userIsPanningMap = false;
-    _ignoreCollapseUntil = DateTime.now().add(hold);
-    _armProgrammaticCamera(hold: hold);
-  }
-
   void _setFormCollapsed(bool collapsed) {
     if (_formCollapsedNotifier.value == collapsed) return;
     _formCollapsedNotifier.value = collapsed;
   }
 
   void _collapseAddressSheetFromMap() {
-    if (_mustKeepSheetOpen) return;
     _collapseAddressSheetFromUser();
   }
 
   /// Chevron / poignée : toujours replier, sans toucher à la caméra.
   void _collapseAddressSheetFromUser() {
     _formReappearTimer?.cancel();
-    _ignoreCollapseUntil = null;
     FocusManager.instance.primaryFocus?.unfocus();
     _showPickupSuggestions = false;
     _showDestinationSuggestions = false;
     _setFormCollapsed(true);
   }
 
+  /// Uniquement un tap utilisateur sur le modal (poignée, champ, micro).
   void _expandAddressSheet() {
     _formReappearTimer?.cancel();
-    _holdSheetOpen();
     _setFormCollapsed(false);
   }
 
   void _onCameraMoveStarted() {
-    if (_mustKeepSheetOpen || _inProgrammaticCameraWindow) return;
+    if (_inProgrammaticCameraWindow) return;
     if (_ignoreNextCameraMoveStarted ||
         _suppressCameraIdle ||
         _suppressFormCollapse) {
@@ -1538,8 +1518,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _onCameraMove(CameraPosition position) {
     _lastCameraTarget = position.target;
-    if (_mustKeepSheetOpen ||
-        _inProgrammaticCameraWindow ||
+    if (_inProgrammaticCameraWindow ||
         _suppressFormCollapse ||
         _suppressCameraIdle) {
       return;
@@ -1561,7 +1540,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     // résiduels — plus le repli utilisateur (1,6 s trop long).
     _addressPhaseTransitioning = true;
     _userIsPanningMap = false;
-    _holdSheetOpen(hold: const Duration(milliseconds: 1400));
+    _armProgrammaticCamera(hold: const Duration(milliseconds: 1400));
     Future<void>.delayed(const Duration(milliseconds: 1400), () {
       if (!mounted) return;
       _addressPhaseTransitioning = false;
@@ -2125,7 +2104,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     FocusScope.of(context).unfocus();
     _formReappearTimer?.cancel();
     _beginAddressPhaseTransition();
-    _holdSheetOpen();
     setState(() {
       _addressPhase = AddressCapturePhase.destination;
       _isVoiceListening = false;
@@ -2158,7 +2136,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     FocusScope.of(context).unfocus();
     _formReappearTimer?.cancel();
     _beginAddressPhaseTransition();
-    _holdSheetOpen();
     setState(() {
       _addressPhase = AddressCapturePhase.pickup;
       _isVoiceListening = false;
@@ -2223,7 +2200,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         text: text,
         selection: TextSelection.collapsed(offset: text.length),
       );
-      _expandAddressSheet();
       setState(() {
         _showPickupSuggestions = true;
         _showDestinationSuggestions = false;
@@ -2262,7 +2238,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    _expandAddressSheet();
     setState(() {
       _showDestinationSuggestions = true;
       _showPickupSuggestions = false;
@@ -2478,7 +2453,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _hasUserManuallyMovedMap = false;
         _invalidatePriceQuote();
       });
-      _holdSheetOpen();
       _moveMapTo(latLng, programmatic: true, zoom: _pickupMapZoom);
       _scheduleRoutePolyline();
       _startPickupRefinement(pos.accuracy);

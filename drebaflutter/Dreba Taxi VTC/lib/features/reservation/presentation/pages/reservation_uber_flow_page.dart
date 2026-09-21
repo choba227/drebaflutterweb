@@ -9,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../../core/config/google_maps_config.dart';
 import '../../../../core/constants/map_bounds.dart';
@@ -33,6 +34,7 @@ import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/booking_publication_draft_store.dart';
 import '../../../../core/utils/firestore_error_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/widgets/map_overlay_interceptor.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
@@ -128,8 +130,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   String? _clientId;
   String _clientName = '';
 
-  /// Formulaire rétracté pour voir la carte ; réapparaît après 1 s une fois la destination connue (carte/pin).
-  bool _formCollapsed = false;
+  /// Formulaire rétracté pour voir la carte. ValueNotifier : ouvrir / replier
+  /// le sheet SANS setState du parent, donc SANS rebuild/resize de GoogleMap.
+  /// true = rétracté ; ne s'ouvre que si l'utilisateur tape le modal.
+  final ValueNotifier<bool> _formCollapsedNotifier = ValueNotifier<bool>(true);
   Timer? _formReappearTimer;
 
   // Étape 1 : carte + repère destination
@@ -218,13 +222,12 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   /// Évite de géocoder / déplacer la destination lors d'un recentrage programmé (GPS, retour page).
   bool _suppressCameraIdle = false;
-  bool _ignoreNextCameraMoveStarted = false;
   /// Ignore les événements caméra résiduels après le recentrage pickup → destination.
   bool _addressPhaseTransitioning = false;
+  DateTime? _ignoreUserCameraUntil;
 
-  /// Empêche le repli du panneau pendant un zoom/recentrage programmé de la carte.
-  bool _suppressFormCollapse = false;
   bool _userIsPanningMap = false;
+  bool _isAnimatingCamera = false;
 
   /// L'utilisateur a déplacé la carte manuellement — ne plus recentrer sur le GPS.
   bool _hasUserManuallyMovedMap = false;
@@ -373,6 +376,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _pickupController.text = address;
       _pickupCoordsLocked = true;
       _addressPhase = AddressCapturePhase.destination;
+      _formCollapsedNotifier.value = false;
       setState(() {});
     }
   }
@@ -413,6 +417,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _destinationCoordsLocked = true;
       _addressPhase = AddressCapturePhase.destination;
     }
+    _formCollapsedNotifier.value = false;
     setState(() {});
     _scheduleRoutePolyline();
   }
@@ -1208,6 +1213,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     _pickupController.dispose();
     _passengerNameController.dispose();
     _passengerPhoneController.dispose();
+    _formCollapsedNotifier.dispose();
     super.dispose();
   }
 
@@ -1443,7 +1449,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationSuggestions = [];
         _showDestinationSuggestions = false;
       }
-      _formCollapsed = true;
+      _setFormCollapsed(true);
     });
     if (_isPickupPhase) _stopPickupRefinement();
     _triggerCenterPinDropFeedback();
@@ -1459,25 +1465,46 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     setState(() => _centerPinDropNonce++);
   }
 
+  bool get _inProgrammaticCameraWindow {
+    final until = _ignoreUserCameraUntil;
+    return until != null && DateTime.now().isBefore(until);
+  }
+
+  void _armProgrammaticCamera({
+    Duration hold = const Duration(milliseconds: 1200),
+  }) {
+    _suppressCameraIdle = true;
+    _ignoreUserCameraUntil = DateTime.now().add(hold);
+  }
+
+  void _setFormCollapsed(bool collapsed) {
+    if (_formCollapsedNotifier.value == collapsed) return;
+    _formCollapsedNotifier.value = collapsed;
+  }
+
   void _collapseAddressSheetFromMap() {
-    if (_formCollapsed) return;
+    _collapseAddressSheetFromUser();
+  }
+
+  /// Chevron / poignée : toujours replier, sans toucher à la caméra.
+  void _collapseAddressSheetFromUser() {
     _formReappearTimer?.cancel();
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _formCollapsed = true;
-      _showPickupSuggestions = false;
-      _showDestinationSuggestions = false;
-    });
+    _showPickupSuggestions = false;
+    _showDestinationSuggestions = false;
+    _setFormCollapsed(true);
+  }
+
+  /// Uniquement un tap utilisateur sur le modal (poignée, champ, micro).
+  void _expandAddressSheet() {
+    _formReappearTimer?.cancel();
+    _setFormCollapsed(false);
   }
 
   void _onCameraMoveStarted() {
-    if (_ignoreNextCameraMoveStarted ||
-        _suppressCameraIdle ||
-        _suppressFormCollapse ||
-        _addressPhaseTransitioning) {
-      _ignoreNextCameraMoveStarted = false;
-      return;
-    }
+    // Uniquement l'animation GPS/programmatique en cours — pas une fenêtre
+    // de 1,2 s qui avale le drag utilisateur et empêche le repli.
+    if (_isAnimatingCamera || _addressPhaseTransitioning) return;
     _userIsPanningMap = true;
     _hasUserManuallyMovedMap = true;
     _collapseAddressSheetFromMap();
@@ -1485,7 +1512,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _onCameraMove(CameraPosition position) {
     _lastCameraTarget = position.target;
-    if (_suppressFormCollapse ||
+    if (_isAnimatingCamera ||
         _suppressCameraIdle ||
         _addressPhaseTransitioning) {
       return;
@@ -1495,26 +1522,17 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     }
   }
 
-  void _releaseFormCollapseSuppression() {
-    Future<void>.delayed(const Duration(milliseconds: 450), () {
-      if (!mounted || _addressPhaseTransitioning) return;
-      setState(() => _suppressFormCollapse = false);
-    });
-  }
-
   void _beginAddressPhaseTransition() {
+    // Bloque seulement le géocode / lock destination des events caméra
+    // résiduels — plus le repli utilisateur (1,6 s trop long).
     _addressPhaseTransitioning = true;
-    _suppressFormCollapse = true;
     _userIsPanningMap = false;
-    Future<void>.delayed(const Duration(milliseconds: 1600), () {
+    _armProgrammaticCamera(hold: const Duration(milliseconds: 400));
+    Future<void>.delayed(const Duration(milliseconds: 1400), () {
       if (!mounted) return;
       _addressPhaseTransitioning = false;
-      _ignoreNextCameraMoveStarted = true;
+      _userIsPanningMap = false;
       _suppressCameraIdle = true;
-      setState(() {
-        _suppressFormCollapse = false;
-        _userIsPanningMap = false;
-      });
       Future<void>.delayed(const Duration(milliseconds: 220), () {
         if (!mounted) return;
         _suppressCameraIdle = false;
@@ -1523,6 +1541,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   }
 
   void _onCameraIdle() {
+    if (_inProgrammaticCameraWindow || _addressPhaseTransitioning) {
+      return;
+    }
     if (_suppressCameraIdle) {
       _suppressCameraIdle = false;
       return;
@@ -1596,10 +1617,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (!_destinationFocusNode.hasFocus) {
       _destinationFocusNode.requestFocus();
     }
+    _expandAddressSheet();
     setState(() {
       _showDestinationSuggestions = true;
       _showPickupSuggestions = false;
-      if (_formCollapsed) _formCollapsed = false;
     });
   }
 
@@ -1607,10 +1628,10 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     if (!_pickupFocusNode.hasFocus) {
       _pickupFocusNode.requestFocus();
     }
+    _expandAddressSheet();
     setState(() {
       _showPickupSuggestions = true;
       _showDestinationSuggestions = false;
-      if (_formCollapsed) _formCollapsed = false;
     });
   }
 
@@ -1727,8 +1748,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _centerDestination = _sanitizeCenter(_destinationLocation!);
       _destinationSuggestions = [];
       _showDestinationSuggestions = false;
-      if (_formCollapsed) _formCollapsed = false;
-      if (_canProceedToStep2) _formCollapsed = false;
       _invalidatePriceQuote();
     });
     _formReappearTimer?.cancel();
@@ -1810,7 +1829,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _pickupSuggestions = [];
       _showPickupSuggestions = false;
       _centerDestination = _sanitizeCenter(_pickupLocation!);
-      if (_canProceedToStep2) _formCollapsed = false;
       _invalidatePriceQuote();
     });
     _formReappearTimer?.cancel();
@@ -1906,7 +1924,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _destinationController.text.trim().isEmpty) {
       return;
     }
-    _suppressFormCollapse = true;
     try {
       final ctrl = await _mapCompleter.future;
       final southLat = pickup.latitude < dest.latitude
@@ -1931,7 +1948,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         ),
       );
     } catch (_) {}
-    _releaseFormCollapseSuppression();
   }
 
   Future<void> _moveMapTo(
@@ -1940,10 +1956,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     double? zoom,
   }) async {
     if (programmatic) {
-      _suppressCameraIdle = true;
-      _ignoreNextCameraMoveStarted = true;
+      _isAnimatingCamera = true;
+      _armProgrammaticCamera();
     }
-    _suppressFormCollapse = true;
     final nextZoom = zoom ??
         (_isPickupPhase ? _pickupMapZoom : _destinationMapZoom);
     try {
@@ -1955,8 +1970,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       );
     } catch (_) {
       if (programmatic) _suppressCameraIdle = false;
+    } finally {
+      _isAnimatingCamera = false;
     }
-    _releaseFormCollapseSuppression();
   }
 
   void _followRefinedPickupOnMap(LatLng point) {
@@ -1964,6 +1980,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       return;
     }
     _centerDestination = point;
+    // Modal ouvert : ne pas animer la caméra (ça bloquerait le repli au drag).
+    if (!_formCollapsedNotifier.value) return;
     _moveMapTo(point, programmatic: true, zoom: _pickupMapZoom);
   }
 
@@ -2016,7 +2034,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _addressPhase = AddressCapturePhase.pickup;
       _isVoiceListening = false;
       _isSubmitting = false;
-      _formCollapsed = false;
       _hasUserManuallyMovedMap = false;
       _initialPickupCenterDone = false;
       _destinationAddress = '';
@@ -2036,6 +2053,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _centerDestination = _sanitizeCenter(_pickupLocation!);
       }
     });
+    _setFormCollapsed(true);
     _moveMapTo(_centerDestination, programmatic: true);
   }
 
@@ -2075,7 +2093,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     setState(() {
       _addressPhase = AddressCapturePhase.destination;
       _isVoiceListening = false;
-      _formCollapsed = false;
       _showPickupSuggestions = false;
       _hasUserManuallyMovedMap = false;
       _userIsPanningMap = false;
@@ -2092,6 +2109,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         );
       }
     });
+    _setFormCollapsed(false);
     final target = _destinationLocation ?? _pickupLocation;
     if (target != null) {
       _moveMapTo(target, programmatic: true);
@@ -2107,7 +2125,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     setState(() {
       _addressPhase = AddressCapturePhase.pickup;
       _isVoiceListening = false;
-      _formCollapsed = false;
       _showDestinationSuggestions = false;
       _hasUserManuallyMovedMap = false;
       _userIsPanningMap = false;
@@ -2115,6 +2132,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _centerDestination = _sanitizeCenter(_pickupLocation!);
       }
     });
+    _setFormCollapsed(true);
     if (_pickupLocation != null) {
       _moveMapTo(
         _pickupLocation!,
@@ -2130,8 +2148,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       if (mounted) setState(() => _isVoiceListening = false);
       return;
     }
+    _expandAddressSheet();
     setState(() {
-      _formCollapsed = false;
       _isVoiceListening = true;
     });
     FocusScope.of(context).unfocus();
@@ -2171,7 +2189,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       setState(() {
         _showPickupSuggestions = true;
         _showDestinationSuggestions = false;
-        if (_formCollapsed) _formCollapsed = false;
       });
       if (!isFinal) {
         await _searchPickup(text);
@@ -2210,7 +2227,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     setState(() {
       _showDestinationSuggestions = true;
       _showPickupSuggestions = false;
-      if (_formCollapsed) _formCollapsed = false;
     });
     if (!isFinal) {
       await _searchDestination(text);
@@ -2959,7 +2975,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         profilePhotoUrl != null && profilePhotoUrl.isNotEmpty;
 
     return Scaffold(
-      resizeToAvoidBottomInset: true,
+      // Étape carte : le clavier / le sheet ne doivent JAMAIS rétrécir GoogleMap
+      // (sinon Maps JS déclenche un resize caméra). Overlay uniquement.
+      resizeToAvoidBottomInset: _step != 1,
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: appBarBg,
@@ -2975,6 +2993,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       _step--;
                       if (_step == 1) {
                         _addressPhase = AddressCapturePhase.destination;
+                        _setFormCollapsed(false);
                       }
                     });
                   } else if (_isDestinationPhase) {
@@ -3076,238 +3095,282 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     final sheetBg = isDark ? AppTheme.darkSurfaceContainer : Colors.white;
     final cardBg = isDark ? AppTheme.darkCard : Colors.white;
 
-    // Carte et panneau de recherche séparés (pas de superposition) :
-    // sur le web, la couche HTML Google Maps capte les clics à travers les widgets Flutter.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    // Overlay strict : GoogleMap est Positioned.fill à taille constante.
+    // Le sheet / le clavier s'ouvrent AU-DESSUS (ValueNotifier, pas de
+    // setState parent) — jamais de Column, jamais de padding Maps, jamais
+    // de resizeToAvoidBottomInset. Sinon Maps JS recenter la caméra.
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        Expanded(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              GoogleMap(
-                key: const ValueKey('reservation_map_step1'),
-                initialCameraPosition: CameraPosition(
-                  target: _centerDestination,
-                  zoom: _isPickupPhase ? _pickupMapZoom : 16.0,
-                ),
-                markers: _buildStep1Markers(),
-                circles: _buildStep1LocationCircles(),
-                polylines: _isDestinationPhase ? _routePolylines : {},
-                minMaxZoomPreference: const MinMaxZoomPreference(10, 19),
-                cameraTargetBounds: CameraTargetBounds(MapBounds.niamey),
-                myLocationEnabled: _isMyLocationLayerEnabled && !kIsWeb,
-                myLocationButtonEnabled: false,
-                zoomControlsEnabled: false,
-                webCameraControlEnabled: false,
-                compassEnabled: false,
-                zoomGesturesEnabled: true,
-                scrollGesturesEnabled: true,
-                tiltGesturesEnabled: false,
-                rotateGesturesEnabled: false,
-                mapType: MapType.normal,
-                mapToolbarEnabled: false,
-                style: isDark
-                    ? GoogleMapsConfig.mapStyleDark
-                    : (_isWeakConnection
-                          ? GoogleMapsConfig.mapStyleEconomy
-                          : GoogleMapsConfig.mapStyleDrebaLight),
-                onMapCreated: (ctrl) {
-                  if (!_mapCompleter.isCompleted) {
-                    _mapCompleter.complete(ctrl);
-                  }
-                },
-                onTap: _onMapTap,
-                onCameraMoveStarted: _onCameraMoveStarted,
-                onCameraMove: _onCameraMove,
-                onCameraIdle: _onCameraIdle,
+        Positioned.fill(
+          child: MediaQuery.removeViewInsets(
+            context: context,
+            removeBottom: true,
+            child: GoogleMap(
+              key: const ValueKey('reservation_map_step1'),
+              padding: EdgeInsets.zero,
+              initialCameraPosition: CameraPosition(
+                target: _centerDestination,
+                zoom: _isPickupPhase ? _pickupMapZoom : 16.0,
               ),
-              // Zone top-map : favoris au-dessus, chip GPS discrète en dessous (sans collision).
-              if (widget.embeddedInDashboard || _lastPickupAccuracy != null)
-                Positioned(
-                  top: 10,
-                  left: 0,
-                  right: 0,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (widget.embeddedInDashboard)
-                        const FrequentPlaceSuggestionBanner(),
-                      if (_lastPickupAccuracy != null)
-                        Padding(
-                          padding: EdgeInsets.only(
-                            left: 14,
-                            top: widget.embeddedInDashboard ? 8 : 0,
+              markers: _buildStep1Markers(),
+              circles: _buildStep1LocationCircles(),
+              polylines: _isDestinationPhase ? _routePolylines : {},
+              minMaxZoomPreference: const MinMaxZoomPreference(10, 19),
+              cameraTargetBounds: CameraTargetBounds(MapBounds.niamey),
+              myLocationEnabled: _isMyLocationLayerEnabled && !kIsWeb,
+              myLocationButtonEnabled: false,
+              zoomControlsEnabled: false,
+              webCameraControlEnabled: false,
+              compassEnabled: false,
+              zoomGesturesEnabled: true,
+              scrollGesturesEnabled: true,
+              tiltGesturesEnabled: false,
+              rotateGesturesEnabled: false,
+              mapType: MapType.normal,
+              mapToolbarEnabled: false,
+              style: isDark
+                  ? GoogleMapsConfig.mapStyleDark
+                  : (_isWeakConnection
+                        ? GoogleMapsConfig.mapStyleEconomy
+                        : GoogleMapsConfig.mapStyleDrebaLight),
+              onMapCreated: (ctrl) {
+                if (!_mapCompleter.isCompleted) {
+                  _mapCompleter.complete(ctrl);
+                }
+              },
+              onTap: _onMapTap,
+              onCameraMoveStarted: _onCameraMoveStarted,
+              onCameraMove: _onCameraMove,
+              onCameraIdle: _onCameraIdle,
+            ),
+          ),
+        ),
+        if (widget.embeddedInDashboard || _lastPickupAccuracy != null)
+          Positioned(
+            top: 10,
+            left: 0,
+            right: 0,
+            child: PointerInterceptor(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.embeddedInDashboard)
+                    const FrequentPlaceSuggestionBanner(),
+                  if (_lastPickupAccuracy != null)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        left: 14,
+                        top: widget.embeddedInDashboard ? 8 : 0,
+                      ),
+                      child: IgnorePointer(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
                           ),
-                          child: IgnorePointer(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 7,
+                          decoration: BoxDecoration(
+                            color: cardBg.withValues(alpha: 0.96),
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.28 : 0.10,
+                                ),
+                                blurRadius: 14,
+                                offset: const Offset(0, 3),
                               ),
-                              decoration: BoxDecoration(
-                                color: cardBg.withValues(alpha: 0.96),
-                                borderRadius: BorderRadius.circular(24),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(
-                                      alpha: isDark ? 0.28 : 0.10,
-                                    ),
-                                    blurRadius: 14,
-                                    offset: const Offset(0, 3),
-                                  ),
-                                ],
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.gps_fixed_rounded,
+                                size: 13,
+                                color: isDark
+                                    ? AppTheme.darkTextSecondary
+                                    : AppTheme.grey600,
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.gps_fixed_rounded,
-                                    size: 13,
-                                    color: isDark
-                                        ? AppTheme.darkTextSecondary
-                                        : AppTheme.grey600,
+                              const SizedBox(width: 6),
+                              Text(
+                                _isPickupAccuracyRefining &&
+                                        _lastPickupAccuracy! >
+                                            _goodAccuracyMeters
+                                    ? 'Précision ±${_lastPickupAccuracy!.round()} m · affinage…'
+                                    : 'Précision ±${_lastPickupAccuracy!.round()} m',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.1,
+                                  color: theme.colorScheme.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        Align(
+          alignment: Alignment.center,
+          child: IgnorePointer(
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey<int>(_centerPinDropNonce),
+              tween: Tween<double>(begin: -48, end: -32),
+              duration: const Duration(milliseconds: 380),
+              curve: Curves.easeOutBack,
+              builder: (context, y, child) =>
+                  Transform.translate(offset: Offset(0, y), child: child),
+              child: MapUberStyleHelper.centerMapPin(
+                headColor: theme.colorScheme.onSurface,
+                stemColor: AppTheme.primaryOrange,
+                tipColor: AppTheme.accentGold,
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _formCollapsedNotifier,
+            builder: (context, collapsed, _) {
+              final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+              final screenHeight = MediaQuery.sizeOf(context).height;
+              final collapsedMax = ((_isDestinationPhase && _canProceedToStep2) ||
+                      (_isPickupPhase && _canProceedFromPickup))
+                  ? 0.38
+                  : 0.28;
+              return Padding(
+                padding: EdgeInsets.only(bottom: keyboardInset),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 14, bottom: 10),
+                        child: MapOverlayInterceptor(
+                          borderRadius: BorderRadius.circular(22),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: cardBg,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: isDark ? 0.35 : 0.14,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    _isPickupAccuracyRefining &&
-                                            _lastPickupAccuracy! >
-                                                _goodAccuracyMeters
-                                        ? 'Précision ±${_lastPickupAccuracy!.round()} m · affinage…'
-                                        : 'Précision ±${_lastPickupAccuracy!.round()} m',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.1,
-                                      color: theme.colorScheme.onSurface,
-                                    ),
-                                  ),
-                                ],
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: _isMyPositionLoading
+                                    ? null
+                                    : () {
+                                        HapticFeedbackHelper.light();
+                                        _useMyLocationForPickup();
+                                      },
+                                child: SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: _isMyPositionLoading
+                                      ? const Padding(
+                                          padding: EdgeInsets.all(12),
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: AppTheme.primaryOrange,
+                                          ),
+                                        )
+                                      : Icon(
+                                          Icons.my_location_rounded,
+                                          color: AppTheme.primaryOrange,
+                                          size: 22,
+                                        ),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                ),
-              Align(
-                alignment: Alignment.center,
-                child: IgnorePointer(
-                  child: TweenAnimationBuilder<double>(
-                    key: ValueKey<int>(_centerPinDropNonce),
-                    tween: Tween<double>(begin: -48, end: -32),
-                    duration: const Duration(milliseconds: 380),
-                    curve: Curves.easeOutBack,
-                    builder: (context, y, child) =>
-                        Transform.translate(offset: Offset(0, y), child: child),
-                    child: MapUberStyleHelper.centerMapPin(
-                      headColor: theme.colorScheme.onSurface,
-                      stemColor: AppTheme.primaryOrange,
-                      tipColor: AppTheme.accentGold,
+                      ),
                     ),
-                  ),
-                ),
-              ),
-              Positioned(
-                right: 14,
-                bottom: 16,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
+                    DecoratedBox(
                       decoration: BoxDecoration(
-                        color: cardBg,
-                        shape: BoxShape.circle,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(28),
+                        ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(
-                              alpha: isDark ? 0.35 : 0.14,
+                              alpha: isDark ? 0.40 : 0.12,
                             ),
-                            blurRadius: 16,
-                            offset: const Offset(0, 4),
+                            blurRadius: 24,
+                            offset: const Offset(0, -6),
                           ),
                         ],
                       ),
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: _isMyPositionLoading
-                              ? null
-                              : () {
-                                  HapticFeedbackHelper.light();
-                                  _useMyLocationForPickup();
-                                },
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: _isMyPositionLoading
-                                ? const Padding(
-                                    padding: EdgeInsets.all(12),
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: AppTheme.primaryOrange,
-                                    ),
-                                  )
-                                : Icon(
-                                    Icons.my_location_rounded,
-                                    color: AppTheme.primaryOrange,
-                                    size: 22,
-                                  ),
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(28),
+                        ),
+                        child: MapOverlayInterceptor(
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(28),
+                          ),
+                          child: ColoredBox(
+                            color: sheetBg,
+                            child: AnimatedSize(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              alignment: Alignment.bottomCenter,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight:
+                                      screenHeight *
+                                      (collapsed ? collapsedMax : 0.52),
+                                ),
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 220),
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  child: collapsed
+                                      ? KeyedSubtree(
+                                          key: ValueKey(
+                                            'collapsed_$_addressPhase',
+                                          ),
+                                          child: _buildCollapsedForm(),
+                                        )
+                                      : KeyedSubtree(
+                                          key: ValueKey(
+                                            'expanded_$_addressPhase',
+                                          ),
+                                          child: SingleChildScrollView(
+                                            child: _buildExpandedForm(),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: Container(
-            width: double.infinity,
-            constraints: BoxConstraints(
-              maxHeight:
-                  MediaQuery.sizeOf(context).height *
-                  (_formCollapsed
-                      ? (((_isDestinationPhase && _canProceedToStep2) ||
-                                (_isPickupPhase && _canProceedFromPickup))
-                            ? 0.44
-                            : 0.32)
-                      : 0.58),
-            ),
-            decoration: BoxDecoration(
-              color: sheetBg,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.40 : 0.12),
-                  blurRadius: 24,
-                  offset: const Offset(0, -6),
-                ),
-              ],
-            ),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: _formCollapsed
-                  ? KeyedSubtree(
-                      key: ValueKey('collapsed_$_addressPhase'),
-                      child: _buildCollapsedForm(),
-                    )
-                  : KeyedSubtree(
-                      key: ValueKey('expanded_$_addressPhase'),
-                      child: SingleChildScrollView(child: _buildExpandedForm()),
-                    ),
-            ),
+              );
+            },
           ),
         ),
       ],
@@ -3353,14 +3416,23 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 14),
-              decoration: BoxDecoration(
-                color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
-                borderRadius: BorderRadius.circular(4),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedbackHelper.light();
+              _expandAddressSheet();
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(28, 8, 28, 14),
+              child: Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: isDark ? AppTheme.darkBorder : AppTheme.grey300,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
               ),
             ),
           ),
@@ -3370,7 +3442,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
             child: InkWell(
               onTap: () {
                 HapticFeedbackHelper.light();
-                setState(() => _formCollapsed = false);
+                _expandAddressSheet();
               },
               borderRadius: BorderRadius.circular(16),
               child: Padding(
@@ -3556,9 +3628,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
               behavior: HitTestBehavior.opaque,
               onTap: () {
                 HapticFeedbackHelper.light();
-                _formReappearTimer?.cancel();
-                FocusManager.instance.primaryFocus?.unfocus();
-                setState(() => _formCollapsed = true);
+                _collapseAddressSheetFromUser();
               },
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(28, 8, 28, 12),
@@ -3593,8 +3663,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                   customBorder: const CircleBorder(),
                   onTap: () {
                     HapticFeedbackHelper.light();
-                    _formReappearTimer?.cancel();
-                    setState(() => _formCollapsed = true);
+                    _collapseAddressSheetFromUser();
                   },
                   child: Padding(
                     padding: const EdgeInsets.all(8),

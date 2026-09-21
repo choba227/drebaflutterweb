@@ -38,6 +38,7 @@ dependencies:
 
   # Maps & Location
   google_maps_flutter: ^2.14.2
+  pointer_interceptor: ^0.10.1
   geolocator: ^14.0.2
   geocoding: ^4.0.0
   location: ^8.0.1

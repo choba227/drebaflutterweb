@@ -627,6 +627,9 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
 
     return Scaffold(
+      // Accueil (carte) : ne pas rétrécir le body quand le sheet / clavier
+      // s'ouvre — sinon GoogleMap resize et la caméra saute.
+      resizeToAvoidBottomInset: _tabController.index != 0,
       backgroundColor: scaffoldBg,
       body: Stack(
         children: [

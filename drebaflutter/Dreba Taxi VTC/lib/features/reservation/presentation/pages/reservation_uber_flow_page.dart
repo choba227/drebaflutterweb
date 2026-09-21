@@ -34,6 +34,7 @@ import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/booking_publication_draft_store.dart';
 import '../../../../core/utils/firestore_error_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/widgets/map_overlay_interceptor.dart';
 import '../../../../core/widgets/modern_map_widget.dart';
 import '../../../../core/utils/map_uber_style_helper.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
@@ -131,8 +132,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   /// Formulaire rétracté pour voir la carte. ValueNotifier : ouvrir / replier
   /// le sheet SANS setState du parent, donc SANS rebuild/resize de GoogleMap.
-  final ValueNotifier<bool> _formCollapsedNotifier = ValueNotifier<bool>(false);
-  bool _sheetPinnedCollapsed = false;
+  /// true = rétracté ; ne s'ouvre que si l'utilisateur tape le modal.
+  final ValueNotifier<bool> _formCollapsedNotifier = ValueNotifier<bool>(true);
   Timer? _formReappearTimer;
 
   // Étape 1 : carte + repère destination
@@ -1451,12 +1452,9 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _showDestinationSuggestions = false;
       }
       if (!_mustKeepSheetOpen) {
-        _sheetPinnedCollapsed = true;
+        _setFormCollapsed(true);
       }
     });
-    if (!_mustKeepSheetOpen) {
-      _setFormCollapsed(true);
-    }
     if (_isPickupPhase) _stopPickupRefinement();
     _triggerCenterPinDropFeedback();
     // programmatic: true → idle suppress, pin reste sur le tap, pas de conflit lock.
@@ -1512,7 +1510,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
   /// Chevron / poignée : toujours replier, sans toucher à la caméra.
   void _collapseAddressSheetFromUser() {
     _formReappearTimer?.cancel();
-    _sheetPinnedCollapsed = true;
     _ignoreCollapseUntil = null;
     FocusManager.instance.primaryFocus?.unfocus();
     _showPickupSuggestions = false;
@@ -1522,7 +1519,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
 
   void _expandAddressSheet() {
     _formReappearTimer?.cancel();
-    _sheetPinnedCollapsed = false;
     _holdSheetOpen();
     _setFormCollapsed(false);
   }
@@ -2073,7 +2069,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
       _addressPhase = AddressCapturePhase.pickup;
       _isVoiceListening = false;
       _isSubmitting = false;
-      _sheetPinnedCollapsed = false;
       _hasUserManuallyMovedMap = false;
       _initialPickupCenterDone = false;
       _destinationAddress = '';
@@ -2093,7 +2088,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _centerDestination = _sanitizeCenter(_pickupLocation!);
       }
     });
-    _setFormCollapsed(false);
+    _setFormCollapsed(true);
     _moveMapTo(_centerDestination, programmatic: true);
   }
 
@@ -2134,7 +2129,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     setState(() {
       _addressPhase = AddressCapturePhase.destination;
       _isVoiceListening = false;
-      _sheetPinnedCollapsed = false;
       _showPickupSuggestions = false;
       _hasUserManuallyMovedMap = false;
       _userIsPanningMap = false;
@@ -2151,7 +2145,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         );
       }
     });
-    _setFormCollapsed(false);
+    _setFormCollapsed(true);
     final target = _destinationLocation ?? _pickupLocation;
     if (target != null) {
       _moveMapTo(target, programmatic: true);
@@ -2168,7 +2162,6 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
     setState(() {
       _addressPhase = AddressCapturePhase.pickup;
       _isVoiceListening = false;
-      _sheetPinnedCollapsed = false;
       _showDestinationSuggestions = false;
       _hasUserManuallyMovedMap = false;
       _userIsPanningMap = false;
@@ -2176,7 +2169,7 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
         _centerDestination = _sanitizeCenter(_pickupLocation!);
       }
     });
-    _setFormCollapsed(false);
+    _setFormCollapsed(true);
     if (_pickupLocation != null) {
       _moveMapTo(
         _pickupLocation!,
@@ -3303,7 +3296,8 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                       alignment: Alignment.centerRight,
                       child: Padding(
                         padding: const EdgeInsets.only(right: 14, bottom: 10),
-                        child: PointerInterceptor(
+                        child: MapOverlayInterceptor(
+                          borderRadius: BorderRadius.circular(22),
                           child: Container(
                             decoration: BoxDecoration(
                               color: cardBg,
@@ -3351,48 +3345,63 @@ class _ReservationUberFlowPageState extends State<ReservationUberFlowPage>
                         ),
                       ),
                     ),
-                    PointerInterceptor(
-                      child: AnimatedSize(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        alignment: Alignment.bottomCenter,
-                        child: Container(
-                          width: double.infinity,
-                          constraints: BoxConstraints(
-                            maxHeight:
-                                screenHeight *
-                                (collapsed ? collapsedMax : 0.52),
-                          ),
-                          decoration: BoxDecoration(
-                            color: sheetBg,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(28),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(28),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: isDark ? 0.40 : 0.12,
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: isDark ? 0.40 : 0.12,
-                                ),
-                                blurRadius: 24,
-                                offset: const Offset(0, -6),
-                              ),
-                            ],
+                            blurRadius: 24,
+                            offset: const Offset(0, -6),
                           ),
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 220),
-                            switchInCurve: Curves.easeOutCubic,
-                            switchOutCurve: Curves.easeInCubic,
-                            child: collapsed
-                                ? KeyedSubtree(
-                                    key: ValueKey('collapsed_$_addressPhase'),
-                                    child: _buildCollapsedForm(),
-                                  )
-                                : KeyedSubtree(
-                                    key: ValueKey('expanded_$_addressPhase'),
-                                    child: SingleChildScrollView(
-                                      child: _buildExpandedForm(),
-                                    ),
-                                  ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(28),
+                        ),
+                        child: MapOverlayInterceptor(
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(28),
+                          ),
+                          child: ColoredBox(
+                            color: sheetBg,
+                            child: AnimatedSize(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              alignment: Alignment.bottomCenter,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight:
+                                      screenHeight *
+                                      (collapsed ? collapsedMax : 0.52),
+                                ),
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 220),
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  child: collapsed
+                                      ? KeyedSubtree(
+                                          key: ValueKey(
+                                            'collapsed_$_addressPhase',
+                                          ),
+                                          child: _buildCollapsedForm(),
+                                        )
+                                      : KeyedSubtree(
+                                          key: ValueKey(
+                                            'expanded_$_addressPhase',
+                                          ),
+                                          child: SingleChildScrollView(
+                                            child: _buildExpandedForm(),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),

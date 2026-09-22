@@ -894,25 +894,38 @@ async function getWhatsAppStatus(data, context) {
   return { ok: true, ...publicWhatsAppStatus(config) };
 }
 
+function httpsCallable(options, handler) {
+  const region = functions.region('us-central1');
+  const runtime = options ? region.runWith(options) : region;
+  return runtime.https.onCall(handler);
+}
+
 function bindExports(helpers) {
   return {
-    previewMessagingAudience: functions
-      .runWith({ timeoutSeconds: 120, memory: '512MB' })
-      .https.onCall((data, context) => previewAudience(data, context)),
-    dispatchMessagingCampaign: functions
-      .runWith({ timeoutSeconds: 540, memory: '1GB' })
-      .https.onCall((data, context) => dispatchCampaign(data, context, helpers)),
-    processMessagingCampaignBatch: functions
-      .runWith({ timeoutSeconds: 540, memory: '1GB' })
-      .https.onCall((data, context) => processBatch(data, context, helpers)),
-    processDueMessagingCampaigns: functions
-      .runWith({ timeoutSeconds: 540, memory: '1GB' })
-      .https.onCall((data, context) => processDue(data, context, helpers)),
-    sendDirectWhatsApp: functions
-      .runWith({ timeoutSeconds: 120, memory: '256MB' })
-      .https.onCall((data, context) => sendDirectWhatsApp(data, context)),
-    getWhatsAppConfigStatus: functions
-      .https.onCall((data, context) => getWhatsAppStatus(data, context)),
+    previewMessagingAudience: httpsCallable(
+      { timeoutSeconds: 120, memory: '512MB' },
+      (data, context) => previewAudience(data, context),
+    ),
+    dispatchMessagingCampaign: httpsCallable(
+      { timeoutSeconds: 540, memory: '1GB' },
+      (data, context) => dispatchCampaign(data, context, helpers),
+    ),
+    processMessagingCampaignBatch: httpsCallable(
+      { timeoutSeconds: 540, memory: '1GB' },
+      (data, context) => processBatch(data, context, helpers),
+    ),
+    processDueMessagingCampaigns: httpsCallable(
+      { timeoutSeconds: 540, memory: '1GB' },
+      (data, context) => processDue(data, context, helpers),
+    ),
+    sendDirectWhatsApp: httpsCallable(
+      { timeoutSeconds: 120, memory: '256MB' },
+      (data, context) => sendDirectWhatsApp(data, context),
+    ),
+    getWhatsAppConfigStatus: httpsCallable(
+      null,
+      (data, context) => getWhatsAppStatus(data, context),
+    ),
   };
 }
 

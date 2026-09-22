@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "586452104652-a8sb7facg83cndgo6itfit7c0cc0e6nj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.dreba.taxivtc",
+            "certificate_hash": "b42ca70fe70529b3606ed9527ff849e90fefd1ea"
+          }
+        },
+        {
           "client_id": "586452104652-gjr3ccichef93d5a31078o6ildft4ic5.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

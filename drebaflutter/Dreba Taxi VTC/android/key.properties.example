@@ -1,5 +1,5 @@
-storePassword=VOTRE_MOT_DE_PASSE_KEYSTORE
-keyPassword=VOTRE_MOT_DE_PASSE_KEYSTORE
+storePassword=VOTRE-MOT
+keyPassword=VOTRE-MOT
 keyAlias=dreba
 # Cloud Cursor : /opt/cursor/artifacts/play-store-release/upload-keystore.jks
 # Local : upload-keystore.jks (dans android/)

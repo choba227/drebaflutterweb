@@ -85,4 +85,42 @@ void main() {
       );
     });
   });
+
+  group('digitalDriverPayout', () {
+    test('crédite le brut si la commission est déjà prélevée', () {
+      expect(
+        DriverBookingEarningsHelper.digitalDriverPayout(
+          rideFare: 10000,
+          netDriverEarnings: 8500,
+          tip: 0,
+          commissionAlreadyCharged: true,
+        ),
+        10000,
+      );
+    });
+
+    test('crédite le net si la commission n’est pas encore prélevée', () {
+      expect(
+        DriverBookingEarningsHelper.digitalDriverPayout(
+          rideFare: 10000,
+          netDriverEarnings: 8500,
+          tip: 500,
+          commissionAlreadyCharged: false,
+        ),
+        9000,
+      );
+    });
+
+    test('ajoute le pourboire au brut déjà commissionné', () {
+      expect(
+        DriverBookingEarningsHelper.digitalDriverPayout(
+          rideFare: 10000,
+          netDriverEarnings: 8000,
+          tip: 500,
+          commissionAlreadyCharged: true,
+        ),
+        10500,
+      );
+    });
+  });
 }

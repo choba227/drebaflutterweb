@@ -32,7 +32,7 @@ class OAuthAccountResolutionHelper {
       await context.push('/link-existing-account?role=client');
       return;
     }
-    final client = await auth.createClientFromGoogleUser();
+    final client = await auth.createClientFromOAuthUser();
     if (!context.mounted) return;
     await AppAnalyticsService.logSignUp(method: providerLabel);
     await AppAnalyticsService.setUserRole('client');

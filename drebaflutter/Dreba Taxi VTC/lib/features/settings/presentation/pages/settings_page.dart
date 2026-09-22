@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../../../../core/config/auth_feature_flags.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
@@ -232,7 +233,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ],
             ),
 
-            // Section Sécurité (MFA + Biométrie)
+            // Section Sécurité (biométrie ; MFA masqué, code conservé).
             _buildSection(
               context,
               title: l10n.settingsSectionSecurity,
@@ -266,14 +267,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       }
                     },
                   ),
-                _buildListTile(
-                  context,
-                  title: l10n.settingsMfaTitle,
-                  subtitle: l10n.settingsMfaSubtitle,
-                  trailing: Icon(Icons.chevron_right,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  onTap: () => _showMfaEnrollmentFlow(context),
-                ),
+                if (AuthFeatureFlags.showMfaSettings)
+                  _buildListTile(
+                    context,
+                    title: l10n.settingsMfaTitle,
+                    subtitle: l10n.settingsMfaSubtitle,
+                    trailing: Icon(Icons.chevron_right,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    onTap: () => _showMfaEnrollmentFlow(context),
+                  ),
               ],
             ),
 

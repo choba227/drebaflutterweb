@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/config/otp_sms_config.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/recaptcha_web_hint.dart';
 import 'otp_pin_input.dart';
 
 /// Dialog pour saisir le code SMS reçu (Phone Auth / MFA).
@@ -81,9 +80,7 @@ class _OtpCodeDialogState extends State<OtpCodeDialog> {
                   height: 1.4,
                 ),
               ),
-              const SizedBox(height: 8),
-              const RecaptchaWebHint(),
-              const SizedBox(height: 8),
+              const SizedBox(height: 16),
               OtpPinInput(
                 key: _otpKey,
                 enabled: !_loading,

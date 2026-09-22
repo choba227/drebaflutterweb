@@ -19,6 +19,7 @@ const VTC_CRITICAL_TYPES = new Set(['new_booking']);
 const VTC_URGENT_TYPES = new Set([
   'new_booking',
   'ride_chat',
+  'support_chat',
   'driver_arrived',
   'driver_en_route',
   'ride_started',
@@ -939,6 +940,7 @@ exports.notifyClientOnNotificationCreate = functions.firestore
           ...(data.ctaLabel ? { ctaLabel: String(data.ctaLabel) } : {}),
           ...(data.ctaUrl ? { ctaUrl: String(data.ctaUrl) } : {}),
           ...(data.ctaScreen ? { ctaScreen: String(data.ctaScreen) } : {}),
+          ...(data.threadId ? { threadId: String(data.threadId) } : {}),
         },
       });
 
@@ -1003,6 +1005,7 @@ exports.notifyDriverOnNotificationCreate = functions.firestore
           ...(data.ctaLabel ? { ctaLabel: String(data.ctaLabel) } : {}),
           ...(data.ctaUrl ? { ctaUrl: String(data.ctaUrl) } : {}),
           ...(data.ctaScreen ? { ctaScreen: String(data.ctaScreen) } : {}),
+          ...(data.threadId ? { threadId: String(data.threadId) } : {}),
         },
       });
 
@@ -1264,6 +1267,9 @@ exports.notifyAdminOnNotificationCreate = functions.firestore
         ...(data.clientId ? { clientId: String(data.clientId) } : {}),
         ...(data.disputeId ? { disputeId: String(data.disputeId) } : {}),
         ...(data.alertId ? { alertId: String(data.alertId) } : {}),
+        ...(data.threadId ? { threadId: String(data.threadId) } : {}),
+        ...(data.userId ? { userId: String(data.userId) } : {}),
+        ...(data.type === 'support_chat' ? { screen: 'support' } : {}),
       },
     }));
 

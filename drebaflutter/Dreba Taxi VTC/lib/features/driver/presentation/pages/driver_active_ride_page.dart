@@ -17,6 +17,7 @@ import '../../../../core/services/security_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/booking_estimate_helper.dart';
+import '../../../../core/utils/booking_navigation_helper.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
 import '../../../../core/widgets/connectivity_banner.dart';
@@ -68,6 +69,7 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       ValueNotifier<Position?>(null);
   bool _isUpdating = false;
   bool _exitScheduled = false;
+  String? _sessionDriverId;
   bool _isCancelling = false;
   Timer? _locationTimer;
   Timer? _autoCollapsePanelsTimer;
@@ -125,10 +127,16 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
       _motionTick.value++;
     });
     _loadDriverPosition();
+    SessionService.getDriverId().then((id) {
+      if (_isDisposed || !mounted) return;
+      _sessionDriverId = id;
+      _leaveIfBookingNoLongerMine(_booking);
+    });
     _bookingSubscription = _firestore.watchBooking(widget.bookingId).listen((
       b,
     ) {
       if (_isDisposed || !mounted) return;
+      if (_leaveIfBookingNoLongerMine(b)) return;
       final prevStatus = _booking?.rideStatus;
       final newStatus = b?.rideStatus ?? 'driver_approaching';
       final statusChanged = prevStatus != newStatus;
@@ -301,8 +309,39 @@ class _DriverActiveRidePageState extends State<DriverActiveRidePage> {
     }
   }
 
+  bool _leaveIfBookingNoLongerMine(Booking? booking) {
+    if (_exitScheduled || _isDisposed) return _exitScheduled;
+    final mine = _sessionDriverId;
+    if (mine == null || mine.isEmpty || booking == null) return false;
+    if (BookingNavigationHelper.isAssignedToDriver(booking, mine)) {
+      return false;
+    }
+    if ((booking.driverId ?? '').trim().isEmpty) return false;
+    _exitScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Cette course a été réattribuée à un autre chauffeur.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      context.go('/driver-dashboard?tab=0');
+    });
+    return true;
+  }
+
   Future<void> _updateDriverLocation() async {
     if (_isDisposed || _booking == null) return;
+    if (_sessionDriverId != null &&
+        !BookingNavigationHelper.isAssignedToDriver(
+          _booking,
+          _sessionDriverId,
+        )) {
+      return;
+    }
     try {
       final pos = await LocationService.getCurrentPosition(
         mode: LocationPrecisionMode.tracking,

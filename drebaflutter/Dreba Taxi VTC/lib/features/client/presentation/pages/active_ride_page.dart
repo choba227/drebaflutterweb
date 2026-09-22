@@ -405,6 +405,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   void _applyBookingUpdate(Booking booking) {
     if (_isDisposed || !mounted) return;
     final prevStatus = _booking?.rideStatus ?? '';
+    final prevDriverId = _booking?.driverId;
     final newStatus = booking.rideStatus ?? 'driver_approaching';
     setState(() {
       _booking = booking;
@@ -434,6 +435,20 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
       }
     });
     unawaited(_ensureTripRoutePolyline());
+    if (prevDriverId != null &&
+        prevDriverId.isNotEmpty &&
+        booking.driverId != null &&
+        booking.driverId!.isNotEmpty &&
+        prevDriverId != booking.driverId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${booking.driverName ?? 'Un nouveau chauffeur'} prend maintenant votre course.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
     final clientId = booking.clientId ?? '';
     if (clientId.isNotEmpty &&
         (newStatus == 'arrived_destination' ||

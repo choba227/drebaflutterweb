@@ -1651,6 +1651,10 @@ class FirestoreService {
         return const Duration(days: 7);
       case 'promo':
       case 'favorite_driver_online':
+      case 'announcement':
+      case 'info':
+      case 'alert':
+      case 'admin_message':
         return const Duration(days: 14);
       case 'recharge_approved':
       case 'recharge_rejected':
@@ -1720,6 +1724,11 @@ class FirestoreService {
           return 'driver_wallet';
         case 'cancellation_warning':
         case 'account_blocked':
+        case 'announcement':
+        case 'info':
+        case 'alert':
+        case 'admin_message':
+        case 'promo':
           return 'driver_home';
       }
       return null;
@@ -1743,6 +1752,10 @@ class FirestoreService {
         return 'client_wallet';
       case 'promo':
       case 'favorite_driver_online':
+      case 'announcement':
+      case 'info':
+      case 'alert':
+      case 'admin_message':
         return 'client_home';
       case 'account_blocked':
         return 'client_home';

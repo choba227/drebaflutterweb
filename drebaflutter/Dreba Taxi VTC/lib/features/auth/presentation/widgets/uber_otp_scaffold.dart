@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/responsive_helper.dart';
-import '../../../../core/widgets/recaptcha_web_hint.dart';
 
 /// Écran code SMS — typographie et hiérarchie type Uber.
 class UberOtpScaffold extends StatelessWidget {
@@ -82,7 +81,6 @@ class UberOtpScaffold extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 28),
-                      const RecaptchaWebHint(),
                       otpSlot,
                       if (errorText != null) ...[
                         const SizedBox(height: 14),

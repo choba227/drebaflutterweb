@@ -24,7 +24,6 @@ import '../widgets/social_auth_button.dart';
 import '../widgets/connection_status_chip.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
 import '../../../../core/utils/local_password_helper.dart';
-import '../../../../core/widgets/recaptcha_web_hint.dart';
 
 enum _DriverLoginMode { welcome, pinLogin }
 
@@ -784,7 +783,6 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                 size: 22, color: Color(0xFF1A1A1A)),
                           ),
                           const SizedBox(height: 12),
-                          const RecaptchaWebHint(),
                           AuthOptionButton(
                             onPressed:
                                 _isLoading ? null : _handleLoginWithSms,

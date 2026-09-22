@@ -8,6 +8,7 @@ import '../utils/locked_price_helper.dart';
 import 'pricing_service.dart';
 import 'wallet_service.dart';
 import 'firestore_service.dart';
+import '../utils/driver_booking_earnings_helper.dart';
 import 'payment_confirmation_service.dart';
 
 /// Service de finalisation des courses : facture, paiement, crédit chauffeur, commission admin.
@@ -274,8 +275,14 @@ class RideCompletionService {
       final driverId = booking.driverId;
       final driverEarningsNet = priceResult.driverEarnings + tip;
       final commissionAlreadyCharged = (booking.commissionDeducted ?? 0) > 0;
-      // Toujours créditer le net chauffeur (commission déjà prélevée à l'acceptation le cas échéant).
-      final driverCreditAmount = driverEarningsNet;
+      // Commission déjà sortie du crédit opérationnel à l'acceptation :
+      // créditer le tarif brut (+ pourboire). Créditer le net la compterait deux fois.
+      final driverCreditAmount = DriverBookingEarningsHelper.digitalDriverPayout(
+        rideFare: rideFare,
+        netDriverEarnings: priceResult.driverEarnings,
+        tip: tip,
+        commissionAlreadyCharged: commissionAlreadyCharged,
+      );
 
       if (clientId != null && driverId != null) {
         if (paymentMethodNorm == 'wallet') {
@@ -314,6 +321,13 @@ class RideCompletionService {
                 reason: 'wallet_debit_failed',
                 detail: 'Solde insuffisant après marquage course terminée',
               );
+              await _revertRideAfterFailedWalletDebit(
+                bookingId: bookingId,
+                driverId: driverId,
+                restoreStatus: booking.status == 'accepted'
+                    ? 'accepted'
+                    : 'in_progress',
+              );
               return RideCompletionResult(
                 success: false,
                 error:
@@ -347,7 +361,7 @@ class RideCompletionService {
             );
           }
         } else if (paymentMethodNorm == 'wallet') {
-          // Wallet : crédit immédiat (brut si commission déjà prélevée).
+          // Wallet : brut si la commission est déjà sortie du crédit opérationnel.
           // Déduit auto commissionDue si existante
           await WalletService.creditDriverWallet(
             driverId: driverId,
@@ -642,6 +656,52 @@ class RideCompletionService {
       await batch.commit();
     } catch (e) {
       debugPrint('RideCompletionService _recordRideLedger: $e');
+    }
+  }
+
+  /// Rouvre la course si le débit wallet échoue après le verrou « completed ».
+  /// N'écrase pas un chauffeur qui a déjà une autre course.
+  static Future<void> _revertRideAfterFailedWalletDebit({
+    required String bookingId,
+    required String? driverId,
+    required String restoreStatus,
+  }) async {
+    final safeStatus =
+        restoreStatus == 'accepted' ? 'accepted' : 'in_progress';
+    try {
+      final firestore = FirebaseFirestore.instance;
+      final bookingRef = firestore.collection('bookings').doc(bookingId);
+      await firestore.runTransaction((tx) async {
+        final snap = await tx.get(bookingRef);
+        if (!snap.exists) return;
+        final status = (snap.data()?['status'] ?? '').toString();
+        if (status != 'completed' && status != 'completing') return;
+        tx.update(bookingRef, {
+          'status': safeStatus,
+          'completedAt': FieldValue.delete(),
+          'invoiceId': FieldValue.delete(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        if (driverId == null || driverId.isEmpty) return;
+        final driverRef = firestore.collection('drivers').doc(driverId);
+        final driverSnap = await tx.get(driverRef);
+        if (!driverSnap.exists) return;
+        final currentBookingId =
+            driverSnap.data()?['currentBookingId']?.toString();
+        if (currentBookingId != null &&
+            currentBookingId.isNotEmpty &&
+            currentBookingId != bookingId) {
+          return;
+        }
+        tx.update(driverRef, {
+          'isOccupied': true,
+          'currentBookingId': bookingId,
+          'currentBookingStatus': safeStatus,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      });
+    } catch (e) {
+      debugPrint('RideCompletionService revert wallet debit: $e');
     }
   }
 

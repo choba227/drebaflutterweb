@@ -101,8 +101,13 @@ service cloud.firestore {
       allow create: if isAuthenticated();
       allow read: if isAuthenticated();
     }
-    match /supportThreads/{userId}/messages/{id} {
-      allow read, create: if isAuthenticated();
+    // Chat support Admin ↔ App (1 fil par utilisateur)
+    match /supportThreads/{userId} {
+      allow read, create, update, delete: if isAuthenticated();
+      match /messages/{id} {
+        allow read, create: if isAuthenticated();
+        allow update, delete: if isAuthenticated();
+      }
     }
     match /fraudAttempts/{id} {
       allow read, write: if isAuthenticated();

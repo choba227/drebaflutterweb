@@ -1621,6 +1621,7 @@ class FirestoreService {
       case 'account_blocked':
         return 'critical';
       case 'ride_chat':
+      case 'support_chat':
       case 'driver_arrived':
       case 'driver_en_route':
       case 'ride_started':
@@ -1648,6 +1649,7 @@ class FirestoreService {
       case 'booking_update':
         return const Duration(hours: 48);
       case 'ride_chat':
+      case 'support_chat':
         return const Duration(days: 7);
       case 'promo':
       case 'favorite_driver_online':
@@ -1708,6 +1710,8 @@ class FirestoreService {
       switch (t) {
         case 'new_booking':
           return 'driver_requests';
+        case 'support_chat':
+          return 'support';
         case 'ride_chat':
         case 'lost_item':
           return 'driver_active_ride';
@@ -1734,6 +1738,8 @@ class FirestoreService {
       return null;
     }
     switch (t) {
+      case 'support_chat':
+        return 'support';
       case 'ride_chat':
       case 'driver_arrived':
       case 'driver_en_route':
@@ -1773,6 +1779,11 @@ class FirestoreService {
     if (provided.isNotEmpty) return provided;
     final t = type.trim().toLowerCase();
     if (t == 'ride_chat') return null;
+    if (t == 'support_chat') {
+      final entity = (fallbackEntityId ?? '').trim();
+      if (entity.isNotEmpty) return 'support_chat:$entity';
+      return null;
+    }
     final booking = (bookingId ?? '').trim();
     if (booking.isNotEmpty) return '$t:$booking';
     final entity = (fallbackEntityId ?? '').trim();
@@ -3549,23 +3560,118 @@ class FirestoreService {
     });
   }
 
-  /// Envoie un message au support
+  /// Envoie un message au support et met à jour le fil (métadonnées + notif admin).
   Future<void> sendSupportMessage({
     required String userId,
     required String userRole,
     required String text,
+    String? userName,
+    String? userPhone,
+    String? clientId,
+    String? driverId,
   }) async {
     await _ensureAuth();
-    await _firestore
-        .collection('supportThreads')
-        .doc(userId)
-        .collection('messages')
-        .add({
-          'text': text,
-          'isFromUser': true,
-          'userRole': userRole,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+    final cleanText = text.trim();
+    if (cleanText.isEmpty || userId.trim().isEmpty) return;
+
+    final threadRef = _firestore.collection('supportThreads').doc(userId);
+    final messageRef = threadRef.collection('messages').doc();
+    final excerpt = cleanText.length > 160
+        ? '${cleanText.substring(0, 157)}...'
+        : cleanText;
+    final resolvedName = (userName ?? '').trim();
+    final resolvedPhone = (userPhone ?? '').trim();
+    final resolvedClientId = (clientId ?? '').trim();
+    final resolvedDriverId = (driverId ?? '').trim();
+
+    await _firestore.runTransaction((tx) async {
+      final snap = await tx.get(threadRef);
+      tx.set(messageRef, {
+        'text': cleanText,
+        'isFromUser': true,
+        'senderRole': 'user',
+        'userRole': userRole,
+        if (resolvedName.isNotEmpty) 'senderName': resolvedName,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      final data = <String, dynamic>{
+        'userId': userId,
+        'userRole': userRole,
+        if (resolvedName.isNotEmpty) 'userName': resolvedName,
+        if (resolvedPhone.isNotEmpty) 'userPhone': resolvedPhone,
+        if (resolvedClientId.isNotEmpty) 'clientId': resolvedClientId,
+        if (resolvedDriverId.isNotEmpty) 'driverId': resolvedDriverId,
+        'status': 'open',
+        'lastMessage': excerpt,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+        'lastSenderRole': 'user',
+        'unreadAdmin': FieldValue.increment(1),
+        'unreadUser': 0,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      if (!snap.exists) {
+        data['createdAt'] = FieldValue.serverTimestamp();
+      }
+      tx.set(threadRef, data, SetOptions(merge: true));
+    });
+
+    try {
+      await _firestore.collection('adminNotifications').add({
+        'type': 'support_chat',
+        'priority': 'high',
+        'title': userRole == 'driver'
+            ? 'Message support chauffeur'
+            : 'Message support client',
+        'message': resolvedName.isNotEmpty ? '$resolvedName: $excerpt' : excerpt,
+        'threadId': userId,
+        'userId': userId,
+        'userRole': userRole,
+        if (resolvedName.isNotEmpty) 'userName': resolvedName,
+        if (resolvedPhone.isNotEmpty) 'userPhone': resolvedPhone,
+        if (resolvedClientId.isNotEmpty) 'clientId': resolvedClientId,
+        if (resolvedDriverId.isNotEmpty) 'driverId': resolvedDriverId,
+        'isRead': false,
+        'read': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      debugPrint('⚠️ sendSupportMessage adminNotifications: $e');
+    }
+  }
+
+  /// Marque le fil comme lu côté utilisateur (réponses admin déjà vues).
+  Future<void> markSupportThreadReadByUser(String userId) async {
+    await _ensureAuth();
+    if (userId.trim().isEmpty) return;
+    final ref = _firestore.collection('supportThreads').doc(userId);
+    final snap = await ref.get();
+    if (!snap.exists) return;
+    await ref.set({
+      'unreadUser': 0,
+      'userLastReadAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  /// Stream du document fil (statut, non-lus, dernier message).
+  Stream<Map<String, dynamic>?> watchSupportThread(String userId) {
+    return Stream.fromFuture(_ensureAuth()).asyncExpand((_) {
+      return _firestore
+          .collection('supportThreads')
+          .doc(userId)
+          .snapshots()
+          .map((snap) {
+            if (!snap.exists) return null;
+            final data = snap.data() ?? <String, dynamic>{};
+            return {
+              'id': snap.id,
+              ...data,
+              'lastMessageAt': (data['lastMessageAt'] as Timestamp?)?.toDate(),
+              'createdAt': (data['createdAt'] as Timestamp?)?.toDate(),
+              'updatedAt': (data['updatedAt'] as Timestamp?)?.toDate(),
+            };
+          });
+    });
   }
 
   /// Stream des messages du support pour un utilisateur

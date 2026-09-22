@@ -39,6 +39,7 @@ function fcmScreenForType(type, role) {
   if (t === 'ride_chat') {
     return role === 'driver' ? 'driver_active_ride' : 'client_active_ride';
   }
+  if (t === 'support_chat') return 'support';
   if (t === 'new_booking') return 'driver_requests';
   if (t === 'driver_arrived' || t === 'driver_en_route') {
     return role === 'driver' ? 'driver_active_ride' : 'client_waiting';

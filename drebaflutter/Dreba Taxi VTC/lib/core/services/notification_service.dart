@@ -21,7 +21,7 @@ const String _kAndroidNotificationSound = 'dreba_notification';
 
 bool _isUrgentNotificationType(String? type, {String? urgency}) {
   // Les messages de chat ne sont jamais « urgent » (évite heads-up agressifs).
-  if (type == 'ride_chat') return false;
+  if (type == 'ride_chat' || type == 'support_chat') return false;
   if (urgency == 'critical' || urgency == 'high') return true;
   const urgent = {
     'new_booking',
@@ -480,6 +480,8 @@ class NotificationService {
         case 'alert':
         case 'admin_message':
           return '/client-dashboard?tab=0';
+        case 'support_chat':
+          return '/support';
         default:
           return '/client-dashboard?tab=0';
       }
@@ -512,6 +514,8 @@ class NotificationService {
         case 'admin_message':
         case 'promo':
           return '/driver-dashboard?tab=0';
+        case 'support_chat':
+          return '/support';
         default:
           return '/driver-dashboard?tab=1';
       }
@@ -527,6 +531,9 @@ class NotificationService {
   }) {
     final s = screen.trim().toLowerCase();
     if (s.isEmpty) return null;
+    if (s == 'support' || s == 'support_chat' || s == 'chat_support') {
+      return '/support';
+    }
     if (isDriver) {
       switch (s) {
         case 'driver_requests':
@@ -653,6 +660,21 @@ class NotificationService {
               if (s.isNotEmpty) 'screen': s,
             },
           ),
+        );
+        return;
+      }
+
+      if (type == 'support_chat' ||
+          s == 'support' ||
+          s == 'support_chat' ||
+          s == 'chat_support') {
+        _goTracked(
+          route: '/support',
+          type: type,
+          source: source,
+          isFallback: false,
+          bookingId: bookingId,
+          screen: screen,
         );
         return;
       }

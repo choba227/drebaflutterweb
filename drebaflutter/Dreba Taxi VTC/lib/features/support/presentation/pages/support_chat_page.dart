@@ -6,6 +6,7 @@ import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/haptic_feedback_helper.dart';
+import '../../../../core/utils/support_thread_identity.dart';
 
 /// Page de chat support intégré — messagerie avec l'équipe Dréba
 class SupportChatPage extends StatefulWidget {
@@ -19,10 +20,11 @@ class _SupportChatPageState extends State<SupportChatPage> {
   final _firestore = FirestoreService();
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
-  String? _userId;
-  String _userRole = 'client';
+  SupportThreadIdentity? _identity;
   bool _isLoading = true;
   bool _isSending = false;
+  int _lastMessageCount = 0;
+  bool _markedRead = false;
 
   @override
   void initState() {
@@ -38,20 +40,60 @@ class _SupportChatPageState extends State<SupportChatPage> {
   }
 
   Future<void> _loadUser() async {
-    final phone = await SessionService.getClientPhoneE164();
-    final driverId = await SessionService.getDriverId();
-    if (mounted) {
-      setState(() {
-        _userId = driverId ?? phone ?? 'anonymous';
-        _userRole = driverId != null ? 'driver' : 'client';
-        _isLoading = false;
+    final identity = SupportThreadIdentity.resolve(
+      driverId: await SessionService.getDriverId(),
+      driverName: await SessionService.getDriverName(),
+      driverPhone: await SessionService.getDriverPhoneE164(),
+      clientId: await SessionService.getClientId(),
+      clientName: await SessionService.getClientName(),
+      clientPhone: await SessionService.getClientPhoneE164(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _identity = identity;
+      _isLoading = false;
+    });
+    if (identity != null) {
+      await _markRead();
+    }
+  }
+
+  Future<void> _markRead() async {
+    final id = _identity?.threadId;
+    if (id == null) return;
+    try {
+      await _firestore.markSupportThreadReadByUser(id);
+      _markedRead = true;
+    } catch (_) {}
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  void _onMessagesUpdated(List<Map<String, dynamic>> messages) {
+    if (messages.length == _lastMessageCount) return;
+    _lastMessageCount = messages.length;
+    if (messages.isEmpty) return;
+    _scrollToBottom();
+    if (_markedRead) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _markRead();
       });
     }
   }
 
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty || _userId == null || _isSending) return;
+    final identity = _identity;
+    if (text.isEmpty || identity == null || _isSending) return;
     if (!mounted) return;
 
     HapticFeedbackHelper.medium();
@@ -60,21 +102,15 @@ class _SupportChatPageState extends State<SupportChatPage> {
 
     try {
       await _firestore.sendSupportMessage(
-        userId: _userId!,
-        userRole: _userRole,
+        userId: identity.threadId,
+        userRole: identity.userRole,
         text: text,
+        userName: identity.userName,
+        userPhone: identity.userPhone,
+        clientId: identity.clientId,
+        driverId: identity.driverId,
       );
-      if (mounted) {
-        Future.delayed(const Duration(milliseconds: 100), () {
-          if (_scrollController.hasClients) {
-            _scrollController.animateTo(
-              _scrollController.position.maxScrollExtent,
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-            );
-          }
-        });
-      }
+      if (mounted) _scrollToBottom();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -98,7 +134,8 @@ class _SupportChatPageState extends State<SupportChatPage> {
       );
     }
 
-    if (_userId == null) {
+    final identity = _identity;
+    if (identity == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Support')),
         body: Center(
@@ -132,12 +169,25 @@ class _SupportChatPageState extends State<SupportChatPage> {
     return Scaffold(
       backgroundColor: AppTheme.grey50,
       appBar: AppBar(
-        title: Text(
-          'Support Dréba',
-          style: GoogleFonts.poppins(
-            fontWeight: FontWeight.w700,
-            color: AppTheme.primaryBlack,
-          ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Support Dréba',
+              style: GoogleFonts.poppins(
+                fontWeight: FontWeight.w700,
+                color: AppTheme.primaryBlack,
+              ),
+            ),
+            Text(
+              'Réponse en direct de l\'équipe',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                color: AppTheme.grey600,
+              ),
+            ),
+          ],
         ),
         backgroundColor: Colors.white,
         elevation: 0,
@@ -151,11 +201,31 @@ class _SupportChatPageState extends State<SupportChatPage> {
       ),
       body: Column(
         children: [
+          StreamBuilder<Map<String, dynamic>?>(
+            stream: _firestore.watchSupportThread(identity.threadId),
+            builder: (context, snapshot) {
+              final status = (snapshot.data?['status'] as String?)?.trim();
+              if (status != 'closed') return const SizedBox.shrink();
+              return Container(
+                width: double.infinity,
+                color: const Color(0xFFFFF7ED),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Text(
+                  'Cette conversation est clôturée. Un nouveau message la rouvre.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: AppTheme.grey700,
+                  ),
+                ),
+              );
+            },
+          ),
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
-              stream: _firestore.watchSupportMessages(_userId!),
+              stream: _firestore.watchSupportMessages(identity.threadId),
               builder: (context, snapshot) {
                 final messages = snapshot.data ?? [];
+                _onMessagesUpdated(messages);
                 if (messages.isEmpty && !snapshot.hasError) {
                   return Center(
                     child: Padding(
@@ -201,62 +271,76 @@ class _SupportChatPageState extends State<SupportChatPage> {
                     final isFromUser = m['isFromUser'] == true;
                     return RepaintBoundary(
                       child: Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Align(
-                        alignment: isFromUser ? Alignment.centerRight : Alignment.centerLeft,
-                        child: Container(
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * 0.8,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isFromUser
-                                ? AppTheme.primaryOrange
-                                : Colors.white,
-                            borderRadius: BorderRadius.only(
-                              topLeft: const Radius.circular(16),
-                              topRight: const Radius.circular(16),
-                              bottomLeft: Radius.circular(isFromUser ? 16 : 4),
-                              bottomRight: Radius.circular(isFromUser ? 4 : 16),
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Align(
+                          alignment: isFromUser
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          child: Container(
+                            constraints: BoxConstraints(
+                              maxWidth: MediaQuery.of(context).size.width * 0.8,
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.06),
-                                blurRadius: 8,
-                                offset: const Offset(0, 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isFromUser
+                                  ? AppTheme.primaryOrange
+                                  : Colors.white,
+                              borderRadius: BorderRadius.only(
+                                topLeft: const Radius.circular(16),
+                                topRight: const Radius.circular(16),
+                                bottomLeft: Radius.circular(isFromUser ? 16 : 4),
+                                bottomRight: Radius.circular(isFromUser ? 4 : 16),
                               ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                (m['text'] ?? '').toString(),
-                                style: GoogleFonts.poppins(
-                                  fontSize: 15,
-                                  color: isFromUser
-                                      ? Colors.white
-                                      : AppTheme.primaryBlack,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.06),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _formatTime(m['createdAt']),
-                                style: GoogleFonts.poppins(
-                                  fontSize: 11,
-                                  color: isFromUser
-                                      ? Colors.white70
-                                      : AppTheme.grey500,
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (!isFromUser)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Text(
+                                      'Équipe Dréba',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppTheme.primaryOrange,
+                                      ),
+                                    ),
+                                  ),
+                                Text(
+                                  (m['text'] ?? '').toString(),
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 15,
+                                    color: isFromUser
+                                        ? Colors.white
+                                        : AppTheme.primaryBlack,
+                                  ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 4),
+                                Text(
+                                  _formatTime(m['createdAt']),
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 11,
+                                    color: isFromUser
+                                        ? Colors.white70
+                                        : AppTheme.grey500,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
                     );
                   },
                 );
@@ -334,7 +418,7 @@ class _SupportChatPageState extends State<SupportChatPage> {
   }
 
   String _formatTime(dynamic timestamp) {
-    if (timestamp == null) return '';
+    if (timestamp == null) return '…';
     DateTime dt;
     if (timestamp is DateTime) {
       dt = timestamp;

@@ -1237,8 +1237,17 @@ exports.notifyAdminOnNotificationCreate = functions.firestore
       return null;
     }
 
-    const tokensData = adminTokensDoc.data();
-    const adminTokens = tokensData?.tokens || [];
+    const tokensData = adminTokensDoc.data() || {};
+    const fromList = Array.isArray(tokensData.tokens) ? tokensData.tokens : [];
+    const fromDevices = Array.isArray(tokensData.devices)
+      ? tokensData.devices.map((d) => (d && d.token) || '')
+      : [];
+    const adminTokens = [...new Set(
+      [...fromList, ...fromDevices]
+        .map((t) => (typeof t === 'string' ? t : (t && t.token) || ''))
+        .map((t) => String(t || '').trim())
+        .filter(Boolean),
+    )];
     
     if (adminTokens.length === 0) {
       console.log('No admin FCM tokens found');
@@ -1276,6 +1285,30 @@ exports.notifyAdminOnNotificationCreate = functions.firestore
     try {
       const response = await admin.messaging().sendEach(messages);
       console.log(`Sent ${response.successCount}/${messages.length} admin push notifications`);
+
+      const invalid = [];
+      (response.responses || []).forEach((res, index) => {
+        if (res.success) return;
+        const code = String((res.error && (res.error.code || res.error.errorInfo?.code)) || '');
+        if (
+          code.includes('registration-token-not-registered') ||
+          code.includes('invalid-registration-token')
+        ) {
+          invalid.push(adminTokens[index]);
+        }
+      });
+      if (invalid.length) {
+        const drop = new Set(invalid);
+        const remainingTokens = adminTokens.filter((t) => !drop.has(t));
+        const remainingDevices = (Array.isArray(tokensData.devices) ? tokensData.devices : [])
+          .filter((d) => d && d.token && !drop.has(d.token));
+        await adminTokensDoc.ref.set({
+          tokens: remainingTokens,
+          devices: remainingDevices,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+        console.log(`Pruned ${invalid.length} invalid admin FCM token(s)`);
+      }
 
       // Marquer comme envoyé
       await snap.ref.set({

@@ -45,6 +45,7 @@ import '../../../../core/widgets/ride_receipt_export.dart';
 import '../../../../core/widgets/theme_shortcut_button.dart';
 import '../../../../core/utils/ride_label_helper.dart';
 import '../../../reservation/presentation/pages/reservation_uber_flow_page.dart';
+import '../utils/activity_booking_stats.dart';
 import 'lost_items_page.dart';
 
 class ClientDashboardPage extends StatefulWidget {
@@ -92,7 +93,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   String? _clientId; // UID ou phone8 pour lookup portefeuille/transactions
   bool _isLoadingSession = true;
 
-  // Filtre des réservations (all, pending, accepted, in_progress, completed, cancelled)
+  // Filtre de l’historique : all | completed | cancelled
   String _bookingFilter = 'all';
   final Set<String> _collapsedHistoryDateKeys = <String>{};
 
@@ -1412,12 +1413,6 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         return 'Aucune réservation annulée';
       case 'completed':
         return 'Aucune course terminée';
-      case 'pending':
-        return 'Aucune course en attente';
-      case 'accepted':
-        return 'Aucune course acceptée';
-      case 'in_progress':
-        return 'Aucune course en cours';
       default:
         return 'Aucune réservation';
     }
@@ -2232,7 +2227,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
 
   // Onglet Historique (réservations) - Même structure que chauffeur : stats, regroupement par date, bouton Signaler un objet perdu dans le détail
   Widget _buildBookingsTab(List<Booking> bookings) {
-    final historyBookings = bookings.where((b) => b.driverId != null).toList();
+    final stats = ActivityBookingStats.from(bookings);
     final activeBookings = bookings
         .where(
           (b) =>
@@ -2241,17 +2236,10 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               b.status == 'in_progress',
         )
         .toList();
-    final List<Booking> filteredBookings = historyBookings.where((b) {
-      if (_bookingFilter == 'all') return true;
-      return b.status == _bookingFilter;
-    }).toList();
-
-    final completed = filteredBookings
-        .where((b) => b.status == 'completed')
-        .toList();
-    final cancelled = filteredBookings
-        .where((b) => b.status == 'cancelled')
-        .toList();
+    final List<Booking> filteredBookings = ActivityBookingStats.pastBookings(
+      bookings,
+      filter: _bookingFilter,
+    );
 
     final Map<String, List<Booking>> groupedByDate = {};
     for (final b in filteredBookings) {
@@ -2328,38 +2316,7 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                     ],
                   ),
                 ),
-                _buildBookingFilters(),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildHistoryStatCard(
-                        'Total',
-                        '${filteredBookings.length}',
-                        Icons.receipt_long,
-                        AppTheme.accentGold,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildHistoryStatCard(
-                        'Terminées',
-                        '${completed.length}',
-                        Icons.check_circle,
-                        AppTheme.primaryGreen,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildHistoryStatCard(
-                        'Annulées',
-                        '${cancelled.length}',
-                        Icons.cancel,
-                        AppTheme.errorRed,
-                      ),
-                    ),
-                  ],
-                ),
+                _buildActivityCases(stats),
                 const SizedBox(height: 16),
               ]),
             ),
@@ -2731,58 +2688,99 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
     );
   }
 
-  Widget _buildBookingFilters() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? AppTheme.darkCard : const Color(0xFFFFFBE7);
-    final borderColor = isDark ? AppTheme.darkBorder : const Color(0xFFF3BD06);
-    return Container(
-      width: double.infinity,
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor, width: isDark ? 1 : 2),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: AppTheme.primaryOrange.withOpacity(0.08),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.filter_list, color: AppTheme.primaryOrange, size: 22),
-          const SizedBox(width: 12),
+  Widget _buildActivityCases(ActivityBookingStats stats) {
+    final cases = <({String id, String label, int count})>[
+      (id: 'all', label: 'Toutes', count: stats.past),
+      (id: 'completed', label: 'Terminées', count: stats.completed),
+      (id: 'cancelled', label: 'Annulées', count: stats.cancelled),
+    ];
+
+    return Row(
+      children: [
+        for (var i = 0; i < cases.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
           Expanded(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: _bookingFilter,
-              underline: const SizedBox(),
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                color: Theme.of(context).colorScheme.onSurface,
-                fontWeight: FontWeight.w500,
-              ),
-              dropdownColor: bgColor,
-              items: const [
-                DropdownMenuItem(value: 'all', child: Text('Toutes')),
-                DropdownMenuItem(value: 'pending', child: Text('En attente')),
-                DropdownMenuItem(value: 'accepted', child: Text('Acceptées')),
-                DropdownMenuItem(value: 'in_progress', child: Text('En cours')),
-                DropdownMenuItem(value: 'completed', child: Text('Terminées')),
-                DropdownMenuItem(value: 'cancelled', child: Text('Annulées')),
-              ],
-              onChanged: (value) {
-                if (value == null) return;
-                setState(() => _bookingFilter = value);
+            child: _buildActivityCase(
+              label: cases[i].label,
+              count: cases[i].count,
+              selected: _bookingFilter == cases[i].id,
+              onTap: () {
+                HapticFeedbackHelper.selection();
+                setState(() => _bookingFilter = cases[i].id);
               },
             ),
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildActivityCase({
+    required String label,
+    required int count,
+    required bool selected,
+    VoidCallback? onTap,
+  }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final idleBg = isDark ? AppTheme.darkCard : AppTheme.grey100;
+    final idleBorder = isDark ? AppTheme.darkBorder : AppTheme.grey200;
+    final labelColor = selected
+        ? (isDark ? AppTheme.primaryBlack : Colors.white)
+        : (isDark ? AppTheme.darkTextSecondary : AppTheme.grey600);
+    final valueColor = selected
+        ? (isDark ? AppTheme.primaryBlack : Colors.white)
+        : onSurface;
+
+    return Material(
+      color: selected ? onSurface : idleBg,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 68),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? onSurface : idleBorder,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: labelColor,
+                  height: 1.2,
+                ),
+              ),
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '$count',
+                  style: GoogleFonts.poppins(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                    height: 1.1,
+                    color: valueColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

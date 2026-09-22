@@ -7,6 +7,24 @@ enum DriverEarningsPeriod { all, today, week, month }
 class DriverBookingEarningsHelper {
   DriverBookingEarningsHelper._();
 
+  /// Montant digital à créditer.
+  /// Commission déjà prélevée à l'acceptation → tarif brut + pourboire.
+  /// Sinon → net + pourboire. Le pourboire n'est pas commissionné deux fois.
+  static double digitalDriverPayout({
+    required double rideFare,
+    required double netDriverEarnings,
+    required double tip,
+    required bool commissionAlreadyCharged,
+  }) {
+    final safeFare = rideFare.isFinite && rideFare > 0 ? rideFare : 0.0;
+    final safeNet = netDriverEarnings.isFinite && netDriverEarnings > 0
+        ? netDriverEarnings
+        : 0.0;
+    final safeTip = tip.isFinite && tip > 0 ? tip : 0.0;
+    if (commissionAlreadyCharged) return safeFare + safeTip;
+    return safeNet + safeTip;
+  }
+
   /// Montant TTC de la course (ce que paie le client).
   static double? grossFare(Booking booking) {
     final price =

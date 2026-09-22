@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import '../models/ride_invoice_model.dart';
 import 'client_outstanding_service.dart';
 import 'financial_security_service.dart';
+import '../utils/driver_booking_earnings_helper.dart';
 
 /// Confirmation chauffeur : espèces, NITA ou AMANA reçus.
 class PaymentConfirmationService {
@@ -106,6 +107,13 @@ class PaymentConfirmationService {
 
       // Confirmer le paiement dans une transaction
       await _firestore.runTransaction((tx) async {
+        final bookingSnap =
+            await tx.get(_firestore.collection('bookings').doc(bookingId));
+        final commissionAlreadyCharged =
+            ((bookingSnap.data()?['commissionDeducted'] as num?)?.toDouble() ??
+                    0) >
+                0;
+
         // 1. Mettre à jour le statut de la facture
         tx.update(invoiceDoc.reference, {
           'paymentStatus': 'paid',
@@ -123,8 +131,12 @@ class PaymentConfirmationService {
         tx.set(confirmationRef, confirmationData);
 
         final isCash = methodNorm == 'cash';
-        final driverEarningsNet =
-            invoice.driverEarnings + (invoice.tipAmount ?? 0);
+        final driverEarningsNet = DriverBookingEarningsHelper.digitalDriverPayout(
+          rideFare: invoice.finalPrice,
+          netDriverEarnings: invoice.driverEarnings,
+          tip: invoice.tipAmount ?? 0,
+          commissionAlreadyCharged: commissionAlreadyCharged,
+        );
         final clientCharged = invoice.clientTotalCharged ?? invoice.finalPrice;
 
         if (!isCash) {

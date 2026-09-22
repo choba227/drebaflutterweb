@@ -20,6 +20,7 @@ class NotificationInboxHelper {
       case 'booking_update':
         return const Duration(hours: 48);
       case 'ride_chat':
+      case 'support_chat':
         return const Duration(days: 7);
       case 'promo':
       case 'favorite_driver_online':
@@ -87,12 +88,17 @@ class NotificationInboxHelper {
     filtered.sort(_compareCreatedAtDesc);
     // Une seule entrée « nouvelle demande » par course (relances matching).
     final seenBookingOffers = <String>{};
+    final seenSupportThreads = <String>{};
     final deduped = <Map<String, dynamic>>[];
     for (final n in filtered) {
       final type = (n['type'] as String?)?.trim().toLowerCase() ?? '';
       final bookingId = (n['bookingId'] as String?)?.trim() ?? '';
       if (type == 'new_booking' && bookingId.isNotEmpty) {
         if (!seenBookingOffers.add(bookingId)) continue;
+      }
+      if (type == 'support_chat') {
+        final threadId = (n['threadId'] as String?)?.trim() ?? 'support';
+        if (!seenSupportThreads.add(threadId)) continue;
       }
       deduped.add(n);
     }
@@ -134,6 +140,8 @@ class NotificationInboxHelper {
         return Icons.directions_car_filled_rounded;
       case 'ride_chat':
         return Icons.chat_bubble_rounded;
+      case 'support_chat':
+        return Icons.support_agent_rounded;
       case 'lost_item':
         return Icons.inventory_2_rounded;
       case 'recharge_approved':
@@ -188,6 +196,7 @@ class NotificationInboxHelper {
       case 'announcement':
       case 'admin_message':
       case 'info':
+      case 'support_chat':
         return AppTheme.primaryOrange;
       case 'new_booking':
       case 'driver_arrived':
@@ -209,6 +218,8 @@ class NotificationInboxHelper {
         return 'Course';
       case 'ride_chat':
         return 'Message';
+      case 'support_chat':
+        return 'Support';
       case 'lost_item':
         return 'Objet perdu';
       case 'recharge_approved':

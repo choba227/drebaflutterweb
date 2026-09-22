@@ -137,5 +137,42 @@ void main() {
         const Duration(days: 14),
       );
     });
+
+    test('dedupes support_chat by threadId keeping newest', () {
+      final now = DateTime(2026, 9, 22, 12);
+      final items = [
+        {
+          'id': 's2',
+          'type': 'support_chat',
+          'threadId': 'u1',
+          'createdAt': now,
+        },
+        {
+          'id': 's1',
+          'type': 'support_chat',
+          'threadId': 'u1',
+          'createdAt': now.subtract(const Duration(minutes: 3)),
+        },
+      ];
+      final visible = NotificationInboxHelper.visibleInboxItems(
+        items,
+        now: now,
+      );
+      expect(visible.length, 1);
+      expect(visible.first['id'], 's2');
+    });
+
+    test('support_chat is a chat, not a modal campaign', () {
+      expect(NotificationInboxHelper.categoryLabel('support_chat'), 'Support');
+      expect(
+        NotificationInboxHelper.ttlForType('support_chat'),
+        const Duration(days: 7),
+      );
+      expect(NotificationInboxHelper.isCampaignType('support_chat'), isFalse);
+      expect(
+        NotificationInboxHelper.wantsModal({'type': 'support_chat'}),
+        isFalse,
+      );
+    });
   });
 }

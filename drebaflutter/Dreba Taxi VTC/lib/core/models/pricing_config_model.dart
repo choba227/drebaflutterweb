@@ -78,9 +78,8 @@ class PricingConfig {
     final c = (category ?? '').trim().toLowerCase();
     if (c == 'vip') return commissionPercentVip;
     if (c == 'standard') return commissionPercentStandard;
-    if (c == 'simple') return commissionPercentSimple;
-    // Fallback legacy (souvent VIP / défaut admin).
-    return commissionPercent;
+    // Simple, vide ou catégorie inconnue : 15 %.
+    return commissionPercentSimple;
   }
 
   factory PricingConfig.fromFirestore(Map<String, dynamic>? data) {

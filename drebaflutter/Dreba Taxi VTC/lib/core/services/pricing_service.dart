@@ -215,13 +215,17 @@ class PricingService {
     return commissionOnAmountWithPercent(ridePrice, percent);
   }
 
-  /// Pourcentage de commission depuis le cache (défaut VIP 20 % si config non chargée).
+  /// Pourcentage legacy du cache (`commissionPercent`, souvent VIP).
+  /// Préférer [commissionPercentForCategory].
   static double get commissionPercentCached => _cachedConfig.commissionPercent;
 
-  /// Commission sur un montant avec le % courant (cache / défaut VIP).
+  /// Commission sans catégorie : barème Simple (15 %), pas le taux VIP.
   /// Préférer [commissionOnAmountForCategorySync] quand la catégorie est connue.
   static double commissionOnAmountSync(double amount) {
-    return commissionOnAmountWithPercent(amount, commissionPercentCached);
+    return commissionOnAmountWithPercent(
+      amount,
+      _cachedConfig.commissionPercentSimple,
+    );
   }
 
   /// Commission sync selon la catégorie taxi.

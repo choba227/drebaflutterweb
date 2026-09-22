@@ -30,6 +30,8 @@ bool _isUrgentNotificationType(String? type, {String? urgency}) {
     'ride_started',
     'arrived_destination',
     'booking_update',
+    'alert',
+    'announcement',
   };
   return urgent.contains(type);
 }
@@ -473,6 +475,10 @@ class NotificationService {
         case 'promo':
         case 'favorite_driver_online':
         case 'account_blocked':
+        case 'announcement':
+        case 'info':
+        case 'alert':
+        case 'admin_message':
           return '/client-dashboard?tab=0';
         default:
           return '/client-dashboard?tab=0';
@@ -500,6 +506,11 @@ class NotificationService {
           return '/driver-dashboard?tab=3';
         case 'account_blocked':
         case 'cancellation_warning':
+        case 'announcement':
+        case 'info':
+        case 'alert':
+        case 'admin_message':
+        case 'promo':
           return '/driver-dashboard?tab=0';
         default:
           return '/driver-dashboard?tab=1';

@@ -23,6 +23,10 @@ class NotificationInboxHelper {
         return const Duration(days: 7);
       case 'promo':
       case 'favorite_driver_online':
+      case 'announcement':
+      case 'info':
+      case 'alert':
+      case 'admin_message':
         return const Duration(days: 14);
       case 'recharge_approved':
       case 'recharge_rejected':
@@ -149,6 +153,13 @@ class NotificationInboxHelper {
       case 'promo':
       case 'favorite_driver_online':
         return Icons.local_offer_rounded;
+      case 'announcement':
+      case 'admin_message':
+        return Icons.campaign_rounded;
+      case 'info':
+        return Icons.info_rounded;
+      case 'alert':
+        return Icons.notification_important_rounded;
       case 'account_blocked':
       case 'cancellation_warning':
         return Icons.warning_amber_rounded;
@@ -172,6 +183,12 @@ class NotificationInboxHelper {
       case 'promo':
       case 'favorite_driver_online':
         return AppTheme.accentGold;
+      case 'alert':
+        return AppTheme.errorRed;
+      case 'announcement':
+      case 'admin_message':
+      case 'info':
+        return AppTheme.primaryOrange;
       case 'new_booking':
       case 'driver_arrived':
         return AppTheme.primaryOrange;
@@ -210,6 +227,14 @@ class NotificationInboxHelper {
       case 'promo':
       case 'favorite_driver_online':
         return 'Offre';
+      case 'announcement':
+        return 'Annonce';
+      case 'info':
+        return 'Info';
+      case 'alert':
+        return 'Alerte';
+      case 'admin_message':
+        return 'Message Dréba';
       case 'account_blocked':
       case 'cancellation_warning':
         return 'Compte';
@@ -228,5 +253,25 @@ class NotificationInboxHelper {
     final d = dt.day.toString().padLeft(2, '0');
     final m = dt.month.toString().padLeft(2, '0');
     return '$d/$m';
+  }
+
+  static bool isCampaignType(String? type) {
+    switch ((type ?? '').trim().toLowerCase()) {
+      case 'promo':
+      case 'announcement':
+      case 'info':
+      case 'alert':
+      case 'admin_message':
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  static bool wantsModal(Map<String, dynamic> n) {
+    final presentation = (n['presentation'] as String?)?.trim().toLowerCase();
+    if (presentation == 'modal') return true;
+    if (presentation == 'toast' || presentation == 'banner') return false;
+    return (n['type'] as String?)?.trim().toLowerCase() == 'alert';
   }
 }

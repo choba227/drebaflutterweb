@@ -116,5 +116,26 @@ void main() {
         'old-critical',
       ]);
     });
+    test('campaign types have inbox labels', () {
+      expect(NotificationInboxHelper.categoryLabel('announcement'), 'Annonce');
+      expect(NotificationInboxHelper.categoryLabel('alert'), 'Alerte');
+      expect(NotificationInboxHelper.categoryLabel('admin_message'), 'Message Dréba');
+      expect(NotificationInboxHelper.isCampaignType('promo'), isTrue);
+      expect(
+        NotificationInboxHelper.wantsModal({'presentation': 'modal'}),
+        isTrue,
+      );
+      expect(
+        NotificationInboxHelper.wantsModal({
+          'type': 'promo',
+          'presentation': 'toast',
+        }),
+        isFalse,
+      );
+      expect(
+        NotificationInboxHelper.ttlForType('announcement'),
+        const Duration(days: 14),
+      );
+    });
   });
 }

@@ -21,6 +21,7 @@ class NotificationBellListener {
       String? type,
       String? bookingId,
       String? screen,
+      Map<String, dynamic>? item,
     }) onNewNotification,
     bool Function()? soundsEnabled,
     Duration primeGrace = const Duration(milliseconds: 1800),
@@ -38,6 +39,7 @@ class NotificationBellListener {
     String? type,
     String? bookingId,
     String? screen,
+    Map<String, dynamic>? item,
   }) _onNewNotification;
   final bool Function()? _soundsEnabled;
   final Duration _primeGrace;
@@ -46,6 +48,7 @@ class NotificationBellListener {
   Timer? _primeTimer;
   final Set<String> _knownIds = <String>{};
   bool _readyToAlert = false;
+  Map<String, dynamic>? _pendingModal;
 
   void start() {
     _subscription?.cancel();
@@ -60,6 +63,9 @@ class NotificationBellListener {
     );
     _primeTimer = Timer(_primeGrace, () {
       _readyToAlert = true;
+      final pending = _pendingModal;
+      _pendingModal = null;
+      if (pending != null) _emit(pending);
     });
   }
 
@@ -78,6 +84,10 @@ class NotificationBellListener {
       _knownIds
         ..clear()
         ..addAll(ids);
+      final unreadModals = visible.where((n) {
+        return n['isRead'] != true && NotificationInboxHelper.wantsModal(n);
+      }).toList();
+      _pendingModal = unreadModals.isEmpty ? null : unreadModals.first;
       return;
     }
 
@@ -104,6 +114,10 @@ class NotificationBellListener {
     });
 
     final latest = newcomers.first;
+    _emit(latest);
+  }
+
+  void _emit(Map<String, dynamic> latest) {
     final title = ((latest['title'] as String?)?.trim().isNotEmpty ?? false)
         ? (latest['title'] as String).trim()
         : 'Nouvelle notification';
@@ -122,6 +136,7 @@ class NotificationBellListener {
       type: type,
       bookingId: bookingId,
       screen: screen,
+      item: latest,
     );
   }
 

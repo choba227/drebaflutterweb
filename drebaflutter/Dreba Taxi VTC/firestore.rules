@@ -153,6 +153,24 @@ service cloud.firestore {
       allow read, write: if isAuthenticated();
     }
 
+    match /messagingCampaigns/{campaignId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    match /messagingCampaigns/{campaignId}/recipients/{recipientId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /growthCampaigns/{campaignId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    match /adminSettings/{docId} {
+      allow read, write: if isAuthenticated();
+    }
+
     // Messages chat course (sous-collection booking)
     match /bookings/{bookingId}/chatMessages/{messageId} {
       allow read, create: if isAuthenticated();

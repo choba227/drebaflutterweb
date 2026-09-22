@@ -41,6 +41,8 @@ import '../../../../core/widgets/driver_ride_amount_display.dart';
 import '../../../../core/widgets/driver/client_reliability_badge.dart';
 import '../../../../core/widgets/notification_bell_listener.dart';
 import '../../../../core/widgets/notification_inbox_sheet.dart';
+import '../../../../core/widgets/campaign_announcement_dialog.dart';
+import '../../../../core/utils/notification_inbox_helper.dart';
 import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/services/sound_service.dart';
@@ -499,8 +501,26 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
         type,
         bookingId,
         screen,
+        item,
       }) {
         if (!mounted) return;
+        final payload = item ?? <String, dynamic>{
+          'title': title,
+          'message': body,
+          'type': type,
+          'bookingId': bookingId,
+          'screen': screen,
+        };
+        if (NotificationInboxHelper.wantsModal(payload)) {
+          unawaited(
+            CampaignAnnouncementDialog.showIfNeeded(
+              context: context,
+              item: payload,
+              role: 'driver',
+            ),
+          );
+          return;
+        }
         final isNewBooking = (type ?? '').trim().toLowerCase() == 'new_booking';
         RideInAppToast.showNotification(
           context,

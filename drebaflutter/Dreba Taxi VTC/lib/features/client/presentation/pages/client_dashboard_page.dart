@@ -37,6 +37,8 @@ import '../../../../core/widgets/driver_blocked_overlay.dart';
 import '../../../../core/widgets/outstanding_regularization_banner.dart';
 import '../../../../core/widgets/notification_bell_listener.dart';
 import '../../../../core/widgets/notification_inbox_sheet.dart';
+import '../../../../core/widgets/campaign_announcement_dialog.dart';
+import '../../../../core/utils/notification_inbox_helper.dart';
 import '../../../../core/widgets/ride_in_app_toast.dart';
 import '../../../../core/widgets/skeleton_loading.dart';
 import '../../../../core/widgets/ride_receipt_export.dart';
@@ -320,8 +322,26 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
         type,
         bookingId,
         screen,
+        item,
       }) {
         if (!mounted) return;
+        final payload = item ?? <String, dynamic>{
+          'title': title,
+          'message': body,
+          'type': type,
+          'bookingId': bookingId,
+          'screen': screen,
+        };
+        if (NotificationInboxHelper.wantsModal(payload)) {
+          unawaited(
+            CampaignAnnouncementDialog.showIfNeeded(
+              context: context,
+              item: payload,
+              role: 'client',
+            ),
+          );
+          return;
+        }
         RideInAppToast.showNotification(
           context,
           title: title,

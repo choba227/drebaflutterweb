@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../services/campaign_engagement_service.dart';
 import '../services/firestore_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
@@ -154,7 +156,11 @@ class _NotificationInboxSheetState extends State<_NotificationInboxSheet> {
     final isRead = n['isRead'] == true;
     final type = (n['type'] as String?)?.trim();
     final bookingId = (n['bookingId'] as String?)?.trim();
-    final screen = (n['screen'] as String?)?.trim();
+    final screen = (n['ctaScreen'] as String?)?.trim().isNotEmpty == true
+        ? (n['ctaScreen'] as String).trim()
+        : (n['screen'] as String?)?.trim();
+    final campaignId = (n['campaignId'] as String?)?.trim() ?? '';
+    final ctaUrl = (n['ctaUrl'] as String?)?.trim() ?? '';
 
     if (mounted) Navigator.pop(context);
 
@@ -186,6 +192,22 @@ class _NotificationInboxSheetState extends State<_NotificationInboxSheet> {
           }
         }
       } catch (_) {}
+    }
+
+    if (campaignId.isNotEmpty) {
+      await CampaignEngagementService.recordOpen(
+        campaignId: campaignId,
+        recipientKey: recipientKey,
+        clicked: true,
+      );
+    }
+
+    if (ctaUrl.isNotEmpty) {
+      final uri = Uri.tryParse(ctaUrl);
+      if (uri != null && await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        return;
+      }
     }
 
     await NotificationService.handleInAppNotificationTap(

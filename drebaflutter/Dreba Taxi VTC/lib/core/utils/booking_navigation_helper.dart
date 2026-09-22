@@ -27,6 +27,14 @@ class BookingNavigationHelper {
     return isInActiveRidePhaseFromStatus(booking.rideStatus);
   }
 
+  static bool isAssignedToDriver(Booking? booking, String? driverId) {
+    if (booking == null) return false;
+    final assigned = (booking.driverId ?? '').trim();
+    final mine = (driverId ?? '').trim();
+    if (assigned.isEmpty || mine.isEmpty) return false;
+    return assigned == mine;
+  }
+
   static bool isInActiveRidePhaseFromStatus(String? rideStatus) {
     final rs = (rideStatus ?? '').trim();
     return rs == 'en_route' ||

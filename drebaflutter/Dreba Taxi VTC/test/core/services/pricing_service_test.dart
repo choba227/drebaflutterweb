@@ -13,10 +13,11 @@ void main() {
       expect(PricingService.commissionOnAmountWithPercent(5000, 0), 0);
     });
 
-    test('commissionOnAmountSync uses cached default percent', () {
-      final sync = PricingService.commissionOnAmountSync(1000);
-      final expected = 1000 * (PricingService.commissionPercentCached / 100);
-      expect(sync, expected);
+    test('commissionOnAmountSync uses Simple 15% when category is unknown', () {
+      expect(PricingService.commissionOnAmountSync(1000), 150);
+      expect(PricingService.commissionPercentForCategory(null), 15);
+      expect(PricingService.commissionPercentForCategory(''), 15);
+      expect(PricingService.commissionPercentForCategory('inconnu'), 15);
     });
 
     test('commission percent is 15% for simple and standard, 20% for VIP', () {
@@ -66,6 +67,8 @@ void main() {
       expect(config.commissionPercentForCategory('simple'), 15);
       expect(config.commissionPercentForCategory('standard'), 15);
       expect(config.commissionPercentForCategory('vip'), 20);
+      expect(config.commissionPercentForCategory(null), 15);
+      expect(config.commissionPercentForCategory('autre'), 15);
     });
 
     test('fromFirestore reads category overrides', () {

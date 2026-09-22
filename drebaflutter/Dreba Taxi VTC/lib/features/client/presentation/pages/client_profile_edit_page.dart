@@ -531,31 +531,23 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     if (currentPhone != null &&
         _authService.normalizePhone(currentPhone) == phone8) {
       _phoneOwnershipVerified = true;
-      if (!await _authService.hasMfaEnrolled()) {
-        try {
-          final vid = await _authService.sendMfaEnrollmentOtp(phone8);
-          if (!mounted) return false;
-          final ok = await showDialog<bool>(
-            context: context,
-            barrierDismissible: false,
-            builder: (ctx) => OtpCodeDialog(
-              phoneNumber: _authService.phoneToE164(phone8),
-              title: 'Activez la vérification SMS',
-              onSubmit: (code) async {
-                await _authService.enrollMfaSmsWithCode(vid, code);
-              },
-            ),
-          );
-          return ok == true;
-        } catch (e) {
-          debugPrint('MFA enroll (phone already linked): $e');
-        }
-      }
       return true;
     }
 
     try {
-      final vid = await _authService.sendMfaEnrollmentOtp(phone8);
+      final otp = await _authService.sendPhoneLinkOtp(phone8);
+      if (otp.autoCredential != null) {
+        await _authService.linkPhoneToCurrentUser(
+          smsCode: '',
+          autoCredential: otp.autoCredential,
+        );
+        _phoneOwnershipVerified = true;
+        return true;
+      }
+      if (otp.verificationId == null) {
+        _phoneOwnershipVerified = true;
+        return true;
+      }
       if (!mounted) return false;
       final ok = await showDialog<bool>(
         context: context,
@@ -564,7 +556,10 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
           phoneNumber: _authService.phoneToE164(phone8),
           title: 'Confirmez votre numéro',
           onSubmit: (code) async {
-            await _authService.enrollMfaSmsWithCode(vid, code);
+            await _authService.linkPhoneToCurrentUser(
+              verificationId: otp.verificationId,
+              smsCode: code,
+            );
           },
         ),
       );
@@ -576,8 +571,8 @@ class _ClientProfileEditPageState extends State<ClientProfileEditPage> {
     } catch (e) {
       if (!mounted) return false;
       final msg = e.toString().toLowerCase();
-      if (msg.contains('already-exists') ||
-          msg.contains('second-factor-already-in-use') ||
+      if (msg.contains('provider-already-linked') ||
+          msg.contains('already-exists') ||
           msg.contains('already enrolled')) {
         _phoneOwnershipVerified = true;
         return true;

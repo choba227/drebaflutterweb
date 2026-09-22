@@ -105,6 +105,14 @@ class _DriverRegisterPageState extends State<DriverRegisterPage> {
     super.initState();
     _firstNameController.addListener(_updateNameVerification);
     _lastNameController.addListener(_updateNameVerification);
+    final oauthUser = _authService.getCurrentUser();
+    final oauthEmail = oauthUser?.email?.trim();
+    if (oauthUser != null &&
+        !oauthUser.isAnonymous &&
+        oauthEmail != null &&
+        oauthEmail.isNotEmpty) {
+      _emailController.text = oauthEmail;
+    }
   }
 
   @override

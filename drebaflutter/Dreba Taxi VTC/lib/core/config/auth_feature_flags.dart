@@ -4,4 +4,7 @@ class AuthFeatureFlags {
 
   /// Google, SMS et méthodes alternatives sur l'écran chauffeur.
   static const bool showAlternateAuthMethods = true;
+
+  /// Entrée Réglages pour enrôler le MFA SMS. Le code reste pour une réactivation.
+  static const bool showMfaSettings = false;
 }

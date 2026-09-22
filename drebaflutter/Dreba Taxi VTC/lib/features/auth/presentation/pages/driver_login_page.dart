@@ -1,4 +1,5 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,7 @@ import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/utils/auth_error_helper.dart';
 import '../../../../core/utils/auth_navigation_helper.dart';
 import '../../../../core/utils/responsive_helper.dart';
+import '../../../../core/models/client_model.dart';
 import '../../../../core/models/driver_model.dart';
 import '../widgets/otp_code_dialog.dart';
 import '../widgets/auth_option_button.dart';
@@ -55,6 +57,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
     super.initState();
     _checkConnection();
     _checkBiometricAvailability();
+    _resumePendingGoogleRedirect();
   }
 
   Future<void> _checkBiometricAvailability() async {
@@ -419,37 +422,65 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
     }
   }
 
+  Future<void> _resumePendingGoogleRedirect() async {
+    if (!kIsWeb) return;
+    try {
+      final pending = await _authService.consumeGoogleRedirectResult();
+      if (!mounted || pending == null) return;
+      setState(() => _isLoading = true);
+      await _applyDriverOAuthResult(pending, providerLabel: 'Google');
+    } catch (e) {
+      if (!mounted) return;
+      var msg = e.toString();
+      if (msg.contains('Exception: ')) msg = msg.replaceFirst('Exception: ', '');
+      _showError(AuthErrorHelper.userFriendlyAuthError(msg));
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _applyDriverOAuthResult(
+    ({Client? client, Driver? driver}) result, {
+    required String providerLabel,
+  }) async {
+    if (result.driver != null) {
+      final d = result.driver!;
+      await SessionService.setDriverSession(
+        driverId: d.driverId,
+        phoneE164: '+227${d.phone}',
+        name: d.fullName,
+        serviceType: d.serviceType,
+      );
+      notifySessionChanged();
+      _navigateAfterDriverLogin(d);
+      return;
+    }
+    if (result.client != null) {
+      await _authService.signOut();
+      _showError(
+        'Ce compte $providerLabel est lié à un compte client. '
+        'Utilisez l\'application client ou connectez-vous avec un autre compte.',
+      );
+      return;
+    }
+    await OAuthAccountResolutionHelper.handleUnlinkedDriverSession(
+      context: context,
+      auth: _authService,
+      providerLabel: providerLabel,
+    );
+  }
+
   Future<void> _handleLoginWithGoogle() async {
     setState(() => _isLoading = true);
     try {
-      final result = await MfaSignInHelper.google(context, _authService);
+      final result = await MfaSignInHelper.google(
+        context,
+        _authService,
+        webRole: 'driver',
+      );
       if (!mounted) return;
       if (result == null) return;
-      if (result.driver != null) {
-        final d = result.driver!;
-        await SessionService.setDriverSession(
-          driverId: d.driverId,
-          phoneE164: '+227${d.phone}',
-          name: d.fullName,
-          serviceType: d.serviceType,
-        );
-        notifySessionChanged();
-        _navigateAfterDriverLogin(d);
-        return;
-      }
-      if (result.client != null) {
-        await _authService.signOut();
-        _showError(
-          'Ce compte Google est lié à un compte client. '
-          'Utilisez l\'application client ou connectez-vous avec un autre compte.',
-        );
-        return;
-      }
-      await OAuthAccountResolutionHelper.handleUnlinkedDriverSession(
-        context: context,
-        auth: _authService,
-        providerLabel: 'Google',
-      );
+      await _applyDriverOAuthResult(result, providerLabel: 'Google');
     } catch (e) {
       if (mounted) {
         String msg = e.toString();
@@ -467,31 +498,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
       final result = await MfaSignInHelper.apple(context, _authService);
       if (!mounted) return;
       if (result == null) return;
-      if (result.driver != null) {
-        final d = result.driver!;
-        await SessionService.setDriverSession(
-          driverId: d.driverId,
-          phoneE164: '+227${d.phone}',
-          name: d.fullName,
-          serviceType: d.serviceType,
-        );
-        notifySessionChanged();
-        _navigateAfterDriverLogin(d);
-        return;
-      }
-      if (result.client != null) {
-        await _authService.signOut();
-        _showError(
-          'Ce compte Apple est lié à un compte client. '
-          'Utilisez l\'application client ou connectez-vous avec un autre compte.',
-        );
-        return;
-      }
-      await OAuthAccountResolutionHelper.handleUnlinkedDriverSession(
-        context: context,
-        auth: _authService,
-        providerLabel: 'Apple',
-      );
+      await _applyDriverOAuthResult(result, providerLabel: 'Apple');
     } catch (e) {
       if (mounted) {
         String msg = e.toString();
@@ -771,16 +778,24 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                             onPressed:
                                 _isLoading ? null : _handleLoginWithGoogle,
                             label: 'Continuer avec Google',
-                            leading: const Icon(Icons.g_mobiledata_rounded,
-                                size: 22, color: Color(0xFF4285F4)),
+                            leading: GoogleBrandIcon(
+                              size: ResponsiveHelper.isVerySmallScreen(context)
+                                  ? 18
+                                  : 20,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           SocialAuthButton(
                             onPressed:
                                 _isLoading ? null : _handleLoginWithApple,
                             label: 'Continuer avec Apple',
-                            leading: const Icon(Icons.apple,
-                                size: 22, color: Color(0xFF1A1A1A)),
+                            leading: Icon(
+                              Icons.apple,
+                              size: ResponsiveHelper.isVerySmallScreen(context)
+                                  ? 20
+                                  : 22,
+                              color: isDark ? Colors.white : Colors.black,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           AuthOptionButton(

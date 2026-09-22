@@ -331,6 +331,10 @@ class FirebaseAuthService {
   /// Session web (ConfirmationResult) partagée entre instances du service.
   static ConfirmationResult? _webConfirmationResult;
 
+  /// Confirmation web pour lier un numéro au compte Google / Apple / email
+  /// sans remplacer la session (`linkWithPhoneNumber`, pas `signInWithPhoneNumber`).
+  static ConfirmationResult? _webPhoneLinkConfirmation;
+
   /// Verifier reCAPTCHA web (widget visible dans `#recaptcha-container`).
   static RecaptchaVerifier? _webRecaptchaVerifier;
 
@@ -338,6 +342,7 @@ class FirebaseAuthService {
 
   static void _clearWebPhoneSession() {
     _webConfirmationResult = null;
+    _webPhoneLinkConfirmation = null;
     _clearWebRecaptchaVerifier();
   }
 
@@ -905,19 +910,31 @@ class FirebaseAuthService {
   /// Déconnexion Google (à appeler avec signOut Firebase pour tout déconnecter).
   Future<void> signOutGoogle() async => await GoogleSignIn.instance.signOut();
 
+  /// Crée un client à partir du compte OAuth / email courant (Google, Apple, email).
+  Future<Client> createClientFromOAuthUser() => createClientFromGoogleUser();
+
   /// Crée un client à partir du compte Google (inscription automatique si inexistant).
   /// Si un client existe déjà avec profil complet, le retourne sans écraser.
   Future<Client> createClientFromGoogleUser() async {
     final user = _auth.currentUser;
-    if (user == null) throw Exception('Aucun utilisateur Google connecté.');
+    if (user == null) throw Exception('Aucun utilisateur connecté.');
     final uid = user.uid;
 
-    // Un même compte Google ne peut pas être client et chauffeur
+    // Un même compte Google / Apple / email ne peut pas être client et chauffeur
     final existingDriver =
         await _firestore.collection('drivers').doc(uid).get();
     if (existingDriver.exists) {
       throw Exception(
-          'Ce compte Google est déjà inscrit comme chauffeur. Un compte ne peut pas être à la fois chauffeur et client.');
+          'Ce compte est déjà inscrit comme chauffeur. Un compte ne peut pas être à la fois chauffeur et client.');
+    }
+    final driverByUid = await _firestore
+        .collection('drivers')
+        .where('firebaseUid', isEqualTo: uid)
+        .limit(1)
+        .get();
+    if (driverByUid.docs.isNotEmpty) {
+      throw Exception(
+          'Ce compte est déjà inscrit comme chauffeur. Un compte ne peut pas être à la fois chauffeur et client.');
     }
 
     // Si un client existe déjà avec profil complet, le retourner (évite de redemander la complétion)
@@ -1468,6 +1485,166 @@ class FirebaseAuthService {
     );
     await _identity.cleanupAbandonedPlaceholderClientsForUid(user.uid);
     return Driver.fromFirestore(await doc.reference.get());
+  }
+
+  /// Envoie un SMS pour lier le numéro au compte OAuth / email courant
+  /// (sans enrôler le MFA).
+  Future<PhoneOtpResult> sendPhoneLinkOtp(String phoneNumber) async {
+    final user = _auth.currentUser;
+    if (user == null) throw Exception('Connectez-vous d\'abord.');
+    final e164 = phoneToE164(phoneNumber);
+    if (!e164.startsWith('+227') || e164.length != 12) {
+      throw Exception('Numéro invalide. Utilisez 8 chiffres (ex: 87776776).');
+    }
+    final already = user.phoneNumber;
+    if (already != null && normalizePhone(already) == normalizePhone(phoneNumber)) {
+      return const PhoneOtpResult();
+    }
+
+    if (kIsWeb) {
+      return _sendPhoneLinkOtpWeb(user, e164);
+    }
+
+    final completer = Completer<PhoneOtpResult>();
+    String? verificationId;
+    await _auth.verifyPhoneNumber(
+      phoneNumber: e164,
+      verificationCompleted: (PhoneAuthCredential cred) {
+        if (!completer.isCompleted) {
+          completer.complete(PhoneOtpResult(autoCredential: cred));
+        }
+      },
+      verificationFailed: (FirebaseAuthException e) {
+        if (!completer.isCompleted) {
+          completer.completeError(
+            Exception(
+              AuthErrorHelper.userFriendlyAuthError(e.message ?? e.code, e.code),
+            ),
+          );
+        }
+      },
+      codeSent: (String vid, int? resendToken) {
+        verificationId = vid;
+        if (!completer.isCompleted) {
+          completer.complete(PhoneOtpResult(
+            verificationId: vid,
+            resendToken: resendToken,
+          ));
+        }
+      },
+      codeAutoRetrievalTimeout: (String vid) {
+        verificationId ??= vid;
+        if (!completer.isCompleted && vid.isNotEmpty) {
+          completer.complete(PhoneOtpResult(verificationId: vid));
+        }
+      },
+      timeout: const Duration(seconds: 120),
+    );
+    return completer.future.timeout(
+      const Duration(seconds: 100),
+      onTimeout: () => throw Exception(
+        'La vérification SMS a pris trop de temps. Réessayez.',
+      ),
+    );
+  }
+
+  Future<PhoneOtpResult> _sendPhoneLinkOtpWeb(User user, String e164) async {
+    _webPhoneLinkConfirmation = null;
+    prepareWebRecaptchaContainer(_webRecaptchaContainerId);
+    RecaptchaVerifier? verifier;
+    try {
+      verifier = RecaptchaVerifier(
+        auth: FirebaseAuthPlatform.instance,
+        container: _webRecaptchaContainerId,
+        size: RecaptchaVerifierSize.normal,
+        theme: RecaptchaVerifierTheme.light,
+        onError: (FirebaseAuthException e) {
+          debugPrint('reCAPTCHA link onError: ${e.code} ${e.message}');
+        },
+        onExpired: () {
+          debugPrint('reCAPTCHA link expired');
+        },
+      );
+      _webRecaptchaVerifier = verifier;
+      ensureWebRecaptchaContainerOnTop(_webRecaptchaContainerId);
+      final confirmation = await user
+          .linkWithPhoneNumber(e164, verifier)
+          .timeout(const Duration(seconds: 120));
+      _webPhoneLinkConfirmation = confirmation;
+      hideWebRecaptchaContainer(_webRecaptchaContainerId);
+      return PhoneOtpResult(verificationId: confirmation.verificationId);
+    } on TimeoutException {
+      _webPhoneLinkConfirmation = null;
+      _clearWebRecaptchaVerifier();
+      throw Exception(
+        'La vérification reCAPTCHA a pris trop de temps. '
+        'Cochez « Je ne suis pas un robot » en bas de l\'écran, puis réessayez.',
+      );
+    } on FirebaseAuthException catch (e) {
+      _webPhoneLinkConfirmation = null;
+      _clearWebRecaptchaVerifier();
+      throw Exception(
+        AuthErrorHelper.userFriendlyAuthError(e.message ?? e.code, e.code),
+      );
+    }
+  }
+
+  /// Confirme le SMS et lie le numéro au compte Firebase courant (Google / Apple / email).
+  Future<void> linkPhoneToCurrentUser({
+    String? verificationId,
+    required String smsCode,
+    PhoneAuthCredential? autoCredential,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) throw Exception('Connectez-vous d\'abord.');
+    final code = smsCode.trim();
+
+    try {
+      if (autoCredential != null) {
+        await user.linkWithCredential(autoCredential);
+        return;
+      }
+      if (kIsWeb && _webPhoneLinkConfirmation != null) {
+        await _webPhoneLinkConfirmation!.confirm(code);
+        _webPhoneLinkConfirmation = null;
+        _clearWebRecaptchaVerifier();
+        return;
+      }
+      if (verificationId == null || verificationId.isEmpty) {
+        throw Exception('Demandez d\'abord un code SMS.');
+      }
+      if (code.length < 4) {
+        throw Exception('Veuillez entrer le code de vérification reçu par SMS.');
+      }
+      final cred = PhoneAuthProvider.credential(
+        verificationId: verificationId,
+        smsCode: code,
+      );
+      await user.linkWithCredential(cred);
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'provider-already-linked' ||
+          e.code == 'credential-already-in-use') {
+        final current = user.phoneNumber;
+        if (current != null && current.isNotEmpty) return;
+      }
+      switch (e.code) {
+        case 'invalid-verification-code':
+          throw Exception(
+            'Code incorrect ou expiré. Vérifiez le code reçu et réessayez.',
+          );
+        case 'credential-already-in-use':
+          throw Exception(
+            'Ce numéro est déjà lié à un autre compte. '
+            'Connectez-vous avec ce numéro ou utilisez un autre.',
+          );
+        case 'provider-already-linked':
+          return;
+        default:
+          throw Exception(
+            AuthErrorHelper.userFriendlyAuthError(e.message ?? e.code, e.code),
+          );
+      }
+    }
   }
 
   // ---------- MFA (SMS) ----------

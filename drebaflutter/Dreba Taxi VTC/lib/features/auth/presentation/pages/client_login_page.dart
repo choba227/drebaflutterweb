@@ -1,10 +1,12 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/models/client_model.dart';
+import '../../../../core/models/driver_model.dart';
 import '../../../../core/services/firebase_auth_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/services/settings_preferences_service.dart';
@@ -52,6 +54,7 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
   void initState() {
     super.initState();
     _checkConnection();
+    _resumePendingGoogleRedirect();
   }
 
   Future<void> _checkConnection() async {
@@ -181,36 +184,60 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
     }
   }
 
+  Future<void> _resumePendingGoogleRedirect() async {
+    if (!kIsWeb) return;
+    try {
+      final pending = await _authService.consumeGoogleRedirectResult();
+      if (!mounted || pending == null) return;
+      setState(() => _isLoading = true);
+      await _applyClientOAuthResult(pending, providerLabel: 'Google');
+    } catch (e) {
+      if (!mounted) return;
+      var msg = e.toString();
+      if (msg.contains('Exception: ')) msg = msg.replaceFirst('Exception: ', '');
+      _showError(AuthErrorHelper.userFriendlyAuthError(msg));
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _applyClientOAuthResult(
+    ({Client? client, Driver? driver}) result, {
+    required String providerLabel,
+  }) async {
+    Client? c = result.client;
+    if (c == null && result.driver == null) {
+      await OAuthAccountResolutionHelper.handleUnlinkedClientSession(
+        context: context,
+        auth: _authService,
+        providerLabel: providerLabel,
+      );
+      return;
+    }
+    if (c != null) {
+      await SessionService.setClientSession(
+        phoneE164: ClientSessionHelper.phoneE164ForSession(c),
+        name: c.fullName,
+        clientId: c.clientId,
+      );
+      notifySessionChanged();
+      _navigateAfterClientLogin(c, c.phone, c.fullName);
+      return;
+    }
+    await _authService.signOut();
+    _showError(
+      'Ce compte $providerLabel est lié à un compte chauffeur. '
+      'Utilisez l\'application chauffeur ou connectez-vous avec un autre compte.',
+    );
+  }
+
   Future<void> _handleLoginWithApple() async {
     setState(() => _isLoading = true);
     try {
       final result = await MfaSignInHelper.apple(context, _authService);
       if (!mounted) return;
       if (result == null) return;
-      Client? c = result.client;
-      if (c == null && result.driver == null) {
-        await OAuthAccountResolutionHelper.handleUnlinkedClientSession(
-          context: context,
-          auth: _authService,
-          providerLabel: 'Apple',
-        );
-        return;
-      }
-      if (c != null) {
-        await SessionService.setClientSession(
-          phoneE164: ClientSessionHelper.phoneE164ForSession(c),
-          name: c.fullName,
-          clientId: c.clientId,
-        );
-        notifySessionChanged();
-        _navigateAfterClientLogin(c, c.phone, c.fullName);
-        return;
-      }
-      await _authService.signOut();
-      _showError(
-        'Ce compte Apple est lié à un compte chauffeur. '
-        'Utilisez l\'application chauffeur ou connectez-vous avec un autre compte.',
-      );
+      await _applyClientOAuthResult(result, providerLabel: 'Apple');
     } catch (e) {
       if (mounted) {
         String msg = e.toString();
@@ -327,33 +354,14 @@ class _ClientLoginPageState extends State<ClientLoginPage> {
   Future<void> _handleLoginWithGoogle() async {
     setState(() => _isLoading = true);
     try {
-      final result = await MfaSignInHelper.google(context, _authService);
+      final result = await MfaSignInHelper.google(
+        context,
+        _authService,
+        webRole: 'client',
+      );
       if (!mounted) return;
       if (result == null) return;
-      Client? c = result.client;
-      if (c == null && result.driver == null) {
-        await OAuthAccountResolutionHelper.handleUnlinkedClientSession(
-          context: context,
-          auth: _authService,
-          providerLabel: 'Google',
-        );
-        return;
-      }
-      if (c != null) {
-        await SessionService.setClientSession(
-          phoneE164: ClientSessionHelper.phoneE164ForSession(c),
-          name: c.fullName,
-          clientId: c.clientId, // Toujours transmettre pour lookup Firestore (doc à clients/uid pour Google)
-        );
-        notifySessionChanged();
-        _navigateAfterClientLogin(c, c.phone, c.fullName);
-        return;
-      }
-      await _authService.signOut();
-      _showError(
-        'Ce compte Google est lié à un compte chauffeur. '
-        'Utilisez l\'application chauffeur ou connectez-vous avec un autre compte.',
-      );
+      await _applyClientOAuthResult(result, providerLabel: 'Google');
     } catch (e) {
       if (mounted) {
         String msg = e.toString();

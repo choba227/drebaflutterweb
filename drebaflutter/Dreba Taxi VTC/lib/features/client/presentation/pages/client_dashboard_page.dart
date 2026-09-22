@@ -18,6 +18,7 @@ import '../../../../core/utils/app_navigation_helper.dart';
 import '../../../../core/services/pricing_service.dart';
 import '../../../../core/services/growth_campaign_service.dart';
 import '../../../../core/services/firestore_service.dart';
+import '../../../transport/domain/bus_schedule.dart';
 import '../../../../core/services/session_logout_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/session_service.dart';
@@ -2550,6 +2551,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
               final departure = b['departure']?.toString() ?? '';
               final destination = b['destination']?.toString() ?? '';
               final status = b['status']?.toString() ?? 'pending';
+              final reference = b['reference']?.toString() ?? '';
+              final total = b['totalPrice'];
               return Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
@@ -2597,7 +2600,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                               overflow: TextOverflow.ellipsis,
                             ),
                           Text(
-                            dateStr,
+                            [
+                              dateStr,
+                              if (reference.isNotEmpty) reference,
+                              if (total is num) formatBusPrice(total.round()),
+                            ].join(' · '),
                             style: GoogleFonts.poppins(
                               fontSize: 11,
                               color: AppTheme.grey600,
@@ -2620,8 +2627,8 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
                                   .withOpacity(0.6),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Text(
-                        status == 'pending' ? 'En attente' : status,
+                        child: Text(
+                        busStatusLabel(status),
                         style: GoogleFonts.poppins(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,

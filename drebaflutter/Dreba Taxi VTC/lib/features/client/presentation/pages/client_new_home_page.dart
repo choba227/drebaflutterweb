@@ -11,7 +11,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/models/booking_model.dart';
 import '../../../../core/services/banner_service.dart';
-import '../../../../core/services/bus_company_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/food_partner_service.dart';
 import '../../../../core/services/location_service.dart';
@@ -677,11 +676,7 @@ class _ClientNewHomePageState extends State<ClientNewHomePage>
   }
 
   void _openBusPortal() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => _BusPortalPage(),
-      ),
-    );
+    context.push('/bus');
   }
 
   void _openFoodPortal() {
@@ -1485,89 +1480,6 @@ class _FoodPartnerCard extends StatelessWidget {
     return Container(
       color: const Color(0xFFE2E8F0),
       child: Icon(Icons.restaurant, color: Colors.grey[400], size: 48),
-    );
-  }
-}
-
-class _BusPortalPage extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Voyage en bus',
-          style: GoogleFonts.plusJakartaSans(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-      body: StreamBuilder<List<BusCompany>>(
-        stream: BusCompanyService().watchBusCompanies(),
-        builder: (context, snap) {
-          final theme = Theme.of(context);
-          final companies = snap.data ?? [];
-          if (companies.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.directions_bus,
-                    size: 64,
-                    color: _primary,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Aucune compagnie de bus disponible pour le moment.',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 16,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            );
-          }
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: companies.length,
-            itemBuilder: (context, i) {
-              final c = companies[i];
-              return Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                child: ListTile(
-                  leading: c.imageUrl != null
-                      ? CircleAvatar(
-                          backgroundImage: CachedNetworkImageProvider(c.imageUrl!),
-                        )
-                      : CircleAvatar(
-                          backgroundColor: _primary.withValues(alpha: 0.2),
-                          child: Icon(Icons.directions_bus, color: _primary),
-                        ),
-                  title: Text(
-                    c.name,
-                    style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    final hasFormLink = c.ticketFormUrl != null &&
-                        c.ticketFormUrl!.trim().isNotEmpty;
-                    if (hasFormLink) {
-                      launchUrl(
-                        Uri.parse(c.ticketFormUrl!),
-                        mode: LaunchMode.externalApplication,
-                      );
-                    } else {
-                      context.push('/bus-booking-form/${c.id}');
-                    }
-                  },
-                ),
-              );
-            },
-          );
-        },
-      ),
     );
   }
 }

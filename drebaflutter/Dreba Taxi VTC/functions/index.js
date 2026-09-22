@@ -24,6 +24,8 @@ const VTC_URGENT_TYPES = new Set([
   'ride_started',
   'arrived_destination',
   'booking_update',
+  'alert',
+  'announcement',
 ]);
 
 function fcmUrgencyForType(type) {
@@ -49,6 +51,15 @@ function fcmScreenForType(type, role) {
   }
   if (t === 'recharge_update' || t === 'withdrawal_update') {
     return role === 'driver' ? 'driver_history' : 'client_bookings';
+  }
+  if (
+    t === 'promo' ||
+    t === 'announcement' ||
+    t === 'info' ||
+    t === 'alert' ||
+    t === 'admin_message'
+  ) {
+    return role === 'driver' ? 'driver_home' : 'client_home';
   }
   return '';
 }
@@ -903,7 +914,7 @@ exports.notifyClientOnNotificationCreate = functions.firestore
     const body = String(data.message || data.body || 'Nouvelle notification');
     const type = String(data.type || 'booking_update');
     const bookingId = data.bookingId ? String(data.bookingId) : '';
-    const screen = fcmScreenForType(type, 'client') || (data.screen ? String(data.screen) : '');
+    const screen = (data.screen ? String(data.screen) : '') || fcmScreenForType(type, 'client');
     const urgency = String(data.urgency || fcmUrgencyForType(type));
     const notificationUid =
       String(data.notificationUid || notificationUidForType(type, { bookingId }) || '');
@@ -921,6 +932,12 @@ exports.notifyClientOnNotificationCreate = functions.firestore
         role: 'client',
         extraData: {
           notificationId: context.params.itemId,
+          ...(data.campaignId ? { campaignId: String(data.campaignId) } : {}),
+          ...(data.presentation ? { presentation: String(data.presentation) } : {}),
+          ...(data.imageUrl ? { imageUrl: String(data.imageUrl) } : {}),
+          ...(data.ctaLabel ? { ctaLabel: String(data.ctaLabel) } : {}),
+          ...(data.ctaUrl ? { ctaUrl: String(data.ctaUrl) } : {}),
+          ...(data.ctaScreen ? { ctaScreen: String(data.ctaScreen) } : {}),
         },
       });
 
@@ -958,7 +975,7 @@ exports.notifyDriverOnNotificationCreate = functions.firestore
     const body = String(data.message || data.body || 'Nouvelle notification');
     const type = String(data.type || 'new_booking');
     const bookingId = data.bookingId ? String(data.bookingId) : '';
-    const screen = fcmScreenForType(type, 'driver') || (data.screen ? String(data.screen) : '');
+    const screen = (data.screen ? String(data.screen) : '') || fcmScreenForType(type, 'driver');
     const urgency = String(
       data.urgency ||
       (type === 'new_booking' ? 'critical' : fcmUrgencyForType(type)),
@@ -979,6 +996,12 @@ exports.notifyDriverOnNotificationCreate = functions.firestore
         notificationUid,
         extraData: {
           notificationId: context.params.itemId,
+          ...(data.campaignId ? { campaignId: String(data.campaignId) } : {}),
+          ...(data.presentation ? { presentation: String(data.presentation) } : {}),
+          ...(data.imageUrl ? { imageUrl: String(data.imageUrl) } : {}),
+          ...(data.ctaLabel ? { ctaLabel: String(data.ctaLabel) } : {}),
+          ...(data.ctaUrl ? { ctaUrl: String(data.ctaUrl) } : {}),
+          ...(data.ctaScreen ? { ctaScreen: String(data.ctaScreen) } : {}),
         },
       });
 
@@ -1473,3 +1496,15 @@ exports.notifyDriverOnWithdrawalUpdate = functions.firestore
 
     return null;
   });
+
+/**
+ * Campagnes admin (inbox / push / WhatsApp).
+ * Callables HTTPS uniquement — pas de nouveau trigger Firestore Gen1.
+ */
+const messagingCampaigns = require('./messaging_campaigns');
+Object.assign(exports, messagingCampaigns.bindExports({
+  writeInboxNotification,
+  sendVtcPush,
+  resolveClientFcmToken,
+  resolveDriverFcmToken,
+}));

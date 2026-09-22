@@ -768,6 +768,28 @@ exports.notifyClientOnBookingUpdate = functions.firestore
     const newRideStatus = after.rideStatus || '';
     const prevStatus = before.status || '';
     const newStatus = after.status || '';
+    const prevDriverId = String(before.driverId || '').trim();
+    const newDriverId = String(after.driverId || '').trim();
+
+    // Réattribution admin : même course, autre chauffeur (avant départ client)
+    if (
+      newDriverId &&
+      prevDriverId &&
+      newDriverId !== prevDriverId &&
+      (newStatus === 'accepted' || newStatus === 'in_progress' || newStatus === 'pending')
+    ) {
+      await sendClientBookingNotification(
+        db,
+        clientPhone,
+        bookingId,
+        after,
+        'Nouveau chauffeur assigné',
+        `${driverName} prend maintenant en charge votre course.`,
+        'driver_reassigned',
+        'client_waiting',
+      );
+      return null;
+    }
 
     // Chauffeur arrivé au pickup
     if (

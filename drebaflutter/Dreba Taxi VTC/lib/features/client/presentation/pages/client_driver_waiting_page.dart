@@ -184,6 +184,7 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
     }
     _hasSeenBooking = true;
 
+    final prevDriverId = _booking?.driverId;
     final locationChanged = _markDriverLocationIfChanged(booking);
     final statusChanged =
         _booking?.rideStatus != booking.rideStatus ||
@@ -210,6 +211,20 @@ class _ClientDriverWaitingPageState extends State<ClientDriverWaitingPage> {
 
     _handleRedirects(booking);
     _ensureDriverDetailsLoaded(booking.driverId);
+    if (prevDriverId != null &&
+        prevDriverId.isNotEmpty &&
+        booking.driverId != null &&
+        booking.driverId!.isNotEmpty &&
+        prevDriverId != booking.driverId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${booking.driverName ?? 'Un nouveau chauffeur'} prend maintenant votre course.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
     _refreshAcceptanceGraceCountdown(silent: true);
     // Respecte le throttle 12 s (évite flicker ETA) ; le marqueur bouge via MotionEngine.
     if (locationChanged || statusChanged) {

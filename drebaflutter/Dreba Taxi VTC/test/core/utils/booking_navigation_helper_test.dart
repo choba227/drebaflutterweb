@@ -4,7 +4,24 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('BookingNavigationHelper P1 unified route', () {
-    test('accepted driver_approaching → active-ride', () {
+    test('isAssignedToDriver detects reassignment', () {
+      final booking = Booking(
+        bookingId: 'abc',
+        status: 'accepted',
+        driverId: 'DRV-2',
+        pickupAddress: 'A',
+        pickupLocation: const {},
+        rideStatus: 'driver_approaching',
+      );
+      expect(
+        BookingNavigationHelper.isAssignedToDriver(booking, 'DRV-2'),
+        isTrue,
+      );
+      expect(
+        BookingNavigationHelper.isAssignedToDriver(booking, 'DRV-1'),
+        isFalse,
+      );
+    });
       final route = BookingNavigationHelper.clientRouteForBooking(
         Booking(
           bookingId: 'abc',

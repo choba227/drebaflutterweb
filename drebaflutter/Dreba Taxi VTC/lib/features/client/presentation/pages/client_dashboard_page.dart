@@ -2689,21 +2689,10 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
   }
 
   Widget _buildActivityCases(ActivityBookingStats stats) {
-    final cases = <({String id, String label, int count, bool selectable})>[
-      (id: 'all', label: 'Toutes', count: stats.past, selectable: true),
-      (id: 'total', label: 'Total', count: stats.total, selectable: false),
-      (
-        id: 'completed',
-        label: 'Terminées',
-        count: stats.completed,
-        selectable: true,
-      ),
-      (
-        id: 'cancelled',
-        label: 'Annulées',
-        count: stats.cancelled,
-        selectable: true,
-      ),
+    final cases = <({String id, String label, int count})>[
+      (id: 'all', label: 'Toutes', count: stats.past),
+      (id: 'completed', label: 'Terminées', count: stats.completed),
+      (id: 'cancelled', label: 'Annulées', count: stats.cancelled),
     ];
 
     return Row(
@@ -2714,13 +2703,11 @@ class _ClientDashboardPageState extends State<ClientDashboardPage>
             child: _buildActivityCase(
               label: cases[i].label,
               count: cases[i].count,
-              selected: cases[i].selectable && _bookingFilter == cases[i].id,
-              onTap: cases[i].selectable
-                  ? () {
-                      HapticFeedbackHelper.selection();
-                      setState(() => _bookingFilter = cases[i].id);
-                    }
-                  : null,
+              selected: _bookingFilter == cases[i].id,
+              onTap: () {
+                HapticFeedbackHelper.selection();
+                setState(() => _bookingFilter = cases[i].id);
+              },
             ),
           ),
         ],

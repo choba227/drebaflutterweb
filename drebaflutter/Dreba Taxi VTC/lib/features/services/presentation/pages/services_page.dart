@@ -349,7 +349,7 @@ class _ServicesPageState extends State<ServicesPage> {
             title: 'Voyage interurbain',
             description:
                 'Réservez vos billets de bus (Niamey, Zinder, Maradi...)',
-            onTap: () => context.push('/bus-booking/amana_vip'),
+            onTap: () => context.push('/bus'),
           )
               .animate()
               .fadeIn(duration: 300.ms, delay: 350.ms)

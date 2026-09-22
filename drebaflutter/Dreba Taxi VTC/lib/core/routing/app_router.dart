@@ -53,6 +53,7 @@ import '../../features/driver/presentation/pages/driver_documents_page.dart';
 import '../../features/driver/presentation/pages/driver_recharge_page.dart';
 import '../../features/driver/presentation/pages/driver_active_ride_page.dart';
 import '../../features/transport/presentation/pages/bus_company_booking_page.dart';
+import '../../features/transport/presentation/pages/bus_voyage_page.dart';
 import '../../core/models/transport_company_model.dart';
 import '../../core/models/booking_model.dart';
 import '../../core/models/client_model.dart';
@@ -814,6 +815,14 @@ class AppRouter {
                 ? DriverDocumentsPage.demoDriver
                 : null,
           ),
+        ),
+      ),
+      GoRoute(
+        path: '/bus',
+        name: 'bus-voyage',
+        pageBuilder: (context, state) => AppRouter._pageWithTransition(
+          state,
+          const BusVoyagePage(),
         ),
       ),
       GoRoute(

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -806,7 +807,14 @@ class AppRouter {
         path: '/driver-documents',
         name: 'driver-documents',
         pageBuilder: (context, state) => AppRouter._pageWithFadeTransition(
-            state, const DriverDocumentsPage()),
+          state,
+          DriverDocumentsPage(
+            previewDriver: kDebugMode &&
+                    state.uri.queryParameters['demo'] == '1'
+                ? DriverDocumentsPage.demoDriver
+                : null,
+          ),
+        ),
       ),
       GoRoute(
         path: '/bus-booking/:companyId',

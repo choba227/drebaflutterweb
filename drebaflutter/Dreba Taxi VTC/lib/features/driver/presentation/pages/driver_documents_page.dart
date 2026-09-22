@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -18,7 +19,31 @@ import '../utils/driver_documents.dart';
 
 /// Consultation et remplacement des pièces chauffeur (permis, CNI, véhicule).
 class DriverDocumentsPage extends StatefulWidget {
-  const DriverDocumentsPage({super.key});
+  const DriverDocumentsPage({
+    super.key,
+    this.previewDriver,
+  });
+
+  /// Uniquement pour `kDebugMode` (`/driver-documents?demo=1`) et les tests.
+  final Driver? previewDriver;
+
+  static Driver get demoDriver => Driver(
+        driverId: 'demo',
+        phone: '90000000',
+        firstName: 'Amina',
+        lastName: 'Issa',
+        status: 'approved',
+        license: 'NE-123456',
+        plate: 'AA-1234',
+        vehicleBrand: 'Toyota',
+        vehicleColor: 'Blanc',
+        licensePhotoUrl:
+            'https://picsum.photos/seed/dreba-license/800/500',
+        identityCardPhotoUrl:
+            'https://picsum.photos/seed/dreba-cni/800/500',
+        vehiclePhotoUrl:
+            'https://picsum.photos/seed/dreba-vehicle/800/500',
+      );
 
   @override
   State<DriverDocumentsPage> createState() => _DriverDocumentsPageState();
@@ -36,13 +61,36 @@ class _DriverDocumentsPageState extends State<DriverDocumentsPage> {
   String? _driverId;
   Driver? _driver;
   bool _isLoading = true;
+  bool _isPreview = false;
   String? _error;
   DriverDocumentKind? _replacingKind;
+
+  static bool get _debugDemoRequested {
+    if (!kDebugMode) return false;
+    if (Uri.base.queryParameters['demo'] == '1') return true;
+    final fragment = Uri.base.fragment;
+    if (fragment.contains('demo=1')) return true;
+    try {
+      final parsed = Uri.parse(fragment.startsWith('/') ? fragment : '/$fragment');
+      return parsed.queryParameters['demo'] == '1';
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _loadDocuments();
+    final preview = widget.previewDriver ??
+        (_debugDemoRequested ? DriverDocumentsPage.demoDriver : null);
+    if (preview != null) {
+      _driver = preview;
+      _driverId = preview.driverId;
+      _isPreview = true;
+      _isLoading = false;
+    } else {
+      _loadDocuments();
+    }
   }
 
   Future<void> _loadDocuments() async {
@@ -274,6 +322,14 @@ class _DriverDocumentsPageState extends State<DriverDocumentsPage> {
       bytes: picked.bytes,
     );
     if (!confirmed || !mounted) return;
+    if (_isPreview) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Aperçu démo : l\'enregistrement est désactivé.'),
+        ),
+      );
+      return;
+    }
 
     setState(() => _replacingKind = doc.kind);
     try {
@@ -373,7 +429,7 @@ class _DriverDocumentsPageState extends State<DriverDocumentsPage> {
                           replacingKind: _replacingKind,
                           onConsult: _consult,
                           onReplace: _replace,
-                          onRefresh: _loadDocuments,
+                          onRefresh: _isPreview ? null : _loadDocuments,
                           padding: EdgeInsets.fromLTRB(
                             horizontal,
                             8,

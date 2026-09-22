@@ -4466,6 +4466,28 @@ class _DriverDashboardPageState extends State<DriverDashboardPage>
                   },
                 ),
                 ListTile(
+                  leading: Icon(Icons.folder_outlined, color: onSurface),
+                  title: Text(
+                    'Mes documents',
+                    style: GoogleFonts.poppins(
+                      color: onSurface,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Permis, carte nationale, véhicule',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: onSurfaceVariant,
+                    ),
+                  ),
+                  onTap: () {
+                    HapticFeedbackHelper.selection();
+                    Navigator.pop(ctx);
+                    context.push('/driver-documents');
+                  },
+                ),
+                ListTile(
                   leading: Icon(
                     Icons.account_balance_wallet_outlined,
                     color: onSurface,

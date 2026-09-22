@@ -48,6 +48,7 @@ import '../../features/client/presentation/pages/client_referral_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard_page.dart';
 import '../../features/driver/presentation/pages/driver_training_page.dart';
 import '../../features/driver/presentation/pages/driver_settings_page.dart';
+import '../../features/driver/presentation/pages/driver_documents_page.dart';
 import '../../features/driver/presentation/pages/driver_recharge_page.dart';
 import '../../features/driver/presentation/pages/driver_active_ride_page.dart';
 import '../../features/transport/presentation/pages/bus_company_booking_page.dart';
@@ -800,6 +801,12 @@ class AppRouter {
         name: 'driver-settings',
         pageBuilder: (context, state) => AppRouter._pageWithFadeTransition(
             state, const DriverSettingsPage()),
+      ),
+      GoRoute(
+        path: '/driver-documents',
+        name: 'driver-documents',
+        pageBuilder: (context, state) => AppRouter._pageWithFadeTransition(
+            state, const DriverDocumentsPage()),
       ),
       GoRoute(
         path: '/bus-booking/:companyId',

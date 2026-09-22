@@ -198,6 +198,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         color: Theme.of(context).colorScheme.onSurfaceVariant),
                     onTap: () => context.push('/driver-settings'),
                   ),
+                  _buildListTile(
+                    context,
+                    title: 'Mes documents',
+                    subtitle: 'Permis, carte nationale, véhicule',
+                    trailing: Icon(Icons.chevron_right,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    onTap: () => context.push('/driver-documents'),
+                  ),
                 ],
               ),
 
